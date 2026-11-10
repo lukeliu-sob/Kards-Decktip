@@ -1,0 +1,20 @@
+# 构建产物
+*.obj
+*.pdb
+*.ilk
+app_cpp/bin/
+
+# 运行时输出
+app_cpp/live/
+live/
+
+# Python / 编辑器临时文件
+__pycache__/
+*.pyc
+*.bak
+.vscode/
+.idea/
+
+# SQLite 运行时附属文件
+*.db-wal
+*.db-shm

@@ -1,0 +1,157 @@
+# Kards-Decktip — KARDS 记牌器（C++ 独立版）
+
+KARDS 对局记牌器。读取本机游戏客户端的内存，只显示游戏界面上本来就能看到的信息：我方牌库剩余、
+对方牌库剩余与对方本局已出牌。
+
+技术栈：MSVC + 静态 CRT + Win32/GDI+ 窗口 + bcrypt/CNG SHA-256 客户端门禁。产物是单个
+`KardsReplica.exe`（约 0.5MB），配合 `assets/` 可放在任意目录运行。
+
+## 快速开始
+
+```cmd
+start.cmd                          启动记牌器（exe 不存在时自动用 MSVC 编译）
+app_cpp\bin\KardsReplica.exe       直接运行（不经过 cmd，没有命令行窗口闪一下）
+app_cpp\bin\KardsReplica.exe --demo   用合成数据预览界面，不连接游戏
+```
+
+- 程序是 GUI 子系统，启动时不弹控制台窗口。
+- 关闭窗口即退出整个进程（后台读取线程 1.5s 内未退出会被直接终止）。
+- 没有运行游戏时窗口显示等待状态，游戏启动后自动连接；“重新连接”按钮可强制重连。
+- 运行时把当前视图写入 `live/snapshot.json`：exe 旁有 `assets/` 时写到 exe 旁的 `live/`，
+  在 `app_cpp/bin/` 里运行时写到 `app_cpp/live/`。
+
+## 构建
+
+```cmd
+app_cpp\build.cmd
+```
+
+- 需要 Visual Studio Build Tools（脚本默认路径：
+  `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat`，
+  装在别处时改 `build.cmd` 里的 `VCVARS`）。
+- `card_titles.inc` 不存在时会调用 `python gen_data_inc.py` 生成，这一步需要 Python 3；
+  已有该文件时编译不需要 Python。
+- 链接参数：`/subsystem:windows /entry:wmainCRTStartup`（窗口程序，入口仍是 `wmain`）。
+
+## 目录
+
+```
+Kards-Decktip/
+  README.md                 本文件
+  start.cmd                 启动器（参数原样传给 exe，如 start.cmd --demo）
+  cards.db                  卡牌库（网站 id、中英文名与描述），仅供 extract_card_details.py 提取数据
+  docs/MAINTENANCE.md       维护手册：门禁、反射布局、枚举、读取路径的坑、游戏更新后怎么办
+  app_cpp/                  ★ 记牌器源码
+    main.cpp                Win32+GDI+ 窗口、轮询线程、记牌逻辑、自检/诊断命令
+    reader.hpp              读取引擎：进程枚举 → OpenProcess → SHA-256 文件哈希门禁 →
+                            远程 PE → 运行时反射偏移（常量兜底）→ FName/GObjects →
+                            AllCardsInBattle TMap
+    card_titles.inc         生成的中文卡名表（2236 条）
+    card_details.inc        生成的卡牌详情（描述 / 数值，2179 条）+ 衍生来源表（136 张来源卡）+ 拼写容错索引
+    gen_data_inc.py         从 data/ 生成 card_titles.inc、card_details.inc
+    tools/extract_card_details.py  一次性：从 kards-reverse + 根目录 cards.db 提取 card_details.json / generators.json
+                            （游戏内部名 ↔ 网站 id：import_id → 同 stem → 去变体 → 拼写归一 → 辅音骨架 → 同中文名，
+                            类型须一致；只有 import_id 或 stem 编号佐证才改名，其余只补空缺；网站独有的新卡也收录）
+    build.cmd               MSVC 构建脚本
+    data/                   cards.json、sources.json、card_details.json、generators.json
+    assets/cards/           1,749 张卡图
+    bin/KardsReplica.exe    构建产物
+    live/snapshot.json      运行时输出
+```
+
+## 记牌器功能
+
+所有输出（窗口 / `live/snapshot.json` / 控制台）都经过 `make_tracker_view` 过滤，隐藏信息
+（对方手牌内容、牌库顺序等）不会流出读取层。
+
+- **面板**（每个面板都可滚动：滚轮或拖动右侧滚动条）：
+  - **我方牌库剩余**（最宽一列）：“牌库顶·按顺序”（置顶 / 明牌，带距顶位置）+ 剩余卡牌 ×数量
+    （局内洗入的张数在副行注明）。不显示抽牌概率。
+  - **对方牌库剩余**：未知卡牌 / 已知卡牌张数；“牌库顶·按顺序”（明牌、置顶，顶 / 顶2 / 顶3…）；
+    “已知在库·位置未知”（洗入的牌按卡名汇总 ×N，如抵抗、衍生加入的牌；曾公开后回库的牌）。
+  - **对方本局已出牌**：首次打出回合（T#）· 牌名 · 已打出数量 · 最后一张的来源（套牌 / 衍生）。
+  - **对方衍生牌**：局内新生成、进入对方手牌 / 牌库的牌，显示生成回合（由 id 精确给出）、来源卡和可能选项
+    （预报 → 三系天气；开发 / 随机 → 按规则推算的卡池；卡面指定 → 指定牌）。来源判定优先级：
+    1. **出牌顺序对齐**：id = 回合 × 1000 + 本回合第几张生成（双方共用计数）。把回合 T 的衍生 id 按序号
+       依次分给回合 T 里按顺序公开的来源卡（每张按卡面占 count 个序号）；可见的衍生牌作锚点，只能来自候选里
+       有它的来源卡，用来纠正漏记的触发效果和条件性的生成张数。
+    2. 生成者字段 / `spawnCardChosen` 选择时机（实测游戏都不写，保留以备将来）。
+    3. 时间窗口：同一生成回合内、生成前后几帧公开的来源卡（界面显示“推测来自”）。
+    只有卡面唯一指定、或洗入卡组时游戏明示的牌（如巨人计算机洗入的复制）才给出卡名；开发、随机、多选一
+    得到的牌不泄露具体选了哪张。
+  - **点击任意卡牌**打开详情层：中文描述、类型 / 国家 / 稀有度、花费 / 行动 / 攻防；来源卡还会列出
+    衍生 / 开发的全部可能选项，点选项可继续查看，“返回”或 Esc 回到上一层，点外部关闭。
+  - 不显示我方手牌、对方概况与双方场上。
+- **已知牌库牌**，来源：
+  - **置顶**：效果把确定的卡牌放到牌库顶（MoveCardToTopOfOwnersDeck 等）。DeckWatch 逐帧比对
+    DeckCardIDs，把“新出现在牌库端部的连续 id 段”记为置顶，并给出实时距顶位置。卡名只在玩家
+    本来就知道时保留：本局新生成的卡、上一帧在公开区的卡、或放进我方自己牌库的卡；从对方手牌等
+    隐藏区放回的卡只显示“未知卡牌”+ 位置。置顶牌被抽走后，对方手牌里仍显示为已知。
+  - **洗入**：新出现在牌库中段的 id（同一帧有中段新增时，落在端部的也算洗入，不给位置）；洗牌后
+    仍在库的置顶牌也转为洗入。开局时已存在的卡牌（初始套牌 + 起手）从手牌回到牌库（起手换牌）
+    不算洗入，第 1 回合及以前也不算置顶。玩家看不到洗入的牌何时被抽走，所以它一直计为“已知在库”，
+    直到公开打出才扣除。
+  - **明牌**：`BaseCardObject.isRevealed`（游戏的手牌明牌标记，仅反射、无常量兜底）。
+  - **曾公开**：本局公开过、之后回到对方手牌 / 牌库的牌（回库的不给位置）。
+
+  牌库顶方向由观察到两次“恰好少一张、其余顺序不变”的抽牌自动识别，识别前不显示位置。
+- **对方本局已出牌**：按卡名汇总，每个 cardID 计一张实体牌 → “×N”。来源分“套牌内 / 局内衍生”：
+  按卡牌实例 id 判定（实测规则）：开局套牌 / 总部为小号（< 1000），局内生成的牌 = 生成回合 × 1000 +
+  本回合第几张生成（双方共用计数，如第 11 回合生成 11001、11002）。中途接入也精确；首帧基线只作兜底。界面只显示最后一张的来源，悬停看逐张回合与来源；
+  去向（在场/弃牌/回手/回库/移出）只写入 snapshot.json。
+  总部卡（card_location_*）不计入。
+- **不在对局**（LocalPlayerSide=NotAvailable）时不显示任何牌（菜单里残留大量 BaseCardObject）。
+- **界面**：无边框圆角窗口（1180×820，Per-Monitor DPI）、粉色浅色主题、左侧栏（标志 / 导航 /
+  连接状态卡 / 窗口置顶）、标题区 + 重新连接、白色圆角卡片、带卡图图标砖的圆角列表行。
+
+## 读取实现
+
+- 读取路径：GObjects 定位 `BP_Logic_C` → `GameStateRef` →
+  `BP_GameState_Battle_C.AllCardsInBattle`（TMap<cardID, BaseCardObject*>）。校验稀疏分配位、
+  键/cardID 一致、枚举范围，每帧连读两次一致才采用；不遍历全部 BaseCardObject。
+- 属性偏移运行时反射，常量兜底；轮询 250ms。
+- 牌区映射用游戏自身枚举（运行时从 UEnum 读出）：`ESideEnum` 0 无/1 左/2 右；
+  `ECardLocationEnum` 1/2 牌库 L/R、3/4 手牌 L/R、5/6 后方 L/R、7 前线、8 弃牌、9 牌库。
+- 客户端识别：官方 / Steam 两个已知构建的 SHA-256 与基址内嵌；哈希未知时改用特征码自动定位（见上文“游戏更新后”）。
+
+## 命令行诊断
+
+exe 是窗口程序，终端默认不会等它结束，输出会和提示符混在一起。运行诊断命令时让终端等待：
+
+```powershell
+# PowerShell
+.\app_cpp\bin\KardsReplica.exe --filter-selftest | Out-String
+```
+
+```cmd
+rem cmd
+start /wait /b app_cpp\bin\KardsReplica.exe --filter-selftest
+```
+
+输出也可以重定向到文件（`> diag.txt`）。
+
+| 参数 | 用途 |
+| --- | --- |
+| `--filter-selftest` | 不需要游戏，62 项过滤自检（验证隐藏信息不进入视图） |
+| `--attach-test` | 连接游戏并打印一次快照摘要 |
+| `--diag-cards` | 只输出牌的分组计数 |
+| `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |
+| `--bench-draw [缩放]` | 离屏渲染演示数据，输出每帧绘制耗时（默认 2 倍缩放） |
+| `--diag-spawner` | 衍生归因实测：生成者字段候选、带生成者的牌、`spawnCardChosen` 已写入的牌（只输出“set”，不输出值；对方隐藏牌不输出卡名）；`--diag-spawner <秒>` 持续观察，打印字段写入 / 清空和新出现的牌 |
+| `--diag-revealed` | 输出各牌区 isRevealed/cardSeen 计数，用于核对明牌语义 |
+| `--diag-enums <子串>` | 列出匹配的 UEnum |
+| `--diag-props <类名>` | 列出类的反射属性 |
+| `--diag-scan [游戏exe]` | 带路径：离线扫描 EXE 的特征码；不带：强制对运行中的游戏做自动定位 |
+| `--diag-layout` | 反射偏移与内置常量对比 |
+
+## 游戏更新后
+
+KARDS 客户端更新后 EXE 哈希会变。已知构建直接用内置配置；未知构建会自动扫描游戏代码定位
+GObjects / FNamePool，并在活进程上校验通过后才读数，状态栏显示为 `steam（新版本·自动定位）`。
+只有自动定位失败（例如引擎布局也变了）时，才会显示“未知客户端构建 — 已停止连接”。
+原理、特征码和排查方法见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
+
+## 来源
+
+本项目最初是对原版助手 `KardsReaderV5.exe` 读取引擎的 C++ 重写。逆向分析资料已从仓库移除，
+读取层用到的结论汇总在 `docs/MAINTENANCE.md`。

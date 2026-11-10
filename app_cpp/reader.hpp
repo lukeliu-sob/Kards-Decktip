@@ -1,0 +1,1192 @@
+// ============================================================================
+// reader.hpp — 原版 KardsReaderV5（src/kards_reader.cpp）读取引擎的 C++ 代码级复刻
+//
+// 布局常量取自对 KardsReaderV5.exe 的逆向（attach 管线 0x1400295b0、FName 解码
+// 0x14004f710、GObjects 遍历 0x1400741d0）并经活游戏实测；要点汇总见 docs/MAINTENANCE.md。
+// 错误消息与原版二进制字符串表逐字一致。只读：OpenProcess(VM_READ|QUERY)。
+// ============================================================================
+#pragma once
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <tlhelp32.h>
+#include <bcrypt.h>
+#include <string>
+#include <vector>
+#include <unordered_map>
+#include <map>
+#include <cstdio>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+#include <algorithm>
+#include <iostream>
+
+#pragma comment(lib, "bcrypt.lib")
+
+namespace kards {
+
+// ---- 客户端配置（逆向自 client_profiles.hpp；与 CLIENT_COMPATIBILITY.md 一致）----
+struct ClientProfile {
+    const char* id;
+    const char* sha256;        // 游戏 EXE 完整映像 SHA-256（门禁）
+    uint32_t    timestamp;
+    uint32_t    image_size;
+    uint32_t    interpreter_rva;
+    uint32_t    process_event_rva;
+    uint32_t    gobjects_rva;
+    uint32_t    name_pool_rva;
+};
+
+inline constexpr ClientProfile kProfiles[2] = {
+    {"official",
+     "b6f4b6af2af3f9a596182df82abc4e87a2cb51abaff417f558d68e7bbb201305",
+     2405152779u, 0x09CC1000u, 0x0159CF30u, 0x0159CA40u, 0x091F91E0u, 0x091156C0u},
+    {"steam",
+     "eecda7efaba911a62c56aac0a5f1084513798ace726a6296664caf72abf82fe1",
+     1270921694u, 0x09CC1000u, 0x0159CEE0u, 0x0159C9F0u, 0x091F91E0u, 0x091156C0u},
+};
+
+// ---- 特征码自动定位（未知客户端构建时使用）------------------------------------
+// 游戏更新后哈希不在 kProfiles 里：在游戏的可执行节里扫描引擎代码中引用 GObjects /
+// FNamePool 的 RIP 相对指令，按命中次数投票，再用活进程校验（FName[0]=="None"、
+// 对象数组 sanity、反射能找到核心类）。特征码是 UE5 引擎通用代码形态，
+// 对当前 steam 构建实测全部命中正确目标、无误命中（docs/MAINTENANCE.md）。
+struct Signature {
+    const char* pattern;   // 十六进制字节，?? 为通配
+    int disp_off;          // disp32 在匹配内的偏移
+    int next_off;          // 引用指令结束位置（目标 = 匹配 RVA + next_off + disp32）
+};
+inline constexpr Signature kSigGObjects[] = {
+    {"48 8B 05 ?? ?? ?? ?? 48 8B 0C C8", 3, 7},   // mov rax,[GObjects.Objects]; mov rcx,[rax+rcx*8]
+    {"48 8B 05 ?? ?? ?? ?? 48 8B 14 C8", 3, 7},   // 同上，rdx 变体
+};
+inline constexpr Signature kSigNamePool[] = {
+    {"48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8B C0 C6 05 ?? ?? ?? ?? 01", 3, 7},  // FNamePool 构造 + bNamePoolInitialized=1
+    {"4C 8D 05 ?? ?? ?? ?? EB ?? 48 8D 0D ?? ?? ?? ?? E8", 3, 7},                // 惰性初始化分支
+    {"48 8D 05 ?? ?? ?? ?? EB ?? 48 8D 0D ?? ?? ?? ?? E8", 3, 7},
+};
+
+using Votes = std::map<uint32_t, int>;   // 目标 RVA → 命中次数
+
+inline std::vector<int> parse_pattern(const char* p) {
+    std::vector<int> out;
+    for (const char* s = p; *s;) {
+        if (*s == ' ') { ++s; continue; }
+        if (s[0] == '?') { out.push_back(-1); s += (s[1] == '?') ? 2 : 1; continue; }
+        out.push_back((int)strtoul(std::string(s, 2).c_str(), nullptr, 16));
+        s += 2;
+    }
+    return out;
+}
+
+// 在一段代码缓冲（起始 RVA = buf_rva）里扫描一组特征码，结果累加进 votes。
+// 只统计落在镜像范围 [0, image_size) 内的目标。
+template <size_t N>
+inline void scan_votes(const uint8_t* buf, size_t n, uint32_t buf_rva, uint32_t image_size,
+                       const Signature (&sigs)[N], Votes& votes) {
+    for (const Signature& sg : sigs) {
+        std::vector<int> pat = parse_pattern(sg.pattern);
+        if (pat.empty() || pat[0] < 0 || n < pat.size()) continue;
+        const uint8_t first = (uint8_t)pat[0];
+        const uint8_t* end = buf + n - pat.size() + 1;
+        for (const uint8_t* p = buf; p < end;) {
+            p = (const uint8_t*)memchr(p, first, (size_t)(end - p));
+            if (!p) break;
+            bool ok = true;
+            for (size_t k = 1; k < pat.size(); ++k)
+                if (pat[k] >= 0 && p[k] != (uint8_t)pat[k]) { ok = false; break; }
+            if (ok) {
+                int32_t disp; memcpy(&disp, p + sg.disp_off, 4);
+                int64_t t = (int64_t)buf_rva + (p - buf) + sg.next_off + disp;
+                if (t > 0 && t < (int64_t)image_size) ++votes[(uint32_t)t];
+            }
+            ++p;
+        }
+    }
+}
+
+// 票数从高到低的候选（最多 max_n 个）
+inline std::vector<std::pair<uint32_t, int>> top_votes(const Votes& v, size_t max_n = 3) {
+    std::vector<std::pair<uint32_t, int>> out(v.begin(), v.end());
+    std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.second > b.second; });
+    if (out.size() > max_n) out.resize(max_n);
+    return out;
+}
+
+// PE 节表遍历（hdr 为从镜像/文件开头读入的头部字节）
+struct PeSection { uint32_t rva, vsize, raw_off, raw_size, flags; };
+inline std::vector<PeSection> pe_sections(const uint8_t* hdr, size_t n) {
+    std::vector<PeSection> out;
+    if (n < 0x40 || hdr[0] != 'M' || hdr[1] != 'Z') return out;
+    uint32_t lf; memcpy(&lf, hdr + 0x3C, 4);
+    if ((size_t)lf + 0x18 > n || memcmp(hdr + lf, "PE\0\0", 4) != 0) return out;
+    uint16_t nsec, opt; memcpy(&nsec, hdr + lf + 6, 2); memcpy(&opt, hdr + lf + 0x14, 2);
+    size_t at = (size_t)lf + 0x18 + opt;
+    for (uint16_t i = 0; i < nsec && at + 40 <= n; ++i, at += 40) {
+        PeSection s;
+        memcpy(&s.vsize, hdr + at + 8, 4);  memcpy(&s.rva, hdr + at + 12, 4);
+        memcpy(&s.raw_size, hdr + at + 16, 4); memcpy(&s.raw_off, hdr + at + 20, 4);
+        memcpy(&s.flags, hdr + at + 36, 4);
+        out.push_back(s);
+    }
+    return out;
+}
+inline constexpr uint32_t SCN_EXECUTE = 0x20000000;
+
+// 离线：对磁盘上的游戏 EXE 做同样的扫描（--diag-scan <exe> 用，便于游戏更新后先验证）
+inline bool scan_exe_file(const std::wstring& path, Votes& gobj, Votes& pool) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz{}; GetFileSizeEx(f, &sz);
+    std::vector<uint8_t> file((size_t)sz.QuadPart);
+    size_t got = 0;
+    while (got < file.size()) {
+        DWORD n = 0, want = (DWORD)std::min<size_t>(file.size() - got, 64u << 20);
+        if (!ReadFile(f, file.data() + got, want, &n, nullptr) || n == 0) break;
+        got += n;
+    }
+    CloseHandle(f);
+    if (got != file.size()) return false;
+    auto secs = pe_sections(file.data(), std::min<size_t>(file.size(), 0x1000));
+    uint32_t lf; memcpy(&lf, file.data() + 0x3C, 4);
+    uint32_t image_size; memcpy(&image_size, file.data() + lf + 0x50, 4);
+    for (const PeSection& s : secs) {
+        if (!(s.flags & SCN_EXECUTE) || (size_t)s.raw_off + s.raw_size > file.size()) continue;
+        size_t n = std::min(s.raw_size, s.vsize);
+        scan_votes(file.data() + s.raw_off, n, s.rva, image_size, kSigGObjects, gobj);
+        scan_votes(file.data() + s.raw_off, n, s.rva, image_size, kSigNamePool, pool);
+    }
+    return !secs.empty();
+}
+
+// ---- 原版错误消息（EXE 字符串表复原）--------------------------------------
+inline constexpr const char* MSG_NOT_RUNNING   = "KARDS is not running";
+inline constexpr const char* MSG_MULTIPLE      = "Multiple KARDS processes; use --pid ID";
+inline constexpr const char* MSG_OPEN_FAILED   = "OpenProcess read access failed: ";
+inline constexpr const char* MSG_MODULE_ENUM   = "Module enumeration failed";
+inline constexpr const char* MSG_MAIN_MODULE   = "Main module not found";
+inline constexpr const char* MSG_PE_HEADER     = "Invalid remote PE header";
+inline constexpr const char* MSG_NT_HEADER     = "Invalid remote NT header";
+inline constexpr const char* MSG_UNSUPPORTED   = "Unsupported client SHA256: ";
+inline constexpr const char* MSG_UPDATE        = "; update the client profile before connecting";
+inline constexpr const char* MSG_SCAN_FAILED   = "; automatic offset discovery failed (see docs/MAINTENANCE.md)";
+inline constexpr const char* MSG_IDENTITY      = "Remote image identity differs from the selected client profile";
+inline constexpr const char* MSG_NAME_POOL     = "Name pool sanity check failed";
+inline constexpr const char* MSG_OBJ_ARRAY     = "Object array sanity check failed";
+inline constexpr const char* MSG_BLOCK_RANGE   = "Name block index out of range";
+inline constexpr const char* MSG_FNAME_LEN     = "Invalid FName entry length";
+inline constexpr const char* MSG_CORE_CLASSES  = "Core game classes were not found";
+inline constexpr const char* MSG_READ_FAILED   = "Remote read failed";
+
+// ---- 字段偏移（runtime-metadata.json 反射实测）-----------------------------
+inline constexpr uint32_t CARD_NAME_FIELD   = 80;    // NameProperty (FName)
+inline constexpr uint32_t CARD_CARD_ID      = 612;   // IntProperty
+inline constexpr uint32_t CARD_CARD_SEEN    = 608;   // BoolProperty
+inline constexpr uint32_t CARD_LOCATION     = 629;   // EnumProperty(1B)
+inline constexpr uint32_t CARD_SIDE         = 630;   // EnumProperty(1B)
+inline constexpr uint32_t CARD_LOCATION_NUM = 632;   // IntProperty
+inline constexpr uint32_t GS_DECK_LEFT      = 1184;  // TArray<int32>
+inline constexpr uint32_t GS_DECK_RIGHT     = 1168;
+inline constexpr uint32_t GS_TURN_NUMBER    = 1668;
+inline constexpr uint32_t GS_MATCH_FINISHED = 1672;
+inline constexpr uint32_t LOGIC_LOCAL_SIDE  = 1489;  // BP_Logic_C.LocalPlayerSide
+
+inline constexpr const wchar_t* GAME_MODULE = L"kards-win64-shipping.exe";
+
+struct ReaderError : std::runtime_error {
+    explicit ReaderError(const std::string& m) : std::runtime_error(m) {}
+};
+
+struct Card {
+    uint64_t    ptr = 0;
+    int32_t     card_id = 0;
+    std::string name;      // UObject FName 文本
+    int         side = -1, location = -1, slot = -1;
+    bool        seen = false;
+    bool        revealed = false;   // BaseCardObject.isRevealed（游戏对本方公开的明牌，如牌库顶被揭示）
+    int32_t     spawner = -1;       // 生成者 cardID（反射到生成者字段时才有；-1 = 无 / 不支持）
+    uint32_t    spawn_sig = 0;      // spawnCardChosen 的哈希（0 = 空）。只用于检测“刚完成开发 / 选择”的时机，
+                                    // 不保留文字：选中的是哪张牌属于隐藏信息
+};
+
+// spawner：生成这张牌的卡牌实例 id（BaseCardObject 上的生成者字段，反射得到；-1 = 无 / 不支持）
+// spawn_sig：spawnCardChosen 的哈希（0 = 空），见 Card
+struct ZoneCard { int32_t id; std::string name; int slot; bool seen; bool revealed = false; int32_t spawner = -1;
+                  uint32_t spawn_sig = 0; };
+using Zone = std::vector<ZoneCard>;
+
+// ---- 游戏枚举（运行时从 UEnum 对象读出，--diag-enums 可复核）--------------
+// ESideEnum:         0 NotAvailable, 1 left, 2 right
+// ECardLocationEnum: 0 NotAvailable, 1 Deck_Left, 2 Deck_Right, 3 Hand_Left, 4 Hand_Right,
+//                    5 Board_HQLeft, 6 Board_HQRight, 7 Board_Frontline, 8 Discard, 9 Deck
+enum : int { ZONE_HAND = 0, ZONE_DECK = 1, ZONE_HQ = 2, ZONE_GRAVE = 3, ZONE_FRONT = 4 };
+
+// (side, location) → (归属方下标, 语义牌区)；返回 false 表示非对局 / 无效
+inline bool map_card_zone(int side, int location, int& owner, int& zone) {
+    owner = (side == 1) ? 0 : (side == 2) ? 1 : -1;
+    switch (location) {
+    case 1: zone = ZONE_DECK;  if (owner < 0) owner = 0; break;
+    case 2: zone = ZONE_DECK;  if (owner < 0) owner = 1; break;
+    case 3: zone = ZONE_HAND;  if (owner < 0) owner = 0; break;
+    case 4: zone = ZONE_HAND;  if (owner < 0) owner = 1; break;
+    case 5: zone = ZONE_HQ;    if (owner < 0) owner = 0; break;   // Board_HQLeft：总部区（含驻守单位）
+    case 6: zone = ZONE_HQ;    if (owner < 0) owner = 1; break;   // Board_HQRight
+    case 7: zone = ZONE_FRONT; break;                             // Board_Frontline：前线（双方共用）
+    case 8: zone = ZONE_GRAVE; break;
+    case 9: zone = ZONE_DECK;  break;
+    default: return false;
+    }
+    return owner >= 0;
+}
+
+struct Snapshot {
+    std::string client;         // "official"/"steam"
+    uint32_t    pid = 0;
+    int         local_side = -1;   // 0=left 1=right -1=不在对局（ESideEnum 1/2/0）
+    int         turn = -1;
+    int         deck_left = -1, deck_right = -1;
+    bool        finished = false;
+    Zone deck_ids_left, deck_ids_right;   // 权威牌库（GS.DeckCardIDs_*）
+    // 归属方(0=left,1=right) × 语义牌区 ZONE_*（由 ECardLocationEnum 映射）
+    Zone zones[2][8];
+    int  total_cards = 0;
+    uint64_t match_key = 0;    // BP_GameState_Battle_C 对象地址；换局即变化
+    bool full_scan = false;    // 本帧是否重新扫描 GObjects 定位 Logic
+    bool stable = true;        // 连读两次一致
+    bool revealed_supported = false;   // isRevealed 反射成功（否则明牌功能不可用）
+    std::string spawner_prop;          // 反射到的生成者字段名（空 = 不支持，衍生牌按时间窗口归因）
+    bool spawn_chosen_supported = false;   // spawnCardChosen 反射成功（开发 / 选择时机可用）
+    std::string error;         // 空 = 成功
+};
+
+class Reader {
+public:
+    ~Reader() { detach(); }
+
+    const ClientProfile* profile() const { return profile_; }   // 自动定位时为 nullptr
+    const std::string& client_id() const { return client_id_; }
+    bool auto_located() const { return auto_located_; }
+    uint32_t gobjects_rva() const { return gobjects_rva_; }
+    uint32_t name_pool_rva() const { return name_pool_rva_; }
+    const std::string& exe_digest() const { return digest_; }
+    uint32_t pid_of() const { return pid_; }
+    bool force_scan = false;   // 诊断用：即使哈希已知也走特征码定位
+
+    // 完整 attach 管线（复刻 0x1400295b0 顺序）
+    void attach(uint32_t want_pid = 0) {
+        profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
+        fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
+        gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
+        std::vector<uint32_t> pids = find_game_pids();
+        if (pids.empty()) throw ReaderError(MSG_NOT_RUNNING);
+        if (want_pid) {
+            bool ok = false;
+            for (uint32_t p : pids) if (p == want_pid) ok = true;
+            if (!ok) throw ReaderError(MSG_NOT_RUNNING);
+            pid_ = want_pid;
+        } else {
+            if (pids.size() > 1) throw ReaderError(MSG_MULTIPLE);
+            pid_ = pids[0];
+        }
+        handle_ = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid_);
+        if (!handle_) throw ReaderError(std::string(MSG_OPEN_FAILED) + std::to_string(GetLastError()));
+        if (!find_main_module()) throw ReaderError(MSG_MAIN_MODULE);
+        validate_remote_pe();
+        profile_ = gate_remote_hash();
+        if (profile_ && !force_scan) {
+            gobjects_rva_ = profile_->gobjects_rva;
+            name_pool_rva_ = profile_->name_pool_rva;
+            client_id_ = profile_->id;
+        } else {
+            locate_by_signature();            // 未知构建：特征码定位 + 活进程校验，失败抛 MSG_UNSUPPORTED
+        }
+        if (fname(0) != "None") throw ReaderError(MSG_NAME_POOL);          // 原版 0x14002a335
+        if (!object_array_ok()) throw ReaderError(MSG_OBJ_ARRAY);
+        resolve_layout();
+        find_logic();
+    }
+
+    void detach() {
+        if (handle_) { CloseHandle(handle_); handle_ = nullptr; }
+    }
+
+    // ---- 对局快照 --------------------------------------------------------
+    // 复刻原版读取路径（kards_reader.cpp 0x14005a5e0 / 0x14002cab0）：
+    //   BP_Logic_C(GObjects) → GameStateRef → BP_GameState_Battle_C.AllCardsInBattle
+    //   (TMap<int32 cardID, BaseCardObject*>)。不再遍历全部 BaseCardObject——
+    //   菜单 / 旧局残留对象不在当前 GameState 的映射里，自然被排除。
+    // 每帧连读两次，一致才采用（原版 stable_between_reads / "Card changed during read"）。
+    static constexpr int LOGIC_RESCAN_FRAMES = 20;   // 250ms × 20 ≈ 5s 重新定位 Logic
+    Snapshot take_snapshot() {
+        if (!layout_.resolved) resolve_layout();
+        ++frame_;
+        if (!logic_alive() || frame_ - last_logic_scan_ >= LOGIC_RESCAN_FRAMES) find_logic();
+        read_match();
+
+        Snapshot s;
+        s.match_key = gs_;
+        s.full_scan = (frame_ == last_logic_scan_);
+        s.client = client_id_.empty() ? "?" : client_id_;
+        s.pid = pid_;
+        s.local_side = gs_ ? ((local_side_ == 1) ? 0 : (local_side_ == 2) ? 1 : -1) : -1;
+        s.finished = finished_;
+        s.turn = turn_; s.deck_left = deck_left_; s.deck_right = deck_right_;
+        s.stable = stable_;
+        s.revealed_supported = layout_.c_revealed >= 0;
+        s.spawner_prop = layout_.c_spawner >= 0 ? layout_.c_spawner_name : "";
+        s.spawn_chosen_supported = layout_.c_spawn_chosen >= 0;
+        std::unordered_map<int32_t, std::string> id2name;
+        std::unordered_map<int32_t, bool> id2rev;
+        std::unordered_map<int32_t, int32_t> id2spawner;
+        for (const Card& c : cards_) {
+            if (!c.name.empty()) id2name[c.card_id] = c.name;
+            id2rev[c.card_id] = c.revealed;
+            if (c.spawner >= 0) id2spawner[c.card_id] = c.spawner;
+        }
+        for (const Card& c : cards_) {
+            int owner, zone;
+            if (!map_card_zone(c.side, c.location, owner, zone)) continue;
+            s.zones[owner][zone].push_back({c.card_id, c.name, c.slot, c.seen, c.revealed, c.spawner, c.spawn_sig});
+            s.total_cards++;
+        }
+        // 权威牌库：DeckCardIDs_Left/Right（TArray<int32>）
+        if (gs_) {
+            auto read_deck = [&](int32_t off, Zone& out) {
+                if (off < 0) return;
+                try {
+                    uint64_t data = u64(gs_ + off);
+                    int32_t n = i32(gs_ + off + 8);
+                    if (!data || n < 0 || n > 200) return;
+                    std::vector<int32_t> ids((size_t)n);
+                    if (n && !read(data, ids.data(), ids.size() * 4)) return;
+                    for (int i = 0; i < n; ++i) {
+                        auto it = id2name.find(ids[i]);
+                        auto rv = id2rev.find(ids[i]);
+                        auto sp = id2spawner.find(ids[i]);
+                        out.push_back({ids[i], it == id2name.end() ? "" : it->second, i, false,
+                                       rv != id2rev.end() && rv->second, sp == id2spawner.end() ? -1 : sp->second});
+                    }
+                } catch (...) {}
+            };
+            read_deck(layout_.gs_deck_l, s.deck_ids_left);
+            read_deck(layout_.gs_deck_r, s.deck_ids_right);
+        }
+        for (auto& side : s.zones)
+            for (auto& z : side)
+                std::sort(z.begin(), z.end(), [](const ZoneCard& a, const ZoneCard& b){ return a.slot < b.slot; });
+        return s;
+    }
+
+    // 布局诊断：反射得到的偏移与内置常量的对照
+    std::vector<std::string> layout_report() {
+        if (!layout_.resolved) resolve_layout();
+        return layout_.notes;
+    }
+
+    // ---- 反射属性查找（偏移取证自原版 0x1400659f0，已在活游戏验证）----
+    // UClass/UStruct: SuperStruct @+0x40, ChildProperties(FField*) @+0x50, PropertiesSize @+0x58
+    // FField（本引擎自定义布局，非标准 UE5）:
+    //   ClassPrivate(FFieldClass*) @+0x08（类型名 = u32@*ptr 的 FName）
+    //   Next @+0x18，NamePrivate FName @+0x20(index)/+0x24(number)
+    //   ElementSize @+0x34，Offset_Internal @+0x44
+    // FBoolProperty: ByteOffset @+0x71, FieldMask @+0x73
+    struct PropInfo { int32_t offset = -1, size = 0; std::string type; uint64_t field = 0; };
+
+    uint64_t find_class(const std::string& name) {
+        uint64_t found = 0;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            if (found) return;
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            const std::string& cn = class_name_cached(u.cls);
+            if (cn != "Class" && cn != "BlueprintGeneratedClass") return;
+            try { if (fname(u.name_idx, u.name_num) == name) found = ptr; } catch (...) {}
+        });
+        return found;
+    }
+
+    template <typename Fn>
+    void for_each_property(uint64_t cls, Fn&& fn) {
+        int guard_cls = 0;
+        for (uint64_t st = cls; st && guard_cls < 64; st = safe_u64(st + 0x40), ++guard_cls) {   // SuperStruct@+0x40
+            int32_t class_size = -1;
+            try { class_size = i32(st + 0x58); } catch (...) {}                 // PropertiesSize
+            int guard = 0;
+            for (uint64_t f = safe_u64(st + 0x50); f && guard < 4096; f = safe_u64(f + 0x18), ++guard) {  // ChildProperties/Next@+0x18
+                PropInfo p;
+                p.field = f;
+                try {
+                    p.offset = i32(f + 0x44);        // Offset_Internal
+                    p.size   = i32(f + 0x34);        // ElementSize
+                    uint64_t fc = safe_u64(f + 0x08); // ClassPrivate → 属性类型名
+                    if (fc) p.type = fname(u32(fc), u32(fc + 4));
+                    std::string nm = fname(u32(f + 0x20), u32(f + 0x24));  // NamePrivate
+                    if (class_size >= 0 && p.offset >= 0 && p.size > 0 &&
+                        (int64_t)p.offset + p.size > class_size) {
+                        // 原版 "Property outside reflected object size" — 跳过越界项
+                        continue;
+                    }
+                    if (fn(nm, p)) return;
+                } catch (const ReaderError&) {
+                    continue;   // 单字段读失败不中断整链（残句/游离 FField）
+                }
+            }
+            if (guard >= 4096) throw ReaderError("Reflection field loop");
+        }
+        if (guard_cls >= 64) throw ReaderError("Class inheritance loop");
+    }
+
+    uint64_t safe_u64(uint64_t a) {
+        try { return u64(a); } catch (const ReaderError&) { return 0; }
+    }
+
+    PropInfo find_property(uint64_t cls, const std::string& name) {
+        PropInfo out;
+        for_each_property(cls, [&](const std::string& nm, const PropInfo& p) {
+            if (nm == name) { out = p; return true; }
+            return false;
+        });
+        return out;
+    }
+
+    std::vector<std::string> diag_props(const std::string& cls_name) {
+        std::vector<std::string> out;
+        uint64_t cls = find_class(cls_name);
+        if (!cls) { out.push_back("class not found: " + cls_name); return out; }
+        for_each_property(cls, [&](const std::string& nm, const PropInfo& p) {
+            out.push_back(nm + " offset=" + std::to_string(p.offset) + " size=" + std::to_string(p.size)
+                          + " type=" + p.type);
+            return false;
+        });
+        return out;
+    }
+
+    // 诊断：列出名字含 filter 的 UEnum / UserDefinedEnum 的枚举项。
+    // UEnum: UField(0x30) → CppType FString(0x30,16B) → Names TArray<TPair<FName,int64>> @0x40
+    std::vector<std::string> diag_enums(const std::string& filter) {
+        std::vector<std::string> out;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            const std::string& cn = class_name_cached(u.cls);
+            if (cn != "Enum" && cn != "UserDefinedEnum") return;
+            std::string nm;
+            try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            std::string lower = nm, f = filter;
+            for (auto& ch : lower) ch = (char)tolower((unsigned char)ch);
+            for (auto& ch : f) ch = (char)tolower((unsigned char)ch);
+            if (lower.find(f) == std::string::npos) return;
+            std::string line = cn + " " + nm + ":";
+            try {
+                uint64_t data = u64(ptr + 0x40);
+                int32_t n = i32(ptr + 0x48);
+                if (!data || n <= 0 || n > 256) { line += " (names unreadable)"; out.push_back(line); return; }
+                for (int32_t k = 0; k < n; ++k) {
+                    uint32_t ni = u32(data + (uint64_t)k * 16), nn = u32(data + (uint64_t)k * 16 + 4);
+                    int64_t val = (int64_t)u64(data + (uint64_t)k * 16 + 8);
+                    line += " " + fname(ni, nn) + "=" + std::to_string(val);
+                }
+            } catch (...) { line += " (read error)"; }
+            out.push_back(line);
+        });
+        return out;
+    }
+
+    // 诊断：按 (outer 类链, side, location, id==0, seen) 汇总 BaseCardObject 数量，
+    // 只输出计数不输出卡名。用于区分对局实例与收藏/卡组编辑器等非对局对象。
+    std::map<std::string, int> diag_card_groups() {
+        std::map<std::string, int> out;
+        for (const Card& c : cards_) {
+            UObjectHead u;
+            std::string chain;
+            uint64_t o = 0;
+            if (uobject(c.ptr, u)) o = u.outer;
+            for (int depth = 0; depth < 3 && o; ++depth) {
+                UObjectHead ou;
+                if (!uobject(o, ou)) break;
+                chain += (depth ? "<" : "") + class_name_cached(ou.cls);
+                o = ou.outer;
+            }
+            std::string key = "outer=" + (chain.empty() ? std::string("-") : chain)
+                + " side=" + std::to_string(c.side) + " loc=" + std::to_string(c.location)
+                + (c.card_id ? " id>0" : " id=0") + (c.seen ? " seen" : "") + (c.revealed ? " revealed" : "");
+            out[key]++;
+        }
+        return out;
+    }
+
+private:
+    HANDLE handle_ = nullptr;
+    uint32_t pid_ = 0;
+    uint64_t base_ = 0;
+    const ClientProfile* profile_ = nullptr;
+    uint32_t gobjects_rva_ = 0, name_pool_rva_ = 0;
+    std::string client_id_, digest_;
+    bool auto_located_ = false;
+    std::unordered_map<uint32_t, std::string> fname_cache_;
+    std::vector<Card> cards_;
+    int local_side_ = -1, turn_ = -1, deck_left_ = -1, deck_right_ = -1;
+    bool finished_ = false;
+
+    // ---- 底层读取 --------------------------------------------------------
+    bool read(uint64_t addr, void* buf, size_t size) const {
+        SIZE_T got = 0;
+        return ReadProcessMemory(handle_, (LPCVOID)addr, buf, size, &got) && got == size;
+    }
+    uint8_t  u8 (uint64_t a) { uint8_t  v; if (!read(a, &v, 1)) throw ReaderError(MSG_READ_FAILED); return v; }
+    int32_t  i32(uint64_t a) { int32_t v; if (!read(a, &v, 4)) throw ReaderError(MSG_READ_FAILED); return v; }
+    uint32_t u32(uint64_t a) { uint32_t v; if (!read(a, &v, 4)) throw ReaderError(MSG_READ_FAILED); return v; }
+    uint64_t u64(uint64_t a) { uint64_t v; if (!read(a, &v, 8)) throw ReaderError(MSG_READ_FAILED); return v; }
+
+    // ---- 进程/模块枚举（Toolhelp32，与原版一致）--------------------------
+    static std::vector<uint32_t> find_game_pids() {
+        std::vector<uint32_t> out;
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE) throw ReaderError("Process enumeration failed");
+        PROCESSENTRY32W pe{}; pe.dwSize = sizeof(pe);
+        if (Process32FirstW(snap, &pe)) {
+            do {
+                if (_wcsicmp(pe.szExeFile, GAME_MODULE) == 0) out.push_back(pe.th32ProcessID);
+            } while (Process32NextW(snap, &pe));
+        }
+        CloseHandle(snap);
+        return out;
+    }
+
+    bool find_main_module() {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid_);
+        if (snap == INVALID_HANDLE_VALUE) throw ReaderError(MSG_MODULE_ENUM);
+        MODULEENTRY32W me{}; me.dwSize = sizeof(me);
+        bool found = false;
+        if (Module32FirstW(snap, &me)) {
+            do {
+                if (_wcsicmp(me.szModule, GAME_MODULE) == 0) {
+                    base_ = (uint64_t)me.modBaseAddr;
+                    module_path_ = me.szExePath;   // 门禁哈希对象：磁盘上的 EXE 文件
+                    found = true; break;
+                }
+            } while (Module32NextW(snap, &me));
+        }
+        CloseHandle(snap);
+        return found;
+    }
+    std::wstring module_path_;
+
+    // ---- 远程 PE 校验（原版 0x14002a0be 起）-------------------------------
+    void validate_remote_pe() {
+        uint8_t mz[2];
+        if (!read(base_, mz, 2) || mz[0] != 'M' || mz[1] != 'Z') throw ReaderError(MSG_PE_HEADER);
+        uint32_t e_lfanew = u32(base_ + 0x3C);
+        uint8_t pe[4];
+        if (!read(base_ + e_lfanew, pe, 4) || pe[0] != 'P' || pe[1] != 'E') throw ReaderError(MSG_NT_HEADER);
+        timestamp_ = u32(base_ + e_lfanew + 8);
+        size_of_image_ = u32(base_ + e_lfanew + 0x50);
+    }
+    uint32_t timestamp_ = 0, size_of_image_ = 0;
+
+    // ---- SHA-256 门禁：哈希游戏 EXE 文件（与 CLIENT_COMPATIBILITY.md 的文件哈希一致，
+    //    映射映像因节对齐与文件不同，不是原版门禁对象），另做远程映像身份比对。
+    const ClientProfile* gate_remote_hash() {
+        BCRYPT_ALG_HANDLE alg = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        NTSTATUS st = BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+        if (st != 0) throw ReaderError("CNG SHA-256 unavailable");
+        std::string digest;
+        try {
+            if (BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) != 0)
+                throw ReaderError("CNG hash init failed");
+            HANDLE f = CreateFileW(module_path_.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (f == INVALID_HANDLE_VALUE) throw ReaderError("Game exe file open failed");
+            std::vector<uint8_t> chunk(4u << 20);
+            for (;;) {
+                DWORD n = 0;
+                if (!ReadFile(f, chunk.data(), (DWORD)chunk.size(), &n, nullptr) )
+                    { CloseHandle(f); throw ReaderError(MSG_READ_FAILED); }
+                if (n == 0) break;
+                BCryptHashData(hash, chunk.data(), n, 0);
+            }
+            CloseHandle(f);
+            unsigned char out[32];
+            BCryptFinishHash(hash, out, sizeof(out), 0);
+            static const char* hex = "0123456789abcdef";
+            for (unsigned char b : out) { digest += hex[b >> 4]; digest += hex[b & 15]; }
+            BCryptDestroyHash(hash); hash = nullptr;
+            BCryptCloseAlgorithmProvider(alg, 0); alg = nullptr;
+        } catch (...) {
+            if (hash) BCryptDestroyHash(hash);
+            if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+            throw;
+        }
+        digest_ = digest;
+        for (const ClientProfile& p : kProfiles) {
+            if (digest == p.sha256) {
+                if (p.timestamp != timestamp_ || p.image_size != size_of_image_)
+                    throw ReaderError(MSG_IDENTITY);
+                return &p;
+            }
+        }
+        return nullptr;   // 未知构建：交给 locate_by_signature()
+    }
+
+    // ---- 未知构建：特征码定位 GObjects / FNamePool --------------------------
+    // 扫描远程镜像的可执行节 → 投票 → 逐个候选做活进程校验。结果按 EXE 哈希缓存
+    // （进程内），重连同一构建不再重扫。
+    void locate_by_signature() {
+        struct Found { uint32_t gobj, pool; };
+        static std::map<std::string, Found> cache;
+        const std::string key = digest_ + ":" + std::to_string(timestamp_);
+        auto fail = [&] { return ReaderError(MSG_UNSUPPORTED + digest_ + MSG_SCAN_FAILED); };
+
+        auto try_pair = [&](uint32_t gobj, uint32_t pool) {
+            gobjects_rva_ = gobj; name_pool_rva_ = pool; fname_cache_.clear();
+            try { return fname(0) == "None" && object_array_ok(); }
+            catch (const ReaderError&) { return false; }
+        };
+
+        bool ok = false;
+        auto it = cache.find(key);
+        if (it != cache.end()) ok = try_pair(it->second.gobj, it->second.pool);
+        if (!ok) {
+            Votes gobj, pool;
+            std::vector<uint8_t> hdr(0x1000);
+            if (!read(base_, hdr.data(), hdr.size())) throw fail();
+            const size_t CHUNK = 8u << 20, OVERLAP = 64;
+            std::vector<uint8_t> buf(CHUNK + OVERLAP);
+            for (const PeSection& s : pe_sections(hdr.data(), hdr.size())) {
+                if (!(s.flags & SCN_EXECUTE)) continue;
+                for (uint32_t off = 0; off < s.vsize; off += (uint32_t)CHUNK) {
+                    size_t n = std::min<size_t>(CHUNK + OVERLAP, s.vsize - off);
+                    if (!read(base_ + s.rva + off, buf.data(), n)) continue;   // 不可读页：跳过该块
+                    scan_votes(buf.data(), n, s.rva + off, size_of_image_, kSigGObjects, gobj);
+                    scan_votes(buf.data(), n, s.rva + off, size_of_image_, kSigNamePool, pool);
+                }
+            }
+            // OVERLAP 区在相邻两块里各扫一次，可能重复计票；只影响票数，不影响排序结论。
+            for (auto& [g, gv] : top_votes(gobj)) {
+                for (auto& [p, pv] : top_votes(pool)) {
+                    if (try_pair(g, p)) { ok = true; break; }
+                }
+                if (ok) break;
+            }
+            if (!ok) throw fail();
+            cache[key] = {gobjects_rva_, name_pool_rva_};
+        }
+        auto_located_ = true;
+        std::wstring lower = module_path_;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
+        client_id_ = (lower.find(L"steamapps") != std::wstring::npos) ? "steam" : "official";
+        client_id_ += "（新版本·自动定位）";
+    }
+
+    // ---- FName 解码（复刻 0x14004f710）------------------------------------
+public:
+    std::string fname(uint32_t index, uint32_t number = 0) {
+        auto it = fname_cache_.find(index);
+        std::string base_str;
+        if (it != fname_cache_.end()) base_str = it->second;
+        else {
+            uint64_t pool = base_ + name_pool_rva_;
+            uint32_t block_idx = index >> 16;
+            uint32_t block_count = u32(pool + 8);
+            if (block_idx >= 0x2000 || block_idx > block_count) throw ReaderError(MSG_BLOCK_RANGE);
+            uint64_t block = u64(pool + 0x10 + (uint64_t)block_idx * 8);
+            uint64_t entry = block + (uint64_t)(index & 0xFFFF) * 2;
+            uint16_t header;
+            if (!read(entry, &header, 2)) throw ReaderError(MSG_READ_FAILED);
+            uint32_t len = header >> 6, wide = header & 1;
+            if (len == 0) throw ReaderError(MSG_FNAME_LEN);
+            std::vector<uint8_t> raw((size_t)(wide + 1) * len);
+            if (!read(entry + 2, raw.data(), raw.size())) throw ReaderError(MSG_READ_FAILED);
+            if (wide) {
+                std::wstring w(len, L'\0');
+                memcpy(w.data(), raw.data(), raw.size());
+                int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)len, nullptr, 0, nullptr, nullptr);
+                base_str.resize((size_t)n);
+                WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)len, base_str.data(), n, nullptr, nullptr);
+            } else {
+                base_str.assign(raw.begin(), raw.end());
+            }
+            fname_cache_[index] = base_str;
+        }
+        if (number) { base_str += "_"; base_str += std::to_string(number - 1); }
+        return base_str;
+    }
+
+private:
+    // ---- TUObjectArray sanity（复刻 0x14007433e..b4）----------------------
+    bool object_array_ok() {
+        uint64_t g = base_ + gobjects_rva_;
+        int32_t num = i32(g + 0x14);
+        if (num < 0x3E9 || (uint32_t)num > 0x2DC2D7 + 0x3E9) return false;
+        if (num > i32(g + 0x10)) return false;
+        int32_t num_chunks = i32(g + 0x1C), max_chunks = i32(g + 0x18);
+        if (num_chunks < 1 || num_chunks > max_chunks || max_chunks > 0x100) return false;
+        if (num > (num_chunks << 16)) return false;
+        return true;
+    }
+
+    // ---- UObject 头（0x28B：flags/internal/class/FName/outer）--------------
+    struct UObjectHead {
+        uint32_t flags, internal;
+        uint64_t cls;
+        uint32_t name_idx, name_num;
+        uint64_t outer;
+    };
+    bool uobject(uint64_t ptr, UObjectHead& out) {
+        uint8_t buf[0x28];
+        if (!read(ptr, buf, sizeof(buf))) return false;
+        memcpy(&out.flags,    buf + 0x08, 4);
+        memcpy(&out.internal, buf + 0x0C, 4);
+        memcpy(&out.cls,      buf + 0x10, 8);
+        memcpy(&out.name_idx, buf + 0x18, 4);
+        memcpy(&out.name_num, buf + 0x1C, 4);
+        memcpy(&out.outer,    buf + 0x20, 8);
+        return (out.flags & 0x18000) == 0;   // 原版 0x1400744f9：Unreachable 拒收
+    }
+
+    // ---- 遍历（FUObjectItem 24B，每块 0x10000 项，复刻 0x1400743f0）-------
+    template <typename Fn>
+    void for_each_object(Fn&& fn) {
+        uint64_t g = base_ + gobjects_rva_;
+        int32_t num = i32(g + 0x14), num_chunks = i32(g + 0x1C);
+        uint64_t chunks = u64(g);
+        for (int32_t chunk = 0; chunk < num_chunks; ++chunk) {
+            uint64_t chunk_ptr = u64(chunks + (uint64_t)chunk * 8);
+            int32_t base_index = chunk << 16;
+            int32_t count = std::min(0x10000, num - base_index);
+            if (count <= 0) break;
+            std::vector<uint8_t> blob((size_t)count * 24);
+            if (!read(chunk_ptr, blob.data(), blob.size())) continue;
+            for (int32_t i = 0; i < count; ++i) {
+                uint64_t ptr;
+                memcpy(&ptr, &blob[(size_t)i * 24], 8);
+                if (ptr) fn(base_index + i, ptr);
+            }
+        }
+    }
+
+    std::string object_name(uint64_t ptr) {
+        UObjectHead u;
+        if (!uobject(ptr, u)) return {};
+        return fname(u.name_idx, u.name_num);
+    }
+    std::string class_of(uint64_t ptr) {
+        UObjectHead u;
+        if (!uobject(ptr, u) || !u.cls) return {};
+        return class_name_cached(u.cls);
+    }
+    // 类对象常驻，按指针缓存类名：全量扫描从每对象 3 次读降为 1 次
+    const std::string& class_name_cached(uint64_t cls) {
+        auto it = cls_name_cache_.find(cls);
+        if (it != cls_name_cache_.end()) return it->second;
+        return cls_name_cache_[cls] = object_name(cls);
+    }
+
+    // ---- 布局：运行时反射，常量兜底 ----------------------------------------
+    struct Layout {
+        bool resolved = false;
+        uint64_t card_cls = 0, gs_cls = 0, logic_cls = 0;
+        int32_t c_name = CARD_NAME_FIELD, c_id = CARD_CARD_ID, c_side = CARD_SIDE,
+                c_loc = CARD_LOCATION, c_locnum = CARD_LOCATION_NUM, c_seen = CARD_CARD_SEEN;
+        uint8_t c_seen_mask = 0xFF;
+        int32_t c_revealed = -1;        // isRevealed：无内置常量，仅反射（游戏二进制含该属性名）
+        uint8_t c_revealed_mask = 0xFF;
+        // 生成者字段：名字未确认（exe 里有 spawnerID 参数名），按名字特征在 BaseCardObject 上反射查找；
+        // IntProperty = 生成者 cardID，ObjectProperty = 生成者对象指针（再读其 CardID）。无内置常量。
+        int32_t c_spawner = -1;
+        int     c_spawner_kind = 0;     // 0 无 1 int 2 object
+        std::string c_spawner_name;
+        int32_t c_spawn_chosen = -1;    // spawnCardChosen（FString）：仅反射，读出后只取哈希
+        int32_t gs_map = -1, gs_deck_l = GS_DECK_LEFT, gs_deck_r = GS_DECK_RIGHT,
+                gs_turn = GS_TURN_NUMBER, gs_finished = GS_MATCH_FINISHED;
+        uint8_t gs_finished_mask = 0xFF;
+        int32_t lg_gsref = -1, lg_side = LOGIC_LOCAL_SIDE;
+        std::vector<std::string> notes;
+    };
+    Layout layout_;
+
+    // 生成者字段：先按已知候选名精确匹配，再按名字特征模糊匹配；只接受 IntProperty / ObjectProperty。
+    // 所有特征命中的属性都写进 notes（--diag-layout 可见），便于实测时确认哪个才是真的。
+    void resolve_spawner(Layout& L) {
+        if (!L.card_cls) return;
+        static const char* EXACT[] = {"spawnerID", "spawnerId", "SpawnerID", "spawnerCardID", "SpawnerCardID",
+                                      "spawnedBy", "SpawnedBy", "creatorID", "creatorCardID", "CreatorCardID",
+                                      "createdByCardID", "CreatedBy", "parentCardID", "ParentCard", "sourceCardID"};
+        static const char* FUZZY[] = {"spawner", "spawnedby", "creator", "createdby", "parentcard", "sourcecard",
+                                      "originalcard", "generatedby", "developedby"};
+        struct Cand { std::string name; PropInfo p; int rank; };
+        std::vector<Cand> cands;
+        try {
+            for_each_property(L.card_cls, [&](const std::string& nm, const PropInfo& p) {
+                std::string low = nm;
+                for (auto& ch : low) ch = (char)tolower((unsigned char)ch);
+                if (low.find("copyspawner") != std::string::npos) return false;   // 卡牌效果参数，不是来源
+                int rank = -1;
+                for (size_t i = 0; i < sizeof(EXACT) / sizeof(EXACT[0]); ++i)
+                    if (nm == EXACT[i]) { rank = (int)i; break; }
+                if (rank < 0)
+                    for (const char* f : FUZZY)
+                        if (low.find(f) != std::string::npos) { rank = 100; break; }
+                if (rank >= 0) cands.push_back({nm, p, rank});
+                return false;
+            });
+        } catch (const ReaderError& e) {
+            L.notes.push_back(std::string("BaseCardObject spawner search error: ") + e.what());
+            return;
+        }
+        if (cands.empty()) { L.notes.push_back("BaseCardObject spawner field: none found (time-window attribution)"); return; }
+        std::stable_sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.rank < b.rank; });
+        for (const auto& c : cands) {
+            bool ok = (c.p.type == "IntProperty" && c.p.size == 4) || c.p.type == "ObjectProperty";
+            std::string note = "BaseCardObject spawner candidate " + c.name + " offset=" + std::to_string(c.p.offset)
+                             + " size=" + std::to_string(c.p.size) + " type=" + c.p.type;
+            if (ok && L.c_spawner < 0 && c.p.offset >= 0 && c.p.offset + 8 <= 0x400) {
+                L.c_spawner = c.p.offset;
+                L.c_spawner_kind = c.p.type == "IntProperty" ? 1 : 2;
+                L.c_spawner_name = c.name;
+                note += "  <- used";
+            }
+            L.notes.push_back(note);
+        }
+    }
+
+    void resolve_layout() {
+        Layout L;
+        L.card_cls = find_class("BaseCardObject");
+        L.gs_cls = find_class("BP_GameState_Battle_C");
+        L.logic_cls = find_class("BP_Logic_C");
+        auto take = [&](uint64_t cls, const char* cname, const char* prop, int32_t& slot,
+                        const char* want_type, uint8_t* bool_mask = nullptr) {
+            if (!cls) {
+                L.notes.push_back(std::string(cname) + " class not found; " + prop + " uses constant " + std::to_string(slot));
+                return;
+            }
+            PropInfo p;
+            try { p = find_property(cls, prop); } catch (const ReaderError& e) {
+                L.notes.push_back(std::string(cname) + "." + prop + " reflection error: " + e.what());
+                return;
+            }
+            if (p.offset < 0) {
+                L.notes.push_back(std::string(cname) + "." + prop + " not found; constant " + std::to_string(slot));
+                return;
+            }
+            if (want_type && p.type != want_type) {
+                L.notes.push_back(std::string("Unexpected property type/size for ") + cname + "." + prop + ": " + p.type);
+                return;
+            }
+            int32_t off = p.offset;
+            if (bool_mask && p.type == "BoolProperty") {
+                // FBoolProperty: ByteOffset@0x71 FieldMask@0x73（读不到时用默认整字节）
+                try {
+                    uint8_t byte_off = u8(p.field + 0x71), field_mask = u8(p.field + 0x73);
+                    if (field_mask) { off += byte_off; *bool_mask = field_mask; }
+                } catch (...) {}
+            }
+            std::string note = std::string(cname) + "." + prop + " = " + std::to_string(off) + " (" + p.type + ")";
+            if (slot >= 0 && slot != off) note += "  [constant was " + std::to_string(slot) + "]";
+            L.notes.push_back(note);
+            slot = off;
+        };
+        take(L.card_cls, "BaseCardObject", "Name", L.c_name, "NameProperty");   // FName 首字母大写
+        take(L.card_cls, "BaseCardObject", "CardID", L.c_id, "IntProperty");
+        take(L.card_cls, "BaseCardObject", "side", L.c_side, "EnumProperty");
+        take(L.card_cls, "BaseCardObject", "Location", L.c_loc, "EnumProperty");
+        take(L.card_cls, "BaseCardObject", "locationNumber", L.c_locnum, "IntProperty");
+        take(L.card_cls, "BaseCardObject", "cardSeen", L.c_seen, "BoolProperty", &L.c_seen_mask);
+        take(L.card_cls, "BaseCardObject", "isRevealed", L.c_revealed, "BoolProperty", &L.c_revealed_mask);
+        resolve_spawner(L);
+        take(L.card_cls, "BaseCardObject", "spawnCardChosen", L.c_spawn_chosen, "StrProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "AllCardsInBattle", L.gs_map, "MapProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "DeckCardIDs_Left", L.gs_deck_l, "ArrayProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "DeckCardIDs_Right", L.gs_deck_r, "ArrayProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "CurrentTurnNumberInBattle", L.gs_turn, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "MatchFinished", L.gs_finished, "BoolProperty", &L.gs_finished_mask);
+        take(L.logic_cls, "BP_Logic_C", "GameStateRef", L.lg_gsref, "ObjectProperty");
+        take(L.logic_cls, "BP_Logic_C", "LocalPlayerSide", L.lg_side, "EnumProperty");
+        L.resolved = true;
+        layout_ = std::move(L);
+        card_cls_ = layout_.card_cls;
+    }
+
+    // instance-of 语义：对局卡牌是 BaseCardObject 的蓝图子类（card_xxx_C），
+    // 须沿 SuperStruct(@+0x40) 继承链判定，而非类指针严格相等。
+    bool is_instance_of(uint64_t ptr, uint64_t cls, const char* cname) {
+        UObjectHead u;
+        if (!ptr || !uobject(ptr, u) || !u.cls) return false;
+        uint64_t c = u.cls;
+        for (int depth = 0; c && depth < 64; ++depth) {
+            if (cls ? (c == cls) : (class_name_cached(c) == cname)) return true;
+            uint64_t next;
+            try { next = u64(c + 0x40); } catch (...) { return false; }
+            c = next;
+        }
+        return false;
+    }
+    bool logic_alive() { return logic_ && is_instance_of(logic_, layout_.logic_cls, "BP_Logic_C"); }
+
+    uint64_t gs_of_logic(uint64_t logic) {
+        if (!logic || layout_.lg_gsref < 0) return 0;
+        uint64_t gs = 0;
+        try { gs = u64(logic + layout_.lg_gsref); } catch (...) { return 0; }
+        return is_instance_of(gs, layout_.gs_cls, "BP_GameState_Battle_C") ? gs : 0;
+    }
+
+    // GObjects 里找当前 BP_Logic_C：优先 GameStateRef 有效、索引最大（最新）的实例
+    void find_logic() {
+        last_logic_scan_ = frame_;
+        // 收集所有 Logic 候选（内存中可能残留上一局的 Logic/GameState——
+        // 实测同屏两个 GS：turn 26（残留）与 turn 30（当前）），按
+        // “未结束优先，回合数最大”选当前局；否则取最新实例。
+        struct Cand { uint64_t logic, gs; int64_t score; };
+        std::vector<Cand> cands;
+        uint64_t gs_fallback = 0, newest_any = 0;
+        bool have_classes = false;
+        for_each_object([&](int32_t idx, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            const std::string& cn = class_name_cached(u.cls);
+            if (cn == "Class" || cn == "BlueprintGeneratedClass") { have_classes = true; return; }
+            bool is_logic = is_instance_of(ptr, layout_.logic_cls, "BP_Logic_C");
+            bool is_gs = is_instance_of(ptr, layout_.gs_cls, "BP_GameState_Battle_C");
+            if (!is_logic && !is_gs) return;
+            std::string on;
+            try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0) return;      // 类默认对象
+            if (is_gs) { gs_fallback = ptr; return; }
+            newest_any = ptr;
+            uint64_t gs = gs_of_logic(ptr);
+            if (!gs) return;
+            int64_t turn = -1, finished = 0;
+            try {
+                turn = i32(gs + layout_.gs_turn);
+                finished = (u8(gs + layout_.gs_finished) & layout_.gs_finished_mask) ? 1 : 0;
+            } catch (...) {}
+            // 未结束的局优先（大幅加权），再比回合数，再比对象新旧
+            int64_t score = (finished ? INT64_C(-1000000) : INT64_C(1000000)) + turn * 1000 + (idx & 0x3FF);
+            cands.push_back({ptr, gs, score});
+        });
+        if (!have_classes) throw ReaderError(MSG_CORE_CLASSES);
+        Cand pick{0, 0, INT64_MIN};
+        for (const auto& c : cands)
+            if (c.score > pick.score) pick = c;
+        logic_ = pick.logic ? pick.logic : newest_any;
+        gs_scan_fallback_ = (layout_.lg_gsref < 0) ? gs_fallback : 0;
+    }
+
+    // 读 TMap<int32, UObject*>（TSparseArray + TBitArray<inline 4>）→ 卡牌列表
+    // 布局：Data{ptr,Num,Max}@0  AllocationFlags{inline[4]@16, secondary@32, NumBits@40, MaxBits@44}
+    //       FirstFreeIndex@48 NumFreeIndices@52；元素 24B：key@0 value@8 HashNextId@16 HashIndex@20
+    bool read_card_map(uint64_t gs, std::vector<Card>& out, std::string& why) {
+        uint64_t m = gs + (uint64_t)layout_.gs_map;
+        uint8_t hdr[56];
+        if (!read(m, hdr, sizeof(hdr))) { why = "Read failed"; return false; }
+        uint64_t data, secondary;
+        int32_t num, max, num_bits, max_bits, num_free;
+        memcpy(&data, hdr, 8); memcpy(&num, hdr + 8, 4); memcpy(&max, hdr + 12, 4);
+        memcpy(&secondary, hdr + 32, 8); memcpy(&num_bits, hdr + 40, 4); memcpy(&max_bits, hdr + 44, 4);
+        memcpy(&num_free, hdr + 52, 4);
+        if (num == 0) return true;
+        if (num < 0 || num > max || max > 4096 || !data || num_free < 0 || num_free > num) {
+            why = "Invalid sparse map allocation metadata"; return false;
+        }
+        if (num_bits < num || max_bits < num_bits) { why = "Map population differs from allocation metadata"; return false; }
+        std::vector<uint32_t> bits((size_t)(max_bits + 31) / 32 + 1, 0);
+        if (max_bits <= 128) memcpy(bits.data(), hdr + 16, 16);
+        else if (!secondary || !read(secondary, bits.data(), ((size_t)(max_bits + 31) / 32) * 4)) {
+            why = "Sparse map exceeds inline allocation flags"; return false;
+        }
+        std::vector<uint8_t> elems((size_t)num * 24);
+        if (!read(data, elems.data(), elems.size())) { why = "Read failed"; return false; }
+        int live = 0, skipped = 0;
+        for (int32_t i = 0; i < num; ++i) {
+            if (!((bits[(size_t)i / 32] >> (i % 32)) & 1)) continue;   // 空闲槽
+            ++live;
+            int32_t key; uint64_t obj;
+            memcpy(&key, &elems[(size_t)i * 24], 4);
+            memcpy(&obj, &elems[(size_t)i * 24 + 8], 8);
+            Card c;
+            // 对局中卡对象随游戏突变（出牌/死亡/GC），单卡瞬时失效只跳过不奔整帧；
+            // 原版同样语义：双读一致才采用，瞬时损坏触发重读。
+            if (!read_card(obj, c)) { ++skipped; continue; }
+            if (c.card_id != key) { ++skipped; continue; }             // 键值瞬时不一致
+            if (c.side < 0 || c.side > 2 || c.location < 0 || c.location > 9) { ++skipped; continue; }
+            out.push_back(std::move(c));
+        }
+        if (live != num - num_free) { why = "Map population differs from allocation metadata"; return false; }
+        if (skipped && out.empty() && num > 0) {
+            why = "Card object became invalid";   // 全部跳过才报错（瞬时风暴）
+            return false;
+        }
+        return true;
+    }
+
+    bool read_card(uint64_t ptr, Card& c) {
+        if (!is_instance_of(ptr, layout_.card_cls, "BaseCardObject")) return false;
+        const Layout& L = layout_;
+        uint8_t buf[0x400];
+        int32_t hi = std::max({L.c_name + 8, L.c_id + 4, L.c_side + 1, L.c_loc + 1, L.c_locnum + 4, L.c_seen + 1,
+                               L.c_revealed + 1, L.c_spawner >= 0 ? L.c_spawner + 8 : 0,
+                               L.c_spawn_chosen >= 0 ? L.c_spawn_chosen + 16 : 0});
+        if (hi > (int32_t)sizeof(buf) || !read(ptr, buf, (size_t)hi)) return false;
+        c.ptr = ptr;
+        memcpy(&c.card_id, buf + L.c_id, 4);
+        uint32_t nidx, nnum;
+        memcpy(&nidx, buf + L.c_name, 4); memcpy(&nnum, buf + L.c_name + 4, 4);
+        try { c.name = fname(nidx, nnum); } catch (...) { c.name.clear(); }
+        c.side = buf[L.c_side];
+        c.location = buf[L.c_loc];
+        memcpy(&c.slot, buf + L.c_locnum, 4);
+        c.seen = (buf[L.c_seen] & L.c_seen_mask) != 0;
+        c.revealed = L.c_revealed >= 0 && (buf[L.c_revealed] & L.c_revealed_mask) != 0;
+        c.spawner = -1;
+        if (L.c_spawner_kind == 1) {
+            int32_t v; memcpy(&v, buf + L.c_spawner, 4);
+            if (v > 0 && v != c.card_id) c.spawner = v;            // 0 / 自身 = 无生成者
+        } else if (L.c_spawner_kind == 2) {
+            uint64_t p; memcpy(&p, buf + L.c_spawner, 8);
+            int32_t v = 0;
+            if (p && p != ptr && read(p + L.c_id, &v, 4) && v > 0 && v != c.card_id) c.spawner = v;
+        }
+        c.spawn_sig = 0;
+        if (L.c_spawn_chosen >= 0) {
+            // FString: TCHAR* Data @+0, int32 Num @+8（含结尾 0）。只算 FNV-1a 哈希，不保留文字
+            uint64_t data; int32_t num;
+            memcpy(&data, buf + L.c_spawn_chosen, 8); memcpy(&num, buf + L.c_spawn_chosen + 8, 4);
+            if (data && num > 1 && num <= 256) {
+                wchar_t tmp[256];
+                if (read(data, tmp, (size_t)num * 2)) {
+                    uint32_t h = 2166136261u;
+                    for (int k = 0; k < num - 1 && tmp[k]; ++k) { h ^= (uint32_t)tmp[k]; h *= 16777619u; }
+                    c.spawn_sig = h ? h : 1;
+                }
+            }
+        }
+        return true;
+    }
+
+    static bool same_cards(const std::vector<Card>& a, const std::vector<Card>& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i].ptr != b[i].ptr || a[i].card_id != b[i].card_id || a[i].side != b[i].side ||
+                a[i].location != b[i].location || a[i].slot != b[i].slot || a[i].seen != b[i].seen ||
+                a[i].revealed != b[i].revealed || a[i].spawner != b[i].spawner || a[i].spawn_sig != b[i].spawn_sig)
+                return false;
+        return true;
+    }
+
+    // 旧路径兜底：反射找不到 AllCardsInBattle 时遍历全部 BaseCardObject
+    void scan_all_cards(std::vector<Card>& out) {
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            if (layout_.card_cls ? u.cls != layout_.card_cls : class_name_cached(u.cls) != "BaseCardObject") return;
+            std::string on;
+            try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0) return;
+            Card c;
+            if (read_card(ptr, c)) out.push_back(std::move(c));
+        });
+    }
+
+    void read_match() {
+        std::vector<Card> previous = std::move(cards_);   // 失败时保留上帧，不闪空
+        cards_.clear();
+        gs_ = 0; turn_ = -1; finished_ = false; deck_left_ = deck_right_ = -1; local_side_ = 0;
+        stable_ = true; read_error_.clear();
+        if (logic_) {
+            try { local_side_ = (int)u8(logic_ + layout_.lg_side); } catch (...) { local_side_ = 0; }
+            gs_ = gs_of_logic(logic_);
+        }
+        if (!gs_ && gs_scan_fallback_ && is_instance_of(gs_scan_fallback_, layout_.gs_cls, "BP_GameState_Battle_C"))
+            gs_ = gs_scan_fallback_;
+        if (!gs_) return;     // 不在对局
+        try {
+            turn_ = i32(gs_ + layout_.gs_turn);
+            finished_ = (u8(gs_ + layout_.gs_finished) & layout_.gs_finished_mask) != 0;
+            if (layout_.gs_deck_l >= 0) deck_left_ = i32(gs_ + layout_.gs_deck_l + 8);
+            if (layout_.gs_deck_r >= 0) deck_right_ = i32(gs_ + layout_.gs_deck_r + 8);
+        } catch (const ReaderError&) {}
+        if (layout_.gs_map < 0) {
+            cards_ = std::move(previous);
+            scan_all_cards(cards_); stable_ = false; read_error_ = "AllCardsInBattle unresolved";
+            return;
+        }
+        std::vector<Card> a, b;
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            a.clear(); b.clear();
+            std::string why;
+            if (!read_card_map(gs_, a, why) || !read_card_map(gs_, b, why)) { read_error_ = why; continue; }
+            if (same_cards(a, b)) { cards_ = std::move(b); read_error_.clear(); return; }
+            read_error_ = "Card changed during read";
+        }
+        stable_ = false;   // 三次都不稳定：优先最后一次读数，其次上一帧（永不闪空）
+        if (!b.empty()) cards_ = std::move(b);
+        else if (!a.empty()) cards_ = std::move(a);
+        else cards_ = std::move(previous);
+    }
+
+    uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
+    int frame_ = 0, last_logic_scan_ = -1000;
+    bool stable_ = true;
+    std::string read_error_;
+    std::unordered_map<uint64_t, std::string> cls_name_cache_;
+public:
+    const std::string& last_read_error() const { return read_error_; }
+    // 调试探针：直接读地址 / 把地址当 FName(index,number) 解码
+    uint64_t debug_u64(uint64_t a) { return u64(a); }
+    // 探针：打印 AllCardsInBattle 前若干条目的原始内容与对象身份
+    void debug_probe_map(const char* prop_name) {
+        uint64_t gs = gs_;
+        std::cout << "gs=" << (void*)gs << " map_off=" << layout_.gs_map << std::endl;
+        if (!gs || layout_.gs_map < 0) return;
+        uint64_t m = gs + (uint64_t)layout_.gs_map;
+        uint8_t hdr[56];
+        if (!read(m, hdr, sizeof(hdr))) { std::cout << "map header unreadable" << std::endl; return; }
+        uint64_t data; int32_t num, num_free; uint64_t secondary; int32_t num_bits, max_bits;
+        memcpy(&data, hdr, 8); memcpy(&num, hdr + 8, 4);
+        memcpy(&secondary, hdr + 32, 8); memcpy(&num_bits, hdr + 40, 4); memcpy(&max_bits, hdr + 44, 4);
+        memcpy(&num_free, hdr + 52, 4);
+        std::cout << "data=" << (void*)data << " num=" << num << " num_free=" << num_free
+                  << " num_bits=" << num_bits << " max_bits=" << max_bits << std::endl;
+        std::vector<uint32_t> bits((size_t)(max_bits + 31) / 32 + 1, 0);
+        if (max_bits <= 128) memcpy(bits.data(), hdr + 16, 16);
+        else if (!secondary || !read(secondary, bits.data(), ((size_t)(max_bits + 31) / 32) * 4)) {
+            std::cout << "flags unreadable" << std::endl; return;
+        }
+        std::vector<uint8_t> elems((size_t)(num > 0 ? num : 1) * 24);
+        if (num > 0 && !read(data, elems.data(), (size_t)num * 24)) { std::cout << "elements unreadable" << std::endl; return; }
+        int shown = 0;
+        for (int32_t i = 0; i < num && shown < 8; ++i) {
+            if (!((bits[(size_t)i / 32] >> (i % 32)) & 1)) continue;
+            ++shown;
+            int32_t k0, v8flag, k4; uint64_t v8, v0;
+            memcpy(&k0, &elems[(size_t)i * 24], 4);
+            memcpy(&k4, &elems[(size_t)i * 24 + 4], 4);
+            memcpy(&v8, &elems[(size_t)i * 24 + 8], 8);
+            memcpy(&v0, &elems[(size_t)i * 24], 8);
+            std::cout << "slot" << i << " key=" << k0 << " key+4=" << k4
+                      << " val@8=" << (void*)v8 << " qword@0=" << (void*)v0 << std::endl;
+            // 尝试把 val@8 当 UObject 看
+            UObjectHead u;
+            if (v8 && uobject(v8, u)) {
+                std::string cname = class_name_cached(u.cls);
+                std::string oname;
+                try { oname = fname(u.name_idx, u.name_num); } catch (...) {}
+                std::cout << "    as-object: class=" << cname << " name=" << oname
+                          << " flags=" << std::hex << u.flags << std::dec << std::endl;
+            } else {
+                std::cout << "    val@8 not a valid UObject head" << std::endl;
+            }
+        }
+        if (!shown) std::cout << "(no live slots shown)" << std::endl;
+    }
+    int32_t  debug_i32(uint64_t a) { return i32(a); }
+    std::string debug_fname_ptr(uint64_t a) {
+        try { return fname(u32(a), u32(a + 4)); } catch (...) { return "?"; }
+    }
+};
+
+} // namespace kards

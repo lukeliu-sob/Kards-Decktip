@@ -1,0 +1,2040 @@
+{
+ "card_event_7075_aluminium": {
+  "cands": [
+   "card_unit_zero"
+  ],
+  "count": 3,
+  "kind": "fixed",
+  "label": "加入手牌：A6M2 零战",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_a_few_good_men": {
+  "cands": [
+   "card_unit_us_signal_corps",
+   "card_unit_507th_pir",
+   "card_unit_c47_skytrain",
+   "card_unit_fifth_ohio",
+   "card_unit_133rd_ironman",
+   "card_unit_327th_pathfinders_vet",
+   "card_unit_thunderbolt",
+   "card_unit_b_26_marauder",
+   "card_unit_101st_airborne",
+   "card_unit_the_american_guard",
+   "card_unit_tropic_lightning_vet",
+   "card_unit_sykes_regulars",
+   "card_unit_tigercat",
+   "card_unit_m6",
+   "card_unit_the_professionals",
+   "card_unit_big_red_one",
+   "card_unit_m26_pershing",
+   "card_unit_b_29_super_fortress"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "3 选 1：美国精英单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_advanced_imperial_rnd": {
+  "cands": [
+   "card_event_7075_aluminium",
+   "card_event_imperial_weapon_no_2"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：7075 铝、皇国二号兵器",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_advanced_reich_research": {
+  "cands": [
+   "card_event_type_xxi_boat",
+   "card_event_uranium_club"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：XXI 级 U 型潜艇、铀工程",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_advanced_royal_research": {
+  "cands": [
+   "card_event_bletchley_park"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：布莱切利庄园",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_advanced_soviet_research": {
+  "cands": [
+   "card_event_sloped_armor",
+   "card_event_stalin_organ"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：倾斜装甲、斯大林管风琴",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_advanced_us_research": {
+  "cands": [
+   "card_event_penicillin",
+   "card_event_manhattan_project"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：青霉素、曼哈顿计划",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_agency_africa": {
+  "cands": [],
+  "count": 1,
+  "kind": "note",
+  "label": "随机：你的明牌的复制",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_air_land_sea": {
+  "cands": [],
+  "count": 1,
+  "kind": "note",
+  "label": "开发：其自己卡组中的牌",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_air_strips": {
+  "cands": [
+   "card_unit_breda_ba_65",
+   "card_event_rm_roma"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：布雷达 Ba.65、RM 罗马号",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_allied_research_effort": {
+  "cands": [
+   "card_unit_coastal_gun",
+   "card_unit_m6",
+   "card_unit_the_professionals",
+   "card_unit_lancaster_biii",
+   "card_unit_cameronians",
+   "card_event_carpet_bombing",
+   "card_unit_queens_own",
+   "card_event_screening_force",
+   "card_unit_manchester_ia",
+   "card_event_naval_battle",
+   "card_event_patriotic_zeal",
+   "card_unit_179th_tomahawks_vet",
+   "card_event_for_precision_bombing",
+   "card_unit_b_17",
+   "card_unit_lancaster",
+   "card_unit_halifax",
+   "card_unit_big_red_one",
+   "card_event_seaborne_invasion",
+   "card_unit_47th_infantry_regiment_vet",
+   "card_event_rule_britannia",
+   "card_unit_m26_pershing",
+   "card_unit_b_29_super_fortress"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "随机：花费 ≥7 的美国或英国指令 / 单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_area_bombardment": {
+  "cands": [
+   "card_unit_lancaster"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：兰开斯特 Mk I",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_event_assault": {
+  "cands": [
+   "card_unit_light_infantry"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_assault_cam1": {
+  "cands": [
+   "card_unit_light_infantry"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_aunt_frieda": {
+  "cands": [
+   "card_event_tank_frieda"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：坦克机动",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_baker_street_irregulars": {
+  "cands": [
+   "card_event_cup_of_tea",
+   "card_event_dilemma",
+   "card_event_home_guard",
+   "card_event_colossus",
+   "card_event_tactical_withdrawal",
+   "card_event_protected_convoy",
+   "card_event_desert_rats",
+   "card_event_naval_power",
+   "card_event_breakout",
+   "card_event_monty",
+   "card_event_kangaroo_transport",
+   "card_event_observer_corps",
+   "card_event_pams",
+   "card_event_close_air_support",
+   "card_event_pound",
+   "card_event_for_the_king",
+   "card_event_the_land_girls",
+   "card_event_creeping_barrage",
+   "card_event_finest_hour",
+   "card_event_chain_home",
+   "card_event_echelon",
+   "card_event_naval_support",
+   "card_event_his_majesty_chosen",
+   "card_event_bpf",
+   "card_event_enemy_contact",
+   "card_event_planned_attack",
+   "card_event_hms_illustrious",
+   "card_event_convoy_175",
+   "card_event_seac",
+   "card_event_your_courage",
+   "card_event_mi_5",
+   "card_event_atlantic_convoy",
+   "card_event_desert_dust",
+   "card_event_royal_research",
+   "card_event_fortification",
+   "card_event_hms_formidable",
+   "card_event_hms_belfast",
+   "card_event_forward_observers",
+   "card_event_night_raid",
+   "card_event_fog_of_war",
+   "card_event_the_rock_of_gibraltar",
+   "card_event_grounded",
+   "card_event_national_service_home",
+   "card_event_blockade",
+   "card_event_area_bombardment",
+   "card_event_combined_chiefs_of_staff",
+   "card_event_wave_after_wave",
+   "card_event_carpet_bombing",
+   "card_event_for_precision_bombing",
+   "card_event_rule_britannia"
+  ],
+  "count": 2,
+  "kind": "pool",
+  "label": "开发：英国特种单位（无法细分）；有突击队时额外开发英国指令（列出英国指令）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_betasom": {
+  "cands": [],
+  "count": 1,
+  "kind": "note",
+  "label": "开发：海军牌（数据无法筛选）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_blitz_doctrine": {
+  "cands": [
+   "card_event_contest_doctrine",
+   "card_unit_sd_kfz222x",
+   "card_unit_sd_kfz_10_38",
+   "card_unit_armored_car_home",
+   "card_unit_panzer_i_a",
+   "card_unit_panzer_i_brothers_vet",
+   "card_unit_panzer_i_dak",
+   "card_unit_panzer_ii_a",
+   "card_unit_panzer_ii_c",
+   "card_unit_panzer_35_t",
+   "card_unit_stug_iii",
+   "card_unit_wirbelwind",
+   "card_unit_panzer_38_t",
+   "card_unit_panzer_iii_f",
+   "card_unit_panzer_iii_e",
+   "card_unit_flammpanzer",
+   "card_unit_jagdpanzer_iv",
+   "card_unit_panther_a_zimm",
+   "card_unit_panzer_iii_h",
+   "card_unit_panzer_iii_j",
+   "card_unit_panzer_iii_j_late_vet",
+   "card_unit_panther_a",
+   "card_unit_panzer_iv_h_vet",
+   "card_unit_tiger_i_e",
+   "card_unit_tiger_i",
+   "card_unit_king_tiger",
+   "card_unit_maus"
+  ],
+  "count": 2,
+  "kind": "pool",
+  "label": "开发：德国轻型坦克（数据无轻/中/重之分，列出全部德国坦克）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_bomber_mafia": {
+  "cands": [
+   "card_unit_sbd3_dauntless",
+   "card_unit_a20_havoc",
+   "card_unit_b_26_marauder",
+   "card_unit_pb2y_coronado",
+   "card_unit_a26_invader",
+   "card_unit_pb4y_2_privateer",
+   "card_unit_a_24_banshee",
+   "card_unit_b_25_mitchell",
+   "card_unit_b_17",
+   "card_unit_b_29_super_fortress"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "开发：美国轰炸机",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_bpf": {
+  "cands": [
+   "card_event_blast",
+   "card_event_plan",
+   "card_event_production"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "开发：爆破、计划、生产",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_campaign_tunis1_french_reinforcement": {
+  "cands": [
+   "card_unit_ii_rmt"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：乍得行进团",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_cobelligerents": {
+  "cands": [],
+  "count": 1,
+  "kind": "note",
+  "label": "你的 1 个单位（洗入其卡组）",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_event_colossus": {
+  "cands": [],
+  "count": 3,
+  "kind": "note",
+  "label": "随机：你卡组中 3 张指令的复制（洗入其卡组）",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_event_conscripts": {
+  "cands": [
+   "card_event_reserves"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：预备役",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_event_contest_doctrine": {
+  "cands": [
+   "card_unit_sd_kfz222x",
+   "card_unit_sd_kfz_10_38",
+   "card_unit_armored_car_home",
+   "card_unit_panzer_i_a",
+   "card_unit_panzer_i_brothers_vet",
+   "card_unit_panzer_i_dak",
+   "card_unit_panzer_ii_a",
+   "card_unit_panzer_ii_c",
+   "card_unit_panzer_35_t",
+   "card_unit_stug_iii",
+   "card_unit_wirbelwind",
+   "card_unit_panzer_38_t",
+   "card_unit_panzer_iii_f",
+   "card_unit_panzer_iii_e",
+   "card_unit_flammpanzer",
+   "card_unit_jagdpanzer_iv",
+   "card_unit_panther_a_zimm",
+   "card_unit_panzer_iii_h",
+   "card_unit_panzer_iii_j",
+   "card_unit_panzer_iii_j_late_vet",
+   "card_unit_panther_a",
+   "card_unit_panzer_iv_h_vet",
+   "card_unit_tiger_i_e",
+   "card_unit_tiger_i",
+   "card_unit_king_tiger",
+   "card_unit_maus"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "开发：德国中型或重型坦克（列出全部德国坦克）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_cruiser_scouts": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_deep_operation": {
+  "cands": [
+   "card_unit_light_infantry"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_do_or_die": {
+  "cands": [
+   "card_event_blast",
+   "card_event_production"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：爆破、生产",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_dug_in": {
+  "cands": [
+   "card_event_shifting_doctrine"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：转变战法",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_event_escort_group": {
+  "cands": [
+   "card_event_materials_eg",
+   "card_event_armaments_eg"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：原料、军备",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_event_expanded_imperial_rnd": {
+  "cands": [
+   "card_event_long_lance",
+   "card_event_advanced_imperial_rnd"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：氧气鱼雷、高级帝国研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_expanded_reich_research": {
+  "cands": [
+   "card_event_synthetic_oil",
+   "card_event_advanced_reich_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：合成机油、高级德意志帝国研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_expanded_royal_research": {
+  "cands": [
+   "card_event_synthetic_rubber",
+   "card_event_advanced_royal_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：合成橡胶、高级皇家研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_expanded_soviet_research": {
+  "cands": [
+   "card_event_standard_ammo",
+   "card_event_advanced_soviet_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：标准弹药、高级苏联研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_expanded_us_research": {
+  "cands": [
+   "card_event_pressurized_cabin",
+   "card_event_advanced_us_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：加压舱、高级美国研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_experimental_flight": {
+  "cands": [
+   "card_unit_e13a_jake",
+   "card_unit_ki_30_ann",
+   "card_unit_dinah_iii",
+   "card_unit_kyushu_j7w3",
+   "card_unit_japan_ki_67_peggy",
+   "card_unit_kawanishi_h8k",
+   "card_unit_kikka_jet"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "随机：日本精英空军",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_furor": {
+  "cands": [
+   "card_event_retribution"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：激怒",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_gunboat_hit": {
+  "cands": [
+   "card_event_gunboat_run"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：炮艇出击",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_gunboat_raid": {
+  "cands": [
+   "card_event_gunboat_hit"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：炮艇命中",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_happy_time": {
+  "cands": [
+   "card_event_plan"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：计划",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_heroes_of_the_soviet_union": {
+  "cands": [
+   "card_unit_11th_signal_battalion",
+   "card_unit_97th_rifles",
+   "card_unit_289th_gatchina",
+   "card_unit_bm_13n_us6",
+   "card_unit_p_40b_tomahawk",
+   "card_unit_ilyushin_10",
+   "card_unit_101st_bezhitsa",
+   "card_unit_cossack_cavalry",
+   "card_unit_641st_rifles_vet",
+   "card_unit_220th_rifles",
+   "card_unit_336th_guards_naval",
+   "card_unit_armored_train",
+   "card_unit_909th_roslavl",
+   "card_unit_kv_1_1941",
+   "card_unit_t_34_85_1945",
+   "card_unit_75th_rifle_regiment",
+   "card_unit_4th_guards_rifles",
+   "card_unit_is_i",
+   "card_unit_iosef_stalin_ii_1944"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "3 选 1：苏联精英单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_heroes_of_the_soviet_union_skirm": {
+  "cands": [
+   "card_unit_11th_signal_battalion",
+   "card_unit_97th_rifles",
+   "card_unit_289th_gatchina",
+   "card_unit_bm_13n_us6",
+   "card_unit_p_40b_tomahawk",
+   "card_unit_ilyushin_10",
+   "card_unit_101st_bezhitsa",
+   "card_unit_cossack_cavalry",
+   "card_unit_641st_rifles_vet",
+   "card_unit_220th_rifles",
+   "card_unit_336th_guards_naval",
+   "card_unit_armored_train",
+   "card_unit_909th_roslavl",
+   "card_unit_kv_1_1941",
+   "card_unit_t_34_85_1945",
+   "card_unit_75th_rifle_regiment",
+   "card_unit_4th_guards_rifles",
+   "card_unit_is_i",
+   "card_unit_iosef_stalin_ii_1944"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "3 选 1：苏联精英单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_his_majesty_chosen": {
+  "cands": [
+   "card_unit_85_pioneer_company",
+   "card_unit_universal_carrier",
+   "card_unit_oxford",
+   "card_unit_p40_kittyhawk",
+   "card_unit_the_rangers",
+   "card_unit_the_pompadours",
+   "card_unit_raf_mustang",
+   "card_unit_sunderland_mk_v",
+   "card_unit_meteor",
+   "card_unit_royal_ulster_rifles",
+   "card_unit_black_prince",
+   "card_unit_british_sherman_firefly",
+   "card_unit_beaufighter_vi_f",
+   "card_unit_gordon_highlanders",
+   "card_unit_whirlwind",
+   "card_unit_mosquito",
+   "card_unit_lancaster_biii",
+   "card_unit_queens_own",
+   "card_unit_manchester_ia"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "3 选 1：英国精英单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_home_guard": {
+  "cands": [
+   "card_unit_garrison"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：卫戍",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_imperial_research": {
+  "cands": [
+   "card_event_balloon_bombs",
+   "card_event_expanded_imperial_rnd"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：气球炸弹、扩展帝国研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_ingenuity": {
+  "cands": [
+   "card_unit_swordfish",
+   "card_unit_albacore",
+   "card_unit_shark_mk_iii",
+   "card_unit_sbd3_dauntless",
+   "card_unit_tiger_moth",
+   "card_unit_a20_havoc",
+   "card_unit_b_26_marauder",
+   "card_unit_pb2y_coronado",
+   "card_unit_baltimore_mk_iii",
+   "card_unit_sunderland_mk_v",
+   "card_unit_mosquito_bomber",
+   "card_unit_a26_invader",
+   "card_unit_pb4y_2_privateer",
+   "card_unit_barracuda_21",
+   "card_unit_hampden",
+   "card_unit_a_24_banshee",
+   "card_unit_b_25_mitchell",
+   "card_unit_stirling_mk_iii",
+   "card_unit_lancaster_biii",
+   "card_unit_manchester_ia",
+   "card_unit_b_17",
+   "card_unit_lancaster",
+   "card_unit_halifax",
+   "card_unit_b_29_super_fortress"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "开发：英国或美国轰炸机",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_iron_victory": {
+  "cands": [
+   "card_unit_t_34"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：T-34 1942",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_irregular_recruits": {
+  "cands": [
+   "card_unit_light_infantry",
+   "card_event_blast"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵、爆破",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_last_rites": {
+  "cands": [
+   "card_event_kamikaze"
+  ],
+  "count": 8,
+  "kind": "fixed",
+  "label": "洗入卡组：神风特攻队",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_event_men_of_steel": {
+  "cands": [
+   "card_event_the_hammer"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：铁锤",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_naval_task_force": {
+  "cands": [
+   "card_event_naval_bombardment",
+   "card_event_supply_shipment"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：海军轰炸、运输补给",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_night_raid": {
+  "cands": [
+   "card_unit_commandos"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：第 10 突击队",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_night_witches": {
+  "cands": [
+   "card_unit_polikarpov_po_2_ii"
+  ],
+  "count": 3,
+  "kind": "fixed",
+  "label": "加入手牌：波-2-II",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_overcast": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_pams": {
+  "cands": [
+   "card_event_cup_of_tea",
+   "card_event_dilemma",
+   "card_event_home_guard",
+   "card_event_colossus",
+   "card_event_tactical_withdrawal",
+   "card_event_protected_convoy",
+   "card_event_desert_rats",
+   "card_event_naval_power",
+   "card_event_breakout",
+   "card_event_monty",
+   "card_event_kangaroo_transport",
+   "card_event_observer_corps",
+   "card_event_pams",
+   "card_event_close_air_support",
+   "card_event_pound",
+   "card_event_for_the_king",
+   "card_event_the_land_girls",
+   "card_event_creeping_barrage",
+   "card_event_finest_hour",
+   "card_event_chain_home",
+   "card_event_echelon",
+   "card_event_naval_support",
+   "card_event_his_majesty_chosen",
+   "card_event_bpf",
+   "card_event_enemy_contact",
+   "card_event_planned_attack",
+   "card_event_hms_illustrious",
+   "card_event_convoy_175",
+   "card_event_seac",
+   "card_event_your_courage",
+   "card_event_mi_5",
+   "card_event_atlantic_convoy",
+   "card_event_desert_dust",
+   "card_event_royal_research",
+   "card_event_fortification",
+   "card_event_hms_formidable",
+   "card_event_hms_belfast",
+   "card_event_forward_observers",
+   "card_event_night_raid",
+   "card_event_fog_of_war",
+   "card_event_the_rock_of_gibraltar"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "开发：花费 ≤4 的英国指令，加入卡组且花费为 0",
+  "shown": false,
+  "where": "deck"
+ },
+ "card_event_pilot_escape": {
+  "cands": [],
+  "count": 1,
+  "kind": "note",
+  "label": "开发：其主国空军",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_planned_attack": {
+  "cands": [
+   "card_event_plan",
+   "card_event_blast"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：计划、爆破",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_pressurized_cabin": {
+  "cands": [
+   "card_unit_b_29_super_fortress"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：B-29 超级堡垒",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_production_order": {
+  "cands": [
+   "card_unit_b_24_d",
+   "card_unit_b_24_j"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：B-24D、B-24J",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_protected_convoy": {
+  "cands": [
+   "card_event_production",
+   "card_event_plan"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：生产、计划",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_red_dawn": {
+  "cands": [
+   "card_event_from_the_people"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：来自人民",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_reich_defenders": {
+  "cands": [
+   "card_unit_158_nachschub",
+   "card_unit_heinkel_he_115",
+   "card_unit_96_infantry_regiment",
+   "card_unit_dornier_do_18g",
+   "card_unit_panzer_iii_e",
+   "card_unit_4_fallschirmjager",
+   "card_unit_panther_a_zimm",
+   "card_unit_salamander",
+   "card_unit_stuka_brothers_vet",
+   "card_unit_182_landwehr_vet",
+   "card_unit_fw_190_f",
+   "card_unit_windhund_division",
+   "card_unit_110_panzergrenadier",
+   "card_unit_119_grenadier_vet",
+   "card_unit_35_grenadier_vet",
+   "card_unit_ace_of_spades_vet",
+   "card_unit_tiger_i_e",
+   "card_unit_me_262_schwalbe",
+   "card_unit_railway_gun_leopold",
+   "card_unit_king_tiger",
+   "card_unit_maus"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "3 选 1：德国精英单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_reich_research": {
+  "cands": [
+   "card_event_v1_flying_bomb",
+   "card_event_expanded_reich_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：V-1 飞行炸弹、扩展德意志帝国研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_reserves": {
+  "cands": [
+   "card_unit_light_infantry",
+   "card_event_reserves"
+  ],
+  "count": 4,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵、预备役",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_reserves_cam1": {
+  "cands": [
+   "card_unit_light_infantry",
+   "card_event_reserves"
+  ],
+  "count": 4,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵、预备役",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_retribution": {
+  "cands": [
+   "card_event_retribution1"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "开发：惩戒",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_retribution4": {
+  "cands": [
+   "card_event_retribution1"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "开发：惩戒",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_royal_research": {
+  "cands": [
+   "card_event_radar",
+   "card_event_expanded_royal_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：雷达、扩展皇家研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_saar_probe": {
+  "cands": [
+   "card_event_cross_of_lorraine"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：洛林十字",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_sea_embargo": {
+  "cands": [
+   "card_unit_swordfish",
+   "card_unit_gladiator",
+   "card_unit_defiant_mk_i",
+   "card_unit_oxford",
+   "card_unit_albacore",
+   "card_unit_shark_mk_iii",
+   "card_unit_p40_kittyhawk",
+   "card_unit_tiger_moth",
+   "card_unit_sunderland_mk_v",
+   "card_unit_meteor",
+   "card_unit_barracuda_21"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "开发：攻击力 ≤2 的英国空军",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_sortie": {
+  "cands": [
+   "card_event_frappe"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：攻击",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_soul_of_old_japan": {
+  "cands": [
+   "card_unit_1st_signal_regiment",
+   "card_unit_10th_recon",
+   "card_unit_e13a_jake",
+   "card_unit_ki_30_ann",
+   "card_unit_dinah_iii",
+   "card_unit_2nd_raiding_brigade",
+   "card_unit_kyushu_j7w3",
+   "card_unit_type_4_chi_to",
+   "card_unit_114th_infantry_regiment",
+   "card_unit_japan_ki_67_peggy",
+   "card_unit_kawanishi_h8k",
+   "card_unit_thunder_division",
+   "card_unit_kikka_jet",
+   "card_unit_storm_division"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "3 选 1：日本精英单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_soul_of_old_japan_skirm": {
+  "cands": [
+   "card_unit_1st_signal_regiment",
+   "card_unit_10th_recon",
+   "card_unit_e13a_jake",
+   "card_unit_ki_30_ann",
+   "card_unit_dinah_iii",
+   "card_unit_2nd_raiding_brigade",
+   "card_unit_kyushu_j7w3",
+   "card_unit_type_4_chi_to",
+   "card_unit_114th_infantry_regiment",
+   "card_unit_japan_ki_67_peggy",
+   "card_unit_kawanishi_h8k",
+   "card_unit_thunder_division",
+   "card_unit_kikka_jet",
+   "card_unit_storm_division"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "3 选 1：日本精英单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_soviet_military_research": {
+  "cands": [
+   "card_event_aerosani",
+   "card_event_expanded_soviet_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：气动雪橇、扩展苏联研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_spy_ring": {
+  "cands": [
+   "card_event_imperial_research",
+   "card_event_reich_research",
+   "card_event_royal_research",
+   "card_event_us_military_research",
+   "card_event_soviet_military_research"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "随机：研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_tank_frieda": {
+  "cands": [
+   "card_event_fighter_frieda"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：空中支援",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_task_force_44": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_the_peoples_army": {
+  "cands": [
+   "card_unit_light_infantry"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_the_rock_of_gibraltar": {
+  "cands": [],
+  "count": 2,
+  "kind": "note",
+  "label": "开发：你的卡组中的 1 张牌 + 其卡组中的 1 张牌",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_us_military_research": {
+  "cands": [
+   "card_event_depth_charges",
+   "card_event_expanded_us_research"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：深水炸弹、扩展美国研发",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_event_us_weather_bureau": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_102_rifles_vet": {
+  "cands": [
+   "card_event_the_hammer"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：铁锤",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_121st_infantry_regiment": {
+  "cands": [
+   "card_event_retribution"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：激怒",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_1271st_rifles": {
+  "cands": [
+   "card_event_reserves"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：预备役",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_13th_rifle_regiment": {
+  "cands": [
+   "card_unit_554th_rifles",
+   "card_unit_11th_signal_battalion",
+   "card_unit_16th_rifles",
+   "card_unit_51st_rifle_brigade",
+   "card_unit_89th_infantry",
+   "card_unit_97th_rifles",
+   "card_unit_3rd_morskoi_pekhoty",
+   "card_unit_6th_naval_brigade",
+   "card_unit_12th_guards_mechanised_vet",
+   "card_unit_99th_kholm",
+   "card_unit_186th_recon_company",
+   "card_unit_289th_gatchina",
+   "card_unit_bryansk_irregulars",
+   "card_unit_199th_rifle_regiment",
+   "card_unit_456th_rifle_regiment",
+   "card_unit_511th_regiment_vet",
+   "card_unit_676th_regiment",
+   "card_unit_845th_rifles",
+   "card_unit_866th_rifles",
+   "card_unit_2nd_marines_battalion",
+   "card_unit_178th_guard_rifles",
+   "card_unit_190th_guard_rifles_vet",
+   "card_unit_132nd_omsk",
+   "card_unit_60th_cavalry_regiment",
+   "card_unit_101st_bezhitsa",
+   "card_unit_61st_kirkenes",
+   "card_unit_cossack_cavalry",
+   "card_unit_6th_motor_rifles",
+   "card_unit_503rd_motors",
+   "card_unit_6th_motor_rifles_sov",
+   "card_unit_102_rifles_vet",
+   "card_unit_252nd_rifles_vet",
+   "card_unit_269th_rifles_vet",
+   "card_unit_42nd_rifles",
+   "card_unit_55th_rifles",
+   "card_unit_57th_rifles",
+   "card_unit_573rd_rifles",
+   "card_unit_641st_rifles_vet",
+   "card_unit_84th_infantry",
+   "card_unit_92nd_naval_brigade",
+   "card_unit_115th_separate_btn",
+   "card_unit_44th_silesia",
+   "card_unit_216th_guards_vet",
+   "card_unit_38th_guards_rifles",
+   "card_unit_1081th_smolensk",
+   "card_unit_220th_rifles",
+   "card_unit_392nd_rifles_vet",
+   "card_unit_654_rifles",
+   "card_unit_312th_novgorod",
+   "card_unit_14th_guards_rifles_vet",
+   "card_unit_204th_guards",
+   "card_unit_77th_guards",
+   "card_unit_336th_guards_naval",
+   "card_unit_214th_amur",
+   "card_unit_117th_zhytomyr",
+   "card_unit_740th_rifle_regiment",
+   "card_unit_909th_roslavl",
+   "card_unit_75th_rifle_regiment",
+   "card_unit_266th_guards_rifles_vet",
+   "card_unit_36th_cavalry",
+   "card_unit_34th_guards",
+   "card_unit_25th_infantry_regiment",
+   "card_unit_4th_guards_rifles"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "随机：苏联步兵",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_15_aufklarungs": {
+  "cands": [
+   "card_event_careless_talk",
+   "card_event_tactical_retreat",
+   "card_event_foiled_plans",
+   "card_event_lightning_strike",
+   "card_event_retaliation",
+   "card_event_from_the_deep",
+   "card_event_prinz_eugen",
+   "card_event_sea_hunters",
+   "card_event_entrapment",
+   "card_event_bridge_too_far"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "开发：德国反制",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_18th_bersaglieri": {
+  "cands": [
+   "card_unit_9th_bersaglieri"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：第 9 神射手团",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_20_panzergrenadier": {
+  "cands": [
+   "card_unit_panzer_35_t",
+   "card_event_combined_arms"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：35(t) 坦克、协同作战",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_3rd_morskoi_pekhoty": {
+  "cands": [
+   "card_unit_light_infantry",
+   "card_event_blast"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：轻步兵、爆破",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_414th_rifles": {
+  "cands": [
+   "card_unit_97th_rifles"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：步兵第 97 团",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_41st_infantry_regiment": {
+  "cands": [
+   "card_event_death_from_above",
+   "card_event_unity_is_strength",
+   "card_event_we_can_do_it"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "开发：死神降临、团结就是力量、我们能做到！",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_4th_alpini_regiment": {
+  "cands": [
+   "card_unit_4th_alpini_regiment"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：第 4 山地团",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_5e_cuirassier": {
+  "cands": [
+   "card_unit_18e_regiment"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：第 18 团",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_5th_bersaglieri": {
+  "cands": [
+   "card_unit_18th_bersaglieri"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：第 18 神射手团",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_62nd_armored_infantry": {
+  "cands": [
+   "card_unit_m4_sherman"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：M4 谢尔曼",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_6th_infantry_regiment_usa_vet": {
+  "cands": [
+   "card_event_unity_is_strength"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：团结就是力量",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_740th_rifle_regiment": {
+  "cands": [
+   "card_event_arctic_convoy",
+   "card_event_burning_sky",
+   "card_event_the_hammer"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "开发：北极护航队、燃烧的天空、铁锤",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_866th_rifles": {
+  "cands": [
+   "card_event_blast"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：爆破",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_92_infantry_regiment": {
+  "cands": [
+   "card_event_blitzkrieg",
+   "card_event_sky_barons",
+   "card_event_tactical_strike"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "开发：闪电战、空中男爵、战术打击",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_957_volksgrenadier": {
+  "cands": [
+   "card_event_production"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：生产",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_97th_rifles": {
+  "cands": [
+   "card_unit_414th_rifles"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：步兵第 414 团",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_9th_bersaglieri": {
+  "cands": [
+   "card_unit_18th_bersaglieri"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：第 18 神射手团",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_b_25h": {
+  "cands": [
+   "card_event_gunship"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：炮艇任务",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_b_25h_cam1": {
+  "cands": [
+   "card_event_gunship"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：炮艇任务",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_blue_and_gray": {
+  "cands": [
+   "card_event_retribution"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：激怒",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_coastwatchers": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_coldstream_guards": {
+  "cands": [
+   "card_event_naval_support"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：海军支援",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_cyclone_division": {
+  "cands": [
+   "card_unit_m4_sherman"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "谢尔曼",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_cyclone_division_vet": {
+  "cands": [
+   "card_unit_m4_sherman"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "随机：谢尔曼",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_duck_us": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_frontier_force": {
+  "cands": [
+   "card_unit_garrison"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：卫戍",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_fw189": {
+  "cands": [
+   "card_event_production"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：生产",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_hampshire_regiment": {
+  "cands": [
+   "card_event_convoy_175",
+   "card_event_desert_rats",
+   "card_event_fortification"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "开发：HX 175 护航队、沙漠之鼠、防御工事",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_heinkel_he_115_inv": {
+  "cands": [
+   "card_event_spoils_of_war"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：战利品",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_ju_87_b2": {
+  "cands": [
+   "card_event_dive_bombing"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：俯冲轰炸",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_kawanishi_h8k": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_ki_27_nate": {
+  "cands": [
+   "card_unit_kawasaki_ki_10",
+   "card_unit_type_93",
+   "card_unit_type_92_jyu_shokasa",
+   "card_unit_type94_tk",
+   "card_unit_5th_sasebo_snlf",
+   "card_unit_20th_infantry_regiment",
+   "card_unit_himeji_regiment",
+   "card_unit_1st_recon",
+   "card_unit_33rd_recon",
+   "card_unit_shibata_regiment",
+   "card_unit_murase_battalion",
+   "card_unit_3rd_yokosuka",
+   "card_unit_34th_infantry_regiment",
+   "card_unit_78th_yongsan",
+   "card_unit_58th_infantry_regiment",
+   "card_unit_1st_signal_regiment",
+   "card_unit_15th_cavalry_regiment"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "随机：花费 ≤1 的日本单位",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_kikka_jet": {
+  "cands": [
+   "card_event_kamikaze"
+  ],
+  "count": 4,
+  "kind": "fixed",
+  "label": "洗入卡组：神风特攻队",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_kingfisher_us": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_manchester_ia": {
+  "cands": [
+   "card_event_for_precision_bombing"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：精准轰炸",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_middlesex_regiment": {
+  "cands": [
+   "card_unit_garrison"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：卫戍",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_n1k1_kyofu": {
+  "cands": [
+   "card_event_mikura"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：IJN 御藏号",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_no_46_commando": {
+  "cands": [
+   "card_event_blast",
+   "card_event_plan"
+  ],
+  "count": 2,
+  "kind": "fixed",
+  "label": "加入手牌：爆破、计划",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_p37los": {
+  "cands": [
+   "card_unit_4tp",
+   "card_event_orp_orzel",
+   "card_event_anders_army",
+   "card_event_frontal_defense",
+   "card_unit_5th_legions_regiment",
+   "card_event_punish",
+   "card_event_stretch_the_line",
+   "card_event_pilot_escape",
+   "card_event_zamosc_uprising",
+   "card_event_hel",
+   "card_unit_28th_infantry_regiment",
+   "card_event_romanian_bridgehead",
+   "card_unit_74th_silesian_regiment",
+   "card_unit_lublin_r_xiii",
+   "card_unit_24th_uhlan",
+   "card_unit_35th_infantry_regiment",
+   "card_event_plan_west",
+   "card_unit_danuta",
+   "card_unit_polish_hurricane",
+   "card_unit_t_34_pol",
+   "card_unit_sturmovik_pol",
+   "card_unit_3rd_carpathian",
+   "card_event_underground_state",
+   "card_unit_16th_tarnow_regiment",
+   "card_unit_zaza_division",
+   "card_unit_2nd_infantry_regiment",
+   "card_unit_yak_9_pl",
+   "card_unit_sherman_firefly_pl",
+   "card_event_exiled_forces",
+   "card_unit_15th_wolves_regiment",
+   "card_event_uprising",
+   "card_unit_iron_division",
+   "card_unit_spitfire_mk_v_pol",
+   "card_unit_1st_grenadier_regiment",
+   "card_unit_5th_wilno_regiment",
+   "card_event_orp_general_haller"
+  ],
+  "count": 1,
+  "kind": "pool",
+  "label": "随机：波兰流亡牌",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_panzer_i_brothers_vet": {
+  "cands": [
+   "card_unit_panzer_i_brothers"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：一号坦克 B 型",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_polikarpov_po_2_ii": {
+  "cands": [
+   "card_event_from_the_people"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：来自人民",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_pzl_23_karas": {
+  "cands": [
+   "card_event_section_ii"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：总参二局",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_raaf_walrus": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_stirling_mk_iii": {
+  "cands": [
+   "card_event_carpet_bombing"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "洗入卡组：地毯式轰炸",
+  "shown": true,
+  "where": "deck"
+ },
+ "card_unit_stz_5_katyusha": {
+  "cands": [
+   "card_event_blast"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：爆破",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_t_60": {
+  "cands": [
+   "card_unit_t_34"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：T-34 1942",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_tropic_lightning_vet": {
+  "cands": [
+   "card_event_a_few_good_men",
+   "card_event_duress",
+   "card_event_for_freedom"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "开发：好人寥寥、胁迫、为了自由",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_type94_tk": {
+  "cands": [
+   "card_event_surprise_attack"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：偷袭",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_type94_tk_cam1": {
+  "cands": [
+   "card_event_surprise_attack"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：偷袭",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_universal_carrier": {
+  "cands": [
+   "card_event_plan",
+   "card_event_blast"
+  ],
+  "count": 1,
+  "kind": "fixed",
+  "label": "加入手牌：计划、爆破",
+  "shown": false,
+  "where": "hand"
+ },
+ "card_unit_yokosuka_e14y": {
+  "cands": [
+   "card_event_rain1_mist",
+   "card_event_storm1_gale",
+   "card_event_sunny1_blue_sky",
+   "card_event_rain2_deluge",
+   "card_event_rain2_deluge2",
+   "card_event_rain3_torrential_rain",
+   "card_event_rain3_torrential_rain2",
+   "card_event_rain4_monsoon_rain",
+   "card_event_rain4_monsoon_rain2",
+   "card_event_storm2_thunderstorm",
+   "card_event_storm2_thunderstorm2",
+   "card_event_storm3_tropical_storm",
+   "card_event_storm3_tropical_storm2",
+   "card_event_storm4_cyclone",
+   "card_event_storm4_cyclone2",
+   "card_event_sunny2_heatwave",
+   "card_event_sunny2_heatwave2",
+   "card_event_sunny3_jungle_fever",
+   "card_event_sunny3_jungle_fever2",
+   "card_event_sunny4_scorching_sun",
+   "card_event_sunny4_scorching_sun2"
+  ],
+  "count": 1,
+  "kind": "forecast",
+  "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
+  "shown": false,
+  "where": "hand"
+ }
+}
