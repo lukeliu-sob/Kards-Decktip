@@ -75,6 +75,11 @@ static const T* find_by_id(const T* arr, size_t n, const std::string& id) {
     }
     return nullptr;
 }
+// 去掉变体后缀（_bal 平衡版、_cam 战役版等）；与 gen_data_inc.py 同一规则
+static std::string strip_variant(const std::string& id) {
+    static const std::regex variant("_(bal\\d*|cam\\d*|tut|test\\d*|skirm|inv|new\\d*|eg|brawl.*)$");
+    return std::regex_replace(id, variant, "");
+}
 // 拼写容错查找：游戏报出数据里没有的内部名（新卡 / 网站 id 与内部名拼写不同）时，
 // 去掉 card_<类型>_ 前缀与变体后缀，依次按“字母数字归一”“辅音骨架”在 kCardKeys 里找唯一匹配
 // （与 gen_data_inc.py 同一规则）。结果缓存（轮询线程与 UI 线程都会查，加锁）
@@ -87,9 +92,7 @@ static const CardDetail* detail_fuzzy(const std::string& id) {
     const CardDetail* out = nullptr;
     size_t p = id.rfind("card_", 0) == 0 ? id.find('_', 5) : std::string::npos;
     if (p != std::string::npos) {
-        std::string base = id.substr(p + 1);
-        static const std::regex variant("_(bal\\d*|cam\\d*|tut|test\\d*|skirm|inv|new\\d*|eg|brawl.*)$");
-        base = std::regex_replace(base, variant, "");
+        std::string base = strip_variant(id.substr(p + 1));
         std::string n, s;
         for (char ch : base) if (isalnum((unsigned char)ch)) n += (char)tolower((unsigned char)ch);
         for (char ch : n) if (!strchr("aeiou", ch)) s += ch;
@@ -105,8 +108,44 @@ static const CardDetail* detail_of(const std::string& id) {
     if (const CardDetail* d = find_by_id(kCardDetails, kCardDetailsCount, id)) return d;
     return detail_fuzzy(id);
 }
-static const CardGen* gen_of(const std::string& id) { return id.empty() ? nullptr : find_by_id(kCardGens, kCardGensCount, id); }
+// 生成规则查找：数据里只登记了本体时，变体（如 card_event_overcast_bal）沿用本体的规则。结果缓存（加锁）
+static const CardGen* gen_of(const std::string& id) {
+    if (id.empty()) return nullptr;
+    if (const CardGen* g = find_by_id(kCardGens, kCardGensCount, id)) return g;
+    static std::mutex mtx;
+    static std::map<std::string, const CardGen*> cache;
+    std::lock_guard<std::mutex> lk(mtx);
+    auto it = cache.find(id);
+    if (it != cache.end()) return it->second;
+    std::string base = strip_variant(id);
+    return cache[id] = base != id ? find_by_id(kCardGens, kCardGensCount, base) : nullptr;
+}
 enum GenKind { GEN_FIXED = 0, GEN_FORECAST = 1, GEN_POOL = 2, GEN_NOTE = 3 };
+// 天气（预报）：打出预报牌 → 先选系别（雨 / 风暴 / 晴，选择动画对双方公开）→ 再从该系 2/4/6 费三种里选一张
+// （对方选了哪张不公开）→ 选择方下个回合开始时入手。天气牌内部名 card_event_<rain|storm|sunny><阶>_…，
+// 系别由名字前缀给出；信息隔离层只放出系别（opp_weather），不放卡名
+enum WeatherCat { WX_NONE = 0, WX_RAIN = 1, WX_STORM = 2, WX_SUNNY = 3 };
+static const wchar_t* WX_NAMES[4] = {L"", L"雨", L"风暴", L"晴"};
+static const char* WX_KEYS[4] = {"", "rain", "storm", "sunny"};
+static int weather_cat(const std::string& id) {
+    static const char* PFX = "card_event_";
+    if (id.compare(0, strlen(PFX), PFX) != 0) return WX_NONE;
+    for (int k = WX_RAIN; k <= WX_SUNNY; ++k) {
+        size_t n = strlen(PFX) + strlen(WX_KEYS[k]);
+        if (id.size() > n && id.compare(strlen(PFX), strlen(WX_KEYS[k]), WX_KEYS[k]) == 0 && isdigit((unsigned char)id[n]))
+            return k;
+    }
+    return WX_NONE;
+}
+// 某系可能入手的天气牌（按 2 / 4 / 6 费；同名的几种形态只列本体）
+static std::vector<std::string> weather_options(int wx) {
+    switch (wx) {
+    case WX_RAIN:  return {"card_event_rain2_deluge", "card_event_rain3_torrential_rain", "card_event_rain4_monsoon_rain"};
+    case WX_STORM: return {"card_event_storm2_thunderstorm", "card_event_storm3_tropical_storm", "card_event_storm4_cyclone"};
+    case WX_SUNNY: return {"card_event_sunny2_heatwave", "card_event_sunny3_jungle_fever", "card_event_sunny4_scorching_sun"};
+    default: return {};
+    }
+}
 // 卡牌实例 id 规则（实测）：开局套牌 / 总部为小号（< 1000）；局内生成的牌 = 生成回合 × 1000 + 本回合第几张生成
 // （双方共用计数，如第 4 回合生成 4001、4002…）。变形 / 复制出的新实例同样走这个规则
 static bool id_generated(int32_t id) { return id >= 1000; }
@@ -311,6 +350,8 @@ struct TrackerView {
     std::map<int32_t, std::string> visible_names;
     // 对方公开区卡牌的 spawnCardChosen 哈希（0 = 空）：只用“变化时机”定位刚完成开发 / 选择的来源卡
     std::map<int32_t, uint32_t> opp_spawn_sig;
+    // 对方手牌里的天气牌 → 系别 WX_*（预报时选择系别的动画是公开的）。只给系别，不含卡名 / 费用档
+    std::map<int32_t, int> opp_weather;
 };
 
 static void hide_order(Zone& z) {
@@ -372,6 +413,7 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
         v.opp_hand_ids.push_back(c.id);
         if (opp_hand_shown(c)) v.opp_hand_revealed.push_back({c.id, c.name, -1});
         if (c.spawner > 0) v.opp_spawner[c.id] = c.spawner;
+        if (int wx = weather_cat(c.name)) v.opp_weather[c.id] = wx;
     }
     for (const auto& c : opp_ids) if (c.spawner > 0) v.opp_spawner[c.id] = c.spawner;
     for (const auto& c : raw.zones[v.opp][LOC_DECK]) if (c.spawner > 0) v.opp_spawner[c.id] = c.spawner;
@@ -475,8 +517,9 @@ struct KnownRow { int section; int pos; int32_t id; std::string name; int why; s
 // 对方衍生牌：src 为来源卡（空 = 未能归因）；name 为玩家能确定的卡名（明牌 / 曾公开 / 卡面唯一指定），否则为空
 // exact：来源已确定（how：1 按本回合出牌顺序对齐 id 序号 / 2 生成者字段 / 3 开发选择时机）；否则为时间窗口推断
 enum GenHow { HOW_TIME = 0, HOW_ORDER = 1, HOW_FIELD = 2, HOW_SPAWN = 3 };
+// wx：天气牌的系别（WX_*，来自 TrackerView.opp_weather）；0 = 不是天气牌
 struct GenHint { int32_t id; std::string src; int turn; int where; int frame; std::string name; bool exact = false;
-                 int how = HOW_TIME; };
+                 int how = HOW_TIME; int wx = WX_NONE; };
 
 static bool is_hq_card(const std::string& name) { return name.rfind("card_location_", 0) == 0; }
 
@@ -564,6 +607,20 @@ struct MatchTracker {
                 const CardGen* gn = gen_of(c.name);
                 if (gn && (gn->deck != 0) == (h.where == LOC_DECK)) return c.name;
             }
+        return "";
+    }
+
+    // 天气牌的预报来源：天气牌在预报的“下个回合开始时”才入手，时间窗口归因够不着。
+    // id 的生成回合 = 预报那一回合：先找那一回合公开的预报牌（最近的优先），
+    // 再找场上的触发型预报单位（移至前线 / 攻击总部时预报，出牌回合早于预报回合）
+    std::string forecast_source(int32_t id, const TrackerView& v) const {
+        auto is_fc = [](const std::string& n) { const CardGen* gn = gen_of(n); return gn && gn->kind == GEN_FORECAST; };
+        int ct = id_gen_turn(id);
+        for (auto it = opp_copies.rbegin(); it != opp_copies.rend(); ++it)
+            if (ct >= 0 && it->first_turn == ct && is_fc(it->name)) return it->name;
+        for (int loc : {LOC_FRONT, LOC_HQ})
+            for (const auto& c : v.s.zones[v.opp][loc])
+                if (is_fc(c.name)) return c.name;
         return "";
     }
 
@@ -846,6 +903,15 @@ struct MatchTracker {
                 if (where < 0 || (where == LOC_DECK && deck_listed.count(id))) continue;
                 GenHint out = h;
                 out.where = where;
+                auto wx = v.opp_weather.find(id);
+                if (wx != v.opp_weather.end()) {
+                    out.wx = wx->second;
+                    const CardGen* gn = gen_of(out.src);
+                    if (!gn || gn->kind != GEN_FORECAST) {      // 没归因到 / 归到了不会预报的牌：改找预报来源
+                        out.src = forecast_source(id, v);
+                        out.exact = false; out.how = HOW_TIME;
+                    }
+                }
                 auto kn = known_name.find(id);
                 out.name = kn != known_name.end() ? kn->second : gen_certain(gen_of(h.src));
                 gen_hints.push_back(out);
@@ -992,7 +1058,8 @@ static void write_snapshot() {
         static const char* HOW_NAMES[4] = {"time_window", "play_order", "spawner_field", "spawn_timing"};
         out << (i ? "," : "") << "{\"id\":" << h.id << ",\"source\":\"" << h.src << "\",\"source_exact\":"
             << (h.exact ? "true" : "false") << ",\"source_by\":\"" << HOW_NAMES[h.how] << "\",\"turn\":" << h.turn
-            << ",\"where\":\"" << LOC_NAMES[h.where] << "\",\"name\":\"" << h.name << "\"}";
+            << ",\"where\":\"" << LOC_NAMES[h.where] << "\",\"name\":\"" << h.name
+            << "\",\"weather\":\"" << WX_KEYS[h.wx] << "\"}";
     }
     out << "]}}";
     std::ofstream f(narrow(g_live_dir) + "\\snapshot.json", std::ios::binary);
@@ -1059,7 +1126,7 @@ static void fill_demo() {
     // 衍生：对方使用美国气象局（预报 → 天气牌进手）、警察辅助信使队（开发 → 进牌库）、激怒（开发“惩戒”进手）
     f.turn = 9;
     f.zones[1][LOC_GRAVE].push_back({980, "card_event_us_weather_bureau", 5, true});
-    f.zones[1][LOC_HAND].push_back({9001, "card_event_rain1_mist", 5, false});
+    f.zones[1][LOC_HAND].push_back({9001, "card_event_storm3_tropical_storm2", 5, false});
     step();
     f.zones[1][LOC_GRAVE].push_back({982, "card_event_pams", 6, true});
     f.deck_ids_right.insert(f.deck_ids_right.begin() + 8, ZoneCard{9002, "card_event_dilemma", 0, false});
@@ -1358,6 +1425,15 @@ static std::wstring card_label(const std::string& name, int32_t id) {
     std::string zh = zh_of(name);
     if (zh.empty()) zh = name.empty() ? ("#" + std::to_string(id)) : name;
     return widen(zh);
+}
+// 某系天气的可能选项：“暴雨 2 / 骤雨 4 / 季风雨 6”（with_cost = false 时只列卡名）
+static std::wstring weather_options_label(int wx, bool with_cost = true) {
+    std::wstring s;
+    for (const auto& c : weather_options(wx)) {
+        s += (s.empty() ? L"" : L" / ") + card_label(c, 0);
+        if (with_cost) if (const CardDetail* d = detail_of(c)) if (d->cost >= 0) s += L" " + std::to_wstring(d->cost);
+    }
+    return s;
 }
 static std::wstring card_tip(const std::string& name, int32_t id, const std::wstring& extra) {
     std::ostringstream t;
@@ -1668,6 +1744,7 @@ struct HandSlot {
     bool gen = false;            // 局内生成
     std::string src;             // 衍生来源卡（空 = 未能归因）
     int turn = -1;               // 衍生回合
+    int wx = WX_NONE;            // 天气牌系别
 };
 static std::vector<HandSlot> opp_hand_slots(const TrackerView& v, const MatchTracker& tr) {
     std::vector<HandSlot> out;
@@ -1678,7 +1755,7 @@ static std::vector<HandSlot> opp_hand_slots(const TrackerView& v, const MatchTra
             if (k.section == KNOWN_OPP_HAND && k.id == id) { h.name = k.name; h.why = k.why; break; }
         for (const auto& gh : tr.gen_hints)
             if (gh.id == id && gh.where == LOC_HAND) {
-                h.gen = true; h.src = gh.src; h.turn = gh.turn;
+                h.gen = true; h.src = gh.src; h.turn = gh.turn; h.wx = gh.wx;
                 if (h.name.empty()) h.name = gh.name;
                 break;
             }
@@ -1700,6 +1777,7 @@ struct HandGroup {
     int why = -1;                // HG_NAMED：KnownWhy（-1 = 卡面指定的衍生牌）
     bool gen = false;            // HG_NAMED：是否局内生成
     int turn = -1;               // 最近一张的生成回合
+    int wx = WX_NONE;            // HG_DERIVED：天气牌系别（同来源不同系别分开）
 };
 static std::vector<HandGroup> group_hand(const std::vector<HandSlot>& slots) {
     std::vector<HandGroup> named, derived;
@@ -1716,9 +1794,10 @@ static std::vector<HandGroup> group_hand(const std::vector<HandSlot>& slots) {
             ++it->n;
             it->turn = std::max(it->turn, h.turn);
         } else if (h.gen) {
-            auto it = std::find_if(derived.begin(), derived.end(), [&](const HandGroup& x) { return x.src == h.src; });
+            auto it = std::find_if(derived.begin(), derived.end(), [&](const HandGroup& x) {
+                return x.src == h.src && x.wx == h.wx; });
             if (it == derived.end()) {
-                HandGroup x; x.kind = HG_DERIVED; x.src = h.src; x.gen = true;
+                HandGroup x; x.kind = HG_DERIVED; x.src = h.src; x.gen = true; x.wx = h.wx;
                 derived.push_back(x);
                 it = derived.end() - 1;
             }
@@ -1896,11 +1975,13 @@ static void draw(HDC hdc, RECT& rc) {
             const CardGen* gn = gen_of(h.src);
             auto cands = gen_cands(gn);
             std::wstring title = !h.name.empty() ? card_label(h.name, h.id)
+                               : h.wx ? std::wstring(WX_NAMES[h.wx]) + L"天气牌（预报）"
                                : !gn ? L"未知衍生牌"
                                : gn->kind == GEN_FORECAST ? L"天气牌（预报）"
                                : L"未知 · " + std::to_wstring(cands.size()) + L" 种可能";
             std::wstring preview;
-            if (gn && h.name.empty()) {
+            if (h.wx && h.name.empty()) preview = weather_options_label(h.wx);
+            else if (gn && h.name.empty()) {
                 if (gn->kind == GEN_NOTE || cands.empty()) preview = widen(gn->label);
                 else {
                     std::set<std::wstring> seen_names;
@@ -1912,14 +1993,19 @@ static void draw(HDC hdc, RECT& rc) {
                     }
                 }
             }
-            std::wstring sub = h.src.empty() ? L"来源未能判断"
-                             : (h.exact ? L"来自 " : L"推测来自 ") + card_label(h.src, 0) + (preview.empty() ? L"" : L" · " + preview);
+            std::wstring from = h.src.empty() ? L"" : (h.exact ? L"来自 " : L"推测来自 ") + card_label(h.src, 0);
+            std::wstring sub = h.wx && h.name.empty() ? preview + (from.empty() ? L"" : L" · " + from)   // 天气：选项最要紧，放前面
+                             : h.src.empty() ? L"来源未能判断"
+                             : from + (preview.empty() ? L"" : L" · " + preview);
             list_row(gfx, r, L"T" + std::to_wstring(h.turn), ui::NUM, h.name.empty() ? h.src : h.name, title, sub, 58,
                      sc.hot(r) ? 1 : 0);
             bool hand = h.where == LOC_HAND;
             tag(gfx, hand ? L"手牌" : L"牌库", r.X + r.Width - 10, r.Y + RH / 2, hand);
             std::wstring extra = std::wstring(L"第 ") + std::to_wstring(h.turn) + L" 回合进入对方" + (hand ? L"手牌" : L"牌库");
-            if (gn) extra += L"\n" + widen(gn->label);
+            if (h.wx && h.name.empty())
+                extra += L"\n预报选了" + std::wstring(WX_NAMES[h.wx]) + L"：可能是 " + weather_options_label(h.wx)
+                       + L"（对方选的哪一张不公开）";
+            else if (gn) extra += L"\n" + widen(gn->label);
             if (!h.name.empty()) extra += L"\n已确定：" + card_label(h.name, h.id);
             if (!h.src.empty())
                 extra += h.how == HOW_ORDER ? L"\n来源：本回合出牌顺序与 id 序号（回合×1000+第几张）对齐"
@@ -2366,6 +2452,11 @@ static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, cons
             if (hg.gen && !hg.src.empty())
                 text(g, L"由 " + card_label(hg.src, 0) + L" 衍生", Gdiplus::RectF(s.X + 11, s.Y + 29, s.Width - 17, 18),
                      10, ui::BODY);
+        } else if (hg.wx) {                     // 天气牌：系别公开，给出该系三种可能
+            text(g, std::wstring(WX_NAMES[hg.wx]) + L"天气牌", Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17, 20), 12.5f,
+                 ui::TITLE, true);
+            text(g, weather_options_label(hg.wx, false), Gdiplus::RectF(s.X + 11, s.Y + 26, s.Width - 17, 20), 10,
+                 ui::BODY, false, 0, true);
         } else {
             std::wstring t = hg.src.empty() ? L"局内衍生的卡牌（来源未知）" : (L"由 " + card_label(hg.src, 0) + L" 衍生的卡牌");
             text(g, t, Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17, 40), 12, ui::LIGHT_TXT, true, 0, true);
@@ -2376,7 +2467,7 @@ static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, cons
         if (hg.kind == HG_UNKNOWN) lbl = L"套牌";
         else if (hg.gen) {
             lbl = hg.turn > 0 ? L"T" + std::to_wstring(hg.turn) + L" 衍生" : L"衍生";
-            if (derived && gn && gn->kind == GEN_FORECAST) lbl += L" · 天气牌";
+            if (derived && (hg.wx || (gn && gn->kind == GEN_FORECAST))) lbl += L" · 预报";
         } else lbl = hg.why >= 0 && hg.why < 4 ? WHY_LBL[hg.why] : L"已知";
         float tw = text_width(g, lbl, 9.5f, true) + 10;
         tag(g, lbl, s.X + 11 + tw, s.Y + s.Height - 15, named || derived, 9.5f);
@@ -3399,6 +3490,55 @@ int wmain(int argc, wchar_t** argv) {
                 bool infer = false;
                 for (const auto& h : mt.gen_hints) if (h.id == 603 && !h.exact && h.src == "card_event_us_weather_bureau") infer = true;
                 check(infer, "spawnCardChosen timing: one event claims one card, later card falls back");
+            }
+            // ---- 天气：系别公开、卡名隐藏；下回合入手仍归因到预报来源 ----
+            {
+                DeckWatch dw;
+                MatchTracker mt;
+                Snapshot q; q.local_side = 0; q.match_key = 0xC1; q.turn = 1;
+                q.deck_ids_left = deck_of(1, 12);
+                q.deck_ids_right = deck_of(100, 12);
+                auto upd = [&] { dw.observe(q); mt.update(make_tracker_view(q, TOP_FRONT, &dw)); };
+                upd();
+                // 第 4 回合：对方打出阴天（平衡版，数据里只登记了本体）并预报；第 6 回合开始时天气牌入手
+                q.turn = 4;
+                q.zones[1][LOC_GRAVE] = {{40, "card_event_overcast_bal", 0, true}};
+                upd();
+                for (int k = 0; k < 30; ++k) upd();                 // 过了时间窗口
+                q.turn = 6;
+                q.zones[1][LOC_HAND] = {{4001, "card_event_storm3_tropical_storm2", 0, false}};
+                TrackerView wv = make_tracker_view(q, TOP_FRONT, &dw);
+                bool leak = false;
+                for (const auto& kc : wv.opp_hand_revealed) leak |= kc.name.find("storm") != std::string::npos;
+                check(!leak && wv.opp_weather.count(4001) && wv.opp_weather[4001] == WX_STORM,
+                      "weather: view exposes category only, not the card");
+                upd();
+                bool ok = false, named = false;
+                for (const auto& h : mt.gen_hints) {
+                    if (h.id == 4001 && h.wx == WX_STORM && h.src == "card_event_overcast_bal") ok = true;
+                    if (h.id == 4001 && !h.name.empty()) named = true;
+                }
+                check(ok && !named, "weather: next-turn arrival attributed to forecast source (variant), name hidden");
+                // 第 8 回合：场上的两栖卡车移至前线时预报（出牌回合早于预报回合）
+                q.turn = 7;
+                q.zones[1][LOC_FRONT] = {{70, "card_unit_duck_us", 0, true}};
+                upd();
+                q.turn = 8;
+                upd();
+                for (int k = 0; k < 30; ++k) upd();
+                q.turn = 10;
+                q.zones[1][LOC_HAND].push_back({8001, "card_event_sunny2_heatwave2", 1, false});
+                upd();
+                bool trig = false;
+                for (const auto& h : mt.gen_hints) if (h.id == 8001 && h.wx == WX_SUNNY && h.src == "card_unit_duck_us") trig = true;
+                check(trig, "weather: triggered forecast (unit on board) attributed");
+                auto slots = opp_hand_slots(make_tracker_view(q, TOP_FRONT, &dw), mt);
+                auto gs = group_hand(slots);
+                int wgroups = 0;
+                for (const auto& hg : gs) if (hg.kind == HG_DERIVED && hg.wx) ++wgroups;
+                check(wgroups == 2, "weather: hand groups split by category");
+                check(weather_cat("card_event_rain4_monsoon_rain_bal") == WX_RAIN && weather_cat("card_event_rainbow") == WX_NONE
+                      && weather_options(WX_STORM).size() == 3, "weather: category from internal name");
             }
             Snapshot f5 = f4; f5.match_key = 0xB; f5.turn = 1;
             f5.zones[0][LOC_GRAVE].clear();
