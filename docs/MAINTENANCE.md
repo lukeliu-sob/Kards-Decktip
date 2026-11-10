@@ -82,6 +82,9 @@ BP_Logic_C:             GameStateRef=2640 LocalPlayerSide=1489
 
 `isRevealed` 没有兜底常量，只能靠反射。
 
+明牌语义（`--diag-revealed` 核对）：情报揭示的对方手牌明牌置的是 `cardSeen`，`isRevealed` 保持 0；
+记牌器对对方手牌按 `isRevealed || cardSeen` 判定明牌（`main.cpp` 的 `opp_hand_shown`）。
+
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
 
 ```
@@ -109,4 +112,6 @@ ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Rig
 - `app_cpp/data/cards.json`：卡牌 id → 中文卡名，最初提取自原版助手内嵌表。
   `gen_data_inc.py` 由它生成 `card_titles.inc`。
 - `app_cpp/assets/cards/*.png`：卡图。游戏加入新卡后，新卡会显示内部名、没有卡图，
-  需要补充这两处数据。
+  需要补充这两处数据。卡图可用 `python app_cpp/tools/fill_card_art.py` 从 `assets/cards_by_set`
+  （网站卡面 AVIF，需 Pillow ≥ 11.3）自动补齐：裁出插画区域缩成 128×128，只写缺失的，不覆盖已有。
+  先用 `--dry-run` 看匹配、`--check` 估计中文名匹配的准确率。仍缺图的多为战役 / 教程 / AI 专用卡，网站上没有。

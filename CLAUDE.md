@@ -37,6 +37,8 @@ assets/db/cards.db + ../../kards-reverse（仓库外）
 data/cards.json + 上面两个 json
    └─ python app_cpp/gen_data_inc.py
         → card_titles.inc, card_details.inc   （生成文件，已提交，勿手改）
+assets/cards_by_set/*.avif + assets/db/cards.db
+   └─ python app_cpp/tools/fill_card_art.py  （一次性，只补缺失）→ assets/cards/*.png
 ```
 
 `build.cmd` 只在 `.inc` **不存在**时才调用 `gen_data_inc.py`；改了 `data/*.json` 后必须手动重新运行 `python gen_data_inc.py` 再构建。
