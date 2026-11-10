@@ -39,7 +39,6 @@ app_cpp\build.cmd
 Kards-Decktip/
   README.md                 本文件
   start.cmd                 启动器（参数原样传给 exe，如 start.cmd --demo）
-  cards.db                  卡牌库（网站 id、中英文名与描述），仅供 extract_card_details.py 提取数据
   docs/MAINTENANCE.md       维护手册：门禁、反射布局、枚举、读取路径的坑、游戏更新后怎么办
   app_cpp/                  ★ 记牌器源码
     main.cpp                Win32+GDI+ 窗口、轮询线程、记牌逻辑、自检/诊断命令
@@ -49,12 +48,13 @@ Kards-Decktip/
     card_titles.inc         生成的中文卡名表（2236 条）
     card_details.inc        生成的卡牌详情（描述 / 数值，2179 条）+ 衍生来源表（136 张来源卡）+ 拼写容错索引
     gen_data_inc.py         从 data/ 生成 card_titles.inc、card_details.inc
-    tools/extract_card_details.py  一次性：从 kards-reverse + 根目录 cards.db 提取 card_details.json / generators.json
+    tools/extract_card_details.py  一次性：从 kards-reverse + assets/db/cards.db 提取 card_details.json / generators.json
                             （游戏内部名 ↔ 网站 id：import_id → 同 stem → 去变体 → 拼写归一 → 辅音骨架 → 同中文名，
                             类型须一致；只有 import_id 或 stem 编号佐证才改名，其余只补空缺；网站独有的新卡也收录）
     build.cmd               MSVC 构建脚本
     data/                   cards.json、sources.json、card_details.json、generators.json
     assets/cards/           1,749 张卡图
+    assets/db/              cards.db 卡牌库（网站 id、中英文名与描述），仅供离线提取数据，说明见其 README
     bin/KardsReplica.exe    构建产物
     live/snapshot.json      运行时输出
 ```

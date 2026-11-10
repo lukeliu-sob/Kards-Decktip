@@ -4,7 +4,8 @@
   python tools/extract_card_details.py [kards-reverse 目录，默认 ../../kards-reverse]
 
 输入：
-  cards.db: v5_tooltips(stem, zh, text_zh)                  — 中文卡名 / 描述（原版助手的悬停表）
+  <kards-reverse>/cards.db: v5_tooltips(stem, zh, text_zh)  — 中文卡名 / 描述（原版助手的悬停表）
+  assets/db/cards.db: cards(card_id, name_zh, description_zh…) — 项目卡牌库（网站 id），补全 / 纠正 / 收录新卡
   analysis/kards_site_full_cards.json                       — 费用 / 攻防 / 国家 / 类型 / 稀有度 / 是否在现行卡池
 输出：
   data/card_details.json  {card_id: {title, text, type, nation, rarity, cost, op, atk, def}}
@@ -74,12 +75,12 @@ def type_compatible(cid: str, typ: str) -> bool:
     return True
 
 
-PROJ_DB = os.path.normpath(os.path.join(APP, "..", "cards.db"))   # 项目根目录的卡牌库（网站 id、中英文名与描述）
+PROJ_DB = os.path.join(APP, "assets", "db", "cards.db")   # 项目卡牌库（网站 id、中英文名与描述）
 VARIANT_ANY = re.compile(r"_(bal\d*|cam\d*|tut|test\d*|skirm|inv|new\d*|eg|vet|brawl.*)$")
 
 
 def merge_project_db(details, all_ids, imp, site, stats, tips):
-    """用项目根目录 cards.db 补全 / 纠正卡牌详情，并收录本地卡名表里没有的新卡。
+    """用项目卡牌库 assets/db/cards.db 补全 / 纠正卡牌详情，并收录本地卡名表里没有的新卡。
 
     游戏内部名（card_<类型>_<stem>）与网站 id 不是同一套命名，依次尝试：
     import_id 关联 → stem 完全一致 → 去变体后缀 → 拼写归一唯一匹配 → 辅音骨架唯一匹配，且类型必须一致。
