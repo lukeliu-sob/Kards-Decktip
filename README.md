@@ -54,7 +54,10 @@ Kards-Decktip/
                             类型须一致；只有 import_id 或 stem 编号佐证才改名，其余只补空缺；网站独有的新卡也收录）
     build.cmd               MSVC 构建脚本
     data/                   cards.json、sources.json、card_details.json、generators.json
-    assets/cards/           1,749 张卡图
+    tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
+                            （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）
+    assets/cards/           2,213 张卡图（128×128 PNG，运行时读取）
+    assets/cards_by_set/    网站卡面原图（<扩展包>/<国家>/<网站 id>.avif），仅供 fill_card_art.py 离线使用（不入库）
     assets/db/              cards.db 卡牌库（网站 id、中英文名与描述），仅供离线提取数据，说明见其 README
     bin/KardsReplica.exe    构建产物
     live/snapshot.json      运行时输出
@@ -92,7 +95,8 @@ Kards-Decktip/
     仍在库的置顶牌也转为洗入。开局时已存在的卡牌（初始套牌 + 起手）从手牌回到牌库（起手换牌）
     不算洗入，第 1 回合及以前也不算置顶。玩家看不到洗入的牌何时被抽走，所以它一直计为“已知在库”，
     直到公开打出才扣除。
-  - **明牌**：`BaseCardObject.isRevealed`（游戏的手牌明牌标记，仅反射、无常量兜底）。
+  - **明牌**：`BaseCardObject.isRevealed`（仅反射、无常量兜底）；对方手牌另认 `cardSeen`——情报揭示的手牌明牌
+    游戏置的是 `cardSeen`（实测与界面明牌张数一致，此时 `isRevealed` 为 0）。
   - **曾公开**：本局公开过、之后回到对方手牌 / 牌库的牌（回库的不给位置）。
 
   牌库顶方向由观察到两次“恰好少一张、其余顺序不变”的抽牌自动识别，识别前不显示位置。

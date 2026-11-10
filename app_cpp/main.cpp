@@ -168,7 +168,8 @@ static std::string narrow(const std::wstring& w) {
 // ------------------------------------------------------------ tracker filter
 // 记牌器只保留玩家在游戏界面本来就能看到 / 记得住的信息。读到快照后立刻过滤，
 // 下游（界面 / snapshot.json / --attach-test）拿不到隐藏信息：
-//   · 对方手牌、对方牌库：只保留张数；卡名只保留游戏标记为明牌（isRevealed）的那几张
+//   · 对方手牌、对方牌库：只保留张数；卡名只保留游戏标记为明牌的那几张
+//     （牌库：isRevealed；手牌：isRevealed 或 cardSeen——情报揭示的手牌明牌由 cardSeen 标记）
 //   · 对方卡牌 id（不含卡名）：保留，供跨帧记忆（曾公开的牌回手/回牌库后仍能认出）与来源判定
 //   · 我方牌库：内容保留（自己组的卡组），按卡名排序并抹掉 slot，不暴露抽牌顺序；
 //     只有明牌给出距顶位置
@@ -297,7 +298,7 @@ struct TrackerView {
     std::vector<int32_t> opp_all_ids;             // 对方本局全部卡牌（来源判定基线）
     std::vector<int32_t> opp_hand_ids;
     std::vector<int32_t> opp_deck_ids_top_first;  // deck_top 未知时为原始顺序（不给位置）
-    // 游戏标记为明牌（isRevealed，主要是手牌明牌）的隐藏区卡牌：保留卡名
+    // 游戏标记为明牌的隐藏区卡牌：保留卡名（手牌：isRevealed / cardSeen，见 opp_hand_shown）
     std::vector<KnownCard> opp_deck_revealed, opp_hand_revealed, my_deck_revealed;
     // 效果置于牌库顶的确定卡牌（DeckWatch）：距顶位置实时；name 为空 = 玩家不知道是哪张
     std::vector<KnownCard> opp_deck_placed, my_deck_placed;
@@ -338,6 +339,10 @@ static std::vector<KnownCard> deck_revealed(const Zone& ids, const Zone& zone_de
     return out;
 }
 
+// 对方手牌里玩家看得到卡面的明牌。情报（Intel）揭示的手牌明牌，游戏置的是 cardSeen 而不是 isRevealed
+// （实测：对方手牌 cardSeen 计数与界面明牌张数一致，isRevealed 始终为 0）；两者任一为真即视为明牌。
+static bool opp_hand_shown(const ZoneCard& c) { return c.revealed || c.seen; }
+
 static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNKNOWN,
                                      const DeckWatch* watch = nullptr) {
     TrackerView v;
@@ -365,7 +370,7 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
     }
     for (const auto& c : raw.zones[v.opp][LOC_HAND]) {
         v.opp_hand_ids.push_back(c.id);
-        if (c.revealed) v.opp_hand_revealed.push_back({c.id, c.name, -1});
+        if (opp_hand_shown(c)) v.opp_hand_revealed.push_back({c.id, c.name, -1});
         if (c.spawner > 0) v.opp_spawner[c.id] = c.spawner;
     }
     for (const auto& c : opp_ids) if (c.spawner > 0) v.opp_spawner[c.id] = c.spawner;
@@ -1502,7 +1507,7 @@ static const wchar_t* origin_short(int o) {
     return o == ORIGIN_DECK ? L"套牌" : o == ORIGIN_DECK_GUESS ? L"套牌?" : o == ORIGIN_GENERATED ? L"衍生" : L"未知";
 }
 static const wchar_t* WHY_LBL[4] = {L"明牌", L"曾公开", L"置顶", L"洗入"};
-static const wchar_t* WHY_TIP[4] = {L"游戏标记为明牌（isRevealed）", L"本局曾公开过，之后回到隐藏区",
+static const wchar_t* WHY_TIP[4] = {L"游戏标记为明牌（情报揭示 / isRevealed）", L"本局曾公开过，之后回到隐藏区",
                                     L"效果将这张确定的卡牌置于牌库顶", L"效果将这张卡洗入牌库（位置未知，公开打出后扣除）"};
 
 static float text_height(Gdiplus::Graphics& g, const std::wstring& s, float width, float px) {
@@ -3009,7 +3014,8 @@ int wmain(int argc, wchar_t** argv) {
             // 合成快照，验证隐藏信息不会进入 TrackerView
             Snapshot raw;
             raw.local_side = 1; raw.deck_left = 25; raw.deck_right = 30;
-            raw.zones[0][LOC_HAND] = {{1, "opp_hand_a", 0, true}, {2, "opp_hand_b", 1, false, true}};
+            raw.zones[0][LOC_HAND] = {{1, "opp_hand_a", 0, true}, {2, "opp_hand_b", 1, false, true},
+                                      {11, "opp_hand_hidden", 2, false}};
             raw.zones[0][LOC_DECK] = {{3, "opp_deck_a", 0, false}};
             raw.zones[0][LOC_HQ] = {{4, "opp_board", 0, true}};
             raw.zones[0][LOC_GRAVE] = {{5, "opp_grave", 0, true}};
@@ -3023,7 +3029,7 @@ int wmain(int argc, wchar_t** argv) {
             int fails = 0;
             auto check = [&](bool ok, const char* what) { printf("%s %s\n", ok ? "PASS" : "FAIL", what); fails += !ok; };
             check(v.mine == 1 && v.opp == 0, "side mapping");
-            check(s.zones[0][LOC_HAND].empty() && v.opp_hand_count == 2, "opp hand -> count only");
+            check(s.zones[0][LOC_HAND].empty() && v.opp_hand_count == 3, "opp hand -> count only");
             check(s.zones[0][LOC_DECK].empty() && s.deck_ids_left.empty() && v.opp_deck_count == 25, "opp deck -> count only");
             check(s.zones[0][5].empty(), "opp unknown zone dropped");
             check(s.zones[0][LOC_HQ].size() == 1 && s.zones[0][LOC_GRAVE].size() == 1, "opp board/grave kept");
@@ -3032,7 +3038,15 @@ int wmain(int argc, wchar_t** argv) {
                   && s.deck_ids_right[0].slot == -1 && s.deck_ids_right[1].slot == -1, "my deck sorted, order hidden");
             check(v.opp_deck_revealed.size() == 1 && v.opp_deck_revealed[0].name == "opp_top_revealed"
                   && v.opp_deck_revealed[0].pos == 2, "opp revealed deck card kept with pos (top=back)");
-            check(v.opp_hand_revealed.size() == 1 && v.opp_hand_revealed[0].name == "opp_hand_b", "opp revealed hand card kept");
+            {
+                bool a = false, b = false, leak = false;
+                for (const auto& kc : v.opp_hand_revealed) {
+                    a |= kc.name == "opp_hand_a"; b |= kc.name == "opp_hand_b"; leak |= kc.name == "opp_hand_hidden";
+                }
+                check(b, "opp revealed (isRevealed) hand card kept");
+                check(a, "opp intel-revealed (cardSeen) hand card kept");
+                check(!leak && v.opp_hand_revealed.size() == 2, "opp unrevealed hand card stays hidden");
+            }
             check(v.opp_deck_ids_top_first.size() == 3 && v.opp_deck_ids_top_first[0] == 71, "opp deck ids top-first");
             TrackerView vu = make_tracker_view(raw, TOP_UNKNOWN);
             check(vu.opp_deck_revealed.size() == 1 && vu.opp_deck_revealed[0].pos == -1, "unknown orientation -> no position");
@@ -3065,7 +3079,7 @@ int wmain(int argc, wchar_t** argv) {
             f2.deck_ids_left = deck_of(102, 10);
             f2.zones[0][LOC_HQ] = {{99, "card_location_berlin", 0, true}, {100, "card_unit_x", 1, true}};
             f2.zones[0][LOC_FRONT] = {{101, "card_unit_x", 0, true}, {500, "card_unit_x", 1, true}};  // 500 = 局内衍生
-            f2.zones[0][LOC_HAND] = {{600, "secret_in_hand", 0, true}};
+            f2.zones[0][LOC_HAND] = {{600, "secret_in_hand", 0, false}};
             tr.update(make_tracker_view(f2, TOP_FRONT));
             check(tr.opp_groups.size() == 1 && tr.opp_groups[0].copies == 3, "copies counted per card id");
             check(tr.opp_groups[0].from_deck == 2 && tr.opp_groups[0].generated == 1, "origin: deck vs generated");
@@ -3073,7 +3087,7 @@ int wmain(int argc, wchar_t** argv) {
             f3.zones[0][LOC_HQ] = {{99, "card_location_berlin", 0, true}};
             f3.zones[0][LOC_FRONT].clear();
             f3.zones[0][LOC_GRAVE] = {{101, "card_unit_x", 0, true}, {103, "card_order_y", 1, true}};
-            f3.zones[0][LOC_HAND] = {{600, "secret_in_hand", 0, true}, {500, "card_unit_x", 1, true}};
+            f3.zones[0][LOC_HAND] = {{600, "secret_in_hand", 0, false}, {500, "card_unit_x", 1, true}};
             Zone dk = deck_of(104, 8); dk.insert(dk.begin(), ZoneCard{100, "card_unit_x", 0, false});  // 100 被放回牌库顶
             f3.deck_ids_left = dk;
             tr.update(make_tracker_view(f3, TOP_FRONT));

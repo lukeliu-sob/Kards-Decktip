@@ -18,3 +18,6 @@ __pycache__/
 # SQLite 运行时附属文件
 *.db-wal
 *.db-shm
+
+# 网站卡面原图（54 MB，仅供 tools/fill_card_art.py 离线生成 assets/cards，不入库）
+app_cpp/assets/cards_by_set/
