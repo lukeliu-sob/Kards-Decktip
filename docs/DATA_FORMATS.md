@@ -1,0 +1,189 @@
+# 文件格式
+
+输入数据（`app_cpp/data/`）→ 生成的 C++ 表（`.inc`）→ 运行时输出（`live/`）。
+所有 JSON 都是 UTF-8；Python 读写时显式 `encoding="utf-8"`。流水线的运行顺序见 CLAUDE.md“数据生成流水线”。
+
+## 1. 输入数据 `app_cpp/data/`
+
+键一律是游戏内部卡名（`card_<类型>_<stem>[_变体]`）。
+
+### `cards.json` — 内部名 → 中文卡名
+
+```json
+{ "card_event_7075_aluminium": "7075 铝", ... }
+```
+
+最初提取自原版助手的内嵌表，含少量错位的垃圾值（`zh_of` 会过滤）。→ `card_titles.inc`。
+
+### `card_details.json` — 卡牌详情（`extract_card_details.py` 产出）
+
+```json
+"card_event_a_few_good_men": {
+  "title": "好人寥寥", "text": "从 3 张随机美国精英单位中选择 1 张加入手牌。",
+  "type": "指令", "nation": "美国", "rarity": "精英",
+  "cost": 2, "op": -1, "atk": -1, "def": -1
+}
+```
+
+- `type`：`指令` / `反制` / `坦克` / `步兵` / `火炮` / `战斗机` / `轰炸机` / 空串（总部等）；`nation` 含 `中立`。
+- 数值 `-1` = 不适用（指令没有攻防、非单位没有行动费用 `op`）。
+- → `card_details.inc` 的 `kCardDetails[]` 和拼写容错索引 `kCardKeys[]`。
+
+### `generators.json` — 衍生 / 开发来源卡的生成规则
+
+```json
+"card_event_a_few_good_men": {
+  "kind": "pool",            // fixed 卡面指定 | forecast 预报 | pool 候选池 | note 只有规则说明
+  "where": "hand",           // hand | deck：生成的牌进入哪里
+  "label": "从 3 张随机美国精英单位中选择 1 张加入手牌。（候选按游戏规则列出）",
+  "cands": ["card_unit_us_signal_corps", ...],   // 候选内部名（fixed 时通常 1 个）
+  "count": 1,                // 一次结算生成几张
+  "shown": false,            // 洗入卡组时游戏会明示卡名（如复制自己）
+  "dynamic": true,           // 可选：条件依赖对局（来源方主国、JSON 字段等），cands 为上界
+  "rcands": [...]            // 可选：只在预备模式出现的候选（reserved 的牌）
+}
+```
+
+两步生成：`extract_card_details.py` 按卡面文本写底稿（`where` / `count` / `shown` 来自文本），
+`extract_generators.py` 用游戏蓝图字节码改写 `kind` / `cands` / `label`，补 `dynamic` / `rcands`（规则见 MAINTENANCE.md 第 6 节）。
+**手工修正应改脚本而不是 json**，否则下次重跑会被覆盖。→ `kCardGens[]`（`where == "deck"` → `deck = 1`）。
+
+### `reserved.json` — reserved 卡名数组
+
+```json
+["card_event_aa_barrage", ...]
+```
+
+`extract_generators.py` 从类默认对象的 `isReserved` 写出（含变体）。→ `kReservedCards[]`，用于预备模式判定。
+
+### `sources.json`（遗留）
+
+`[{"id", "mode", "mode_name"}]`，早期的开发来源列表。当前没有任何脚本或代码读取它，已被 `generators.json` 取代。
+
+## 2. 生成的 C++ 表（`gen_data_inc.py`，勿手改）
+
+```cpp
+// card_titles.inc
+struct CardTitle { const char* id; const char* zh; };
+inline constexpr CardTitle kCardTitles[];            // 按 id 排序
+
+// card_details.inc
+struct CardDetail { const char* id; const char* title; const char* text; const char* type;
+                    const char* nation; const char* rarity; int cost, op, atk, def; };
+inline constexpr CardDetail kCardDetails[];          // 按 id 排序
+struct CardKey { const char* key; int idx; };        // "n<字母数字归一>" / "s<辅音骨架>" → kCardDetails 下标
+inline constexpr CardKey kCardKeys[];                // 按 key 排序；只收唯一指向一个中文名的键，变体卡不进索引
+struct CardGen { const char* id; int kind; int deck; const char* label; const char* cands; int shown; int count;
+                 const char* rcands; };              // kind: 0 fixed 1 forecast 2 pool 3 note；cands / rcands 用 '|' 分隔
+inline constexpr CardGen kCardGens[];                // 按 id 排序
+inline constexpr const char* kReservedCards[];       // 按 id 排序；为空时含一个 ""，kReservedCardsCount = 0
+```
+
+每个数组配一个 `k…Count`。查找全是二分，依赖排序。`build.cmd` 只在 `.inc` 不存在时才生成，改了 json 要手动跑
+`python app_cpp/gen_data_inc.py`。
+
+## 3. 游戏导出 `--dump-card-data`（`live/card_data.json`，不入库）
+
+```json
+{
+  "classes": {
+    "card_unit_routed_troops_C": {
+      "super": "BaseCardObject",
+      "card": { "name": "card_unit_routed_troops", "type": 6, "faction": 12, "kredits": 1,
+                "attack": 1, "defense": 1, "op": 1, "rarity": 1, "set": 3,
+                "reserved": 0, "permanent": 0, "exile": 0, "cipher": 0, "tags": [] },
+      "funcs": { "CanPlayFromHand": { "hex": "<字节码 hex>", "names": { /* 偏移 → FName 常量 */ } } }
+    }
+  },
+  "sym": { "<指针 hex>": "<对象或属性的符号名>" }
+}
+```
+
+`type` = `ETypeEnum`、`faction` = `EFactionEnum`（MAINTENANCE.md 第 3 / 6 节）。没有函数的类（如老兵卡 `*_vet`）`funcs` 为 `{}`。
+`names` 的细节以 `Reader::dump_card_data` 和 `tools/extract_generators.py` 的 `load_dump` 为准。只读类与类默认对象，不读对局实例。
+
+## 4. 运行时输出 `live/`
+
+目录：exe 旁有 `assets/` 时为 exe 旁的 `live/`；在 `app_cpp/bin/` 里运行时为 `app_cpp/live/`（`g_live_dir`）。
+
+### `snapshot.json`（每 250ms 覆盖写，`write_snapshot`）
+
+只含过滤后的信息。未连接时写一个简短的状态对象：
+
+```json
+{"schema":1,"status":"waiting_or_error","captured_unix_ms":0,"message":"等待游戏中的 KARDS 客户端"}
+```
+
+连接后（`schema: 3`）：
+
+```jsonc
+{
+  "schema": 3, "mode": "tracker", "status": "ok" | "error",
+  "client": "steam", "pid": 1234, "captured_unix_ms": 0,
+  "meta": {
+    "local_side": 0, "turn": 7, "finished": false,
+    "revealed_supported": true, "spawner_field": "", "spawn_chosen_supported": true,
+    "deck_top": "unknown" | "front" | "back",
+    "origin_baseline": "none" | "exact" | "approx",
+    "reserve_mode": false
+  },
+  "opponent": { "hand_count": 5, "deck_count": 20 },
+  "zones": {                                   // 只输出非空的 hand / deck / discard；不输出场上
+    "mine":     { "hand": [{"id":101,"name":"card_...","slot":0}], "deck": [...], "discard": [...] },
+    "opponent": { "discard": [...] }           // 对方手牌 / 牌库已在隔离层清空
+  },
+  "tracker": {
+    "my_deck_total": 25,
+    "my_deck": [{"name":"card_...","count":2,"shuffled_in":0}],
+    "known": [{"where":"opponent_deck"|"opponent_hand"|"my_deck","id":206,"name":"","pos_from_top":2,
+               "why":"revealed"|"seen_before"|"placed_on_top"|"shuffled_in"}],
+    "opponent_played": [{
+      "name":"card_...","first_turn":3,"copies":2,"last_origin":"unknown"|"deck"|"deck_guess"|"generated",
+      "from_deck":1,"generated":1,"origin_unknown":0,
+      "now":{"board":1,"discard":1,"hand":0,"deck":0,"gone":0},
+      "cards":[{"id":205,"first_turn":3,"origin":"deck","now":"frontline"|"hq"|"discard"|"hand"|"deck"|"gone"}]
+    }],
+    "opponent_generated": [{
+      "id":9001,"source":"card_event_us_weather_bureau","source_exact":true,
+      "source_by":"time_window"|"play_order"|"spawner_field"|"spawn_timing",
+      "turn":9,"where":"hand"|"deck","name":"","weather":""|"rain"|"storm"|"sunny"
+    }]
+  }
+}
+```
+
+- `name` 为空 = 未知卡牌；`pos_from_top` 为 -1 = 位置未知。
+- 我方 `deck` 已按卡名排序，不带 `slot`（不暴露抽牌顺序）。
+- 字符串字段目前不做 JSON 转义（内部名只含 `[a-z0-9_]`）；要输出中文 / 任意文本时先加转义。
+- 加字段：改 `write_snapshot`，结构不兼容时提升 `schema`，并更新本节。
+
+### `matches/<开始时间>.jsonl`（`MatchRecorder`，`--no-record` 关闭）
+
+每行一个事件对象，以 `MatchRecorder::head` 写出的 `{"type":"…","t":<距开局秒数，两位小数>,"turn":N` 开头。事件类型：
+`header` / `turn` / `move` / `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `gap` / `footer`，
+各字段含义见根目录 README“对局记录”。信息范围与界面相同。
+
+### `overlay.ini`（悬浮窗位置与开关，`ov_save` / `ov_load`）
+
+```ini
+[overlay]
+hand=0.7415 0.0454 -1.0000
+my=0.0689 0.1171 0.5157
+opp=0.8388 0.1996 -1.0000
+slots=-1.0000 -1.0000 -1.0000
+atk_my=-1.0000 -1.0000 -1.0000
+atk_opp=-1.0000 -1.0000 -1.0000
+hand_state=1 0
+my_state=1 1
+opp_state=1 0
+slots_state=0 0
+atk_my_state=1 0
+atk_opp_state=1 0
+detail_state=1 0
+```
+
+位置行 `fx fy fh`（详情窗之前的窗，`OVP_SAVED` 个）：游戏客户区比例，`-1` = 默认。手牌条的 `fx` 是中心 x，其余是左上角；
+`fh` 只对牌库窗有效。场攻窗 `fx < 0` 时贴在该方牌库窗下方。
+`<窗>_state` = `启用 最小化`（`OvWin::enabled minimized`，全部窗都有，含详情窗）；没有这一行时用默认值
+（炸槽计数默认关闭，其余开启、不最小化）。
+读取时也兼容旧的 4 值格式（只取后两个作为位置）。测试 / 离屏渲染（`g_ov_persist = false`）不写。

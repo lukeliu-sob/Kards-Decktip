@@ -1,0 +1,191 @@
+# 核心数据结构
+
+按数据流顺序：读取层 `Snapshot` → 隔离层 `TrackerView` → 跨帧 `MatchTracker` / `MatchRecorder` → 界面汇总。
+字段注释以代码为准，这里写**不变量、约定和容易踩的坑**。代码位置见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+## 0. 约定（先读这一节）
+
+### side / 归属方下标——四套编码，别混
+
+| 编码 | 取值 | 出现在 |
+| --- | --- | --- |
+| 游戏 `ESideEnum` | 0 NotAvailable · 1 left · 2 right | `Card.side`、`Snapshot.winner_side` / `starting_side`、`MatchRecorder.winner` |
+| 左右下标 | 0 left · 1 right | `Snapshot.zones[owner]`、`deck_ids_left/right`、`main_faction[]` / `hq_damaged_turn[]` / `fatigue[]` / `destroyed[]` / `slots_lost[]`、`DeckWatch.placed[]`、`MatchRecorder.prev_hq[]` 等 |
+| 本地方 | `Snapshot.local_side`：0 left · 1 right · -1 不在对局 | 由 reader 把 `LocalPlayerSide`（1/2）换算而来 |
+| 我 / 对方 | `TrackerView.mine` / `.opp`：**左右下标**，用于索引 `v.s.zones[...]`；`MatchRecorder::St.side`：0 我方 · 1 对方 | 记牌与记录逻辑 |
+
+换算：`左右下标 = ESideEnum - 1`；`v.mine = (local_side == 1) ? 1 : 0`，`v.opp = 1 - v.mine`；
+`MatchRecorder.mine_lr` 保存我方的左右下标。`v.s.zones[v.opp][LOC_HAND]` 这种写法是对的，`zones[1]` 不一定是对方。
+
+### 牌区
+
+`reader.hpp` 的 `ZONE_*` 与 `main.cpp` 的 `LOC_*` 是同一组值：
+
+```
+0 HAND 手牌   1 DECK 牌库   2 HQ 总部区（含支援线上的单位）   3 GRAVE 弃牌   4 FRONT 前线
+LOC_NAMES = {"hand","deck","hq","discard","frontline"}
+```
+
+`map_card_zone(side, location, owner, zone)` 把 `ECardLocationEnum` 映射到 (左右下标, ZONE_*)；前线双方共用，按 `side` 定归属；
+无法映射时返回 false（该卡不进 `zones`）。`Snapshot.zones` 声明为 `[2][8]`，只用 0~4；自检用 `zones[0][5]` 验证未知区会被丢弃。
+
+公开区 = HQ / FRONT / GRAVE（`MatchRecorder::is_public`）；隐藏区 = HAND / DECK。
+
+### 卡牌实例 id
+
+- `< 1000`：开局套牌（含总部卡）。
+- `>= 1000`：局内生成，`id = 生成回合 × 1000 + 本回合序号`，双方共用计数（`id_generated` / `id_gen_turn` / `id_gen_seq`）。
+  生成回合 ≠ 打出回合：早先生成、之后才打出的牌按打出时的回合算。
+- id 本身不含卡名，所以对方隐藏区的 id 可以向下游传递（用于跨帧识别）；**卡名**才是需要隔离的信息。
+
+### 卡名
+
+- 内部名形如 `card_<类型>_<stem>[_变体]`，例如 `card_unit_panzer_iii_f`、`card_event_overcast_bal`。
+  总部卡以 `card_location_` 开头（`is_hq_card`），不计入“出牌”。
+- 变体后缀 `_(bal\d*|cam\d*|tut|test\d*|skirm|inv|new\d*|eg|brawl.*)$` 由 `strip_variant` 去掉（与 `gen_data_inc.py` 同一正则）。
+- 中文名查询：`zh_of(id)` 先取 `detail_of(id)->title`（更准，含拼写容错），没有再查 `kCardTitles`
+  （旧表里有错位的垃圾值：≤2 字节、以 `card_` 开头或含 `_` 的都当作没有）；返回空串时界面显示内部名。
+- 空字符串 `""` 在所有结构里都表示“卡名未知 / 不可见”。
+
+## 1. 读取层（reader.hpp）
+
+### `Card`（Reader 内部，每帧从 `AllCardsInBattle` 读出）
+
+`ptr`、`card_id`、`name`（`BaseCardObject.Name` 的 FName 文本）、`side`（ESideEnum）、`location`（ECardLocationEnum）、
+`slot`（`locationNumber`）、`seen`（`cardSeen`）、`revealed`（`isRevealed`）、`spawner`（生成者 id，-1 不支持）、
+`spawn_sig`（`spawnCardChosen` 的哈希，只用来检测时机，不保留文字）、战斗数值 `max_attack` / `max_defense` / `attack_count` / `target`、
+费用 `cost` / `cost_buff`。所有“仅反射”的字段默认 -1。
+
+### `ZoneCard` / `Zone`
+
+`Card` 的精简拷贝，放进 `Snapshot`：`{id, name, slot, seen, revealed, spawner, spawn_sig, max_attack, max_defense, attack_count, target, cost, cost_buff}`。
+**聚合初始化按位置**：`{id, name, slot, seen}` 是常见的简写（自检、`fill_demo` 里大量使用），加字段时只能往后加并给默认值。
+`Zone = std::vector<ZoneCard>`。
+
+### `DamageEntry`
+
+`BP_BoardCard_C` 伤害队列里的一条：`id`（受伤的牌）、`amount`、`heal`（bPositive，不可靠）、`new_value`（结算后血量）、
+`attacker`、`kind`（"damage" / "gain" / "set"）、`shock`、`time`（同一条的唯一键）。约 5 秒后从游戏里清空。
+
+### `Snapshot`
+
+| 字段 | 说明 |
+| --- | --- |
+| `client`, `pid` | `"official"` / `"steam"` / `"?"` |
+| `local_side` | 0 / 1 / -1（见第 0 节）。-1 时下游不得显示任何牌 |
+| `turn`, `finished` | `CurrentTurnNumberInBattle`、`MatchFinished` |
+| `deck_left`, `deck_right` | 牌库张数 |
+| `deck_ids_left/right` | 权威牌库顺序（`DeckCardIDs_*`），元素 slot = 数组下标，**是隐藏信息** |
+| `zones[2][8]` | [左右下标][ZONE_*]，按 slot 排序 |
+| `match_key` | GameState 对象地址，换局即变（`MatchTracker` / `DeckWatch` / `MatchRecorder` 都用它判断换局） |
+| `stable` | 连读两次一致；`false` 时下游仍会收到这一帧（`MatchRecorder` 会跳过不稳定帧） |
+| `revealed_supported`, `spawner_prop`, `spawn_chosen_supported`, `destroyed_supported`, `damage_supported` | 功能可用性（反射是否成功） |
+| `winner_side`, `pregame_state`, `local_turn`, `starting_side` | 对局状态，-1 = 不支持 |
+| `main_faction[2]`, `ally_faction[2]` | EFactionEnum。**对方盟国是隐藏信息**，不要直接显示 |
+| `hq_damaged_turn[2]`, `fatigue[2]`, `destroyed[2]`, `op_kredits_spent`, `slots_lost[2]` | 战斗 / 费用字段 |
+| `ui_kredits_mine`, `ui_kredits_enemy` | HUD 显示的费用（真值，但有 2~4 秒动画延迟） |
+| `damage` | 当前伤害队列（全部场上牌） |
+| `error` | 非空 = 本帧失败（`poll_loop` 在 `ReaderError` 时也会写这里） |
+
+## 2. 隔离层（main.cpp `// ---- tracker filter`）
+
+### `DeckWatch`（别名 `DeckOrientation`）
+
+吃原始 `Snapshot`，跨帧保存双方牌库 id 序列。对外只暴露：
+
+- `top`：`TOP_UNKNOWN` / `TOP_FRONT` / `TOP_BACK`，`DeckCardIDs` 哪一端是牌库顶。观察到两次“恰好少一张、其余顺序不变”后确定，跨局保留（引擎常量）。
+- `placed[左右下标]`：`id → PlacedRec{id, name, end, turn}`，效果放到牌库端部的牌。`name` 只在玩家本来就知道时非空。
+- `shuffled[左右下标]`：洗入（新出现在中段）或洗牌后失去位置的置顶牌。
+- 内部：`prev[]`（上一帧序列）、`ever`、`pub_prev`（上一帧公开区 id）、`original`（开局已存在的 id，起手换牌不算洗入）。
+
+### `KnownCard`
+
+`{id, name, pos}`，`pos` = 距牌库顶第几张（1 = 顶），-1 = 位置未知。
+
+### `TrackerView`（`make_tracker_view` 的输出，下游唯一入口）
+
+| 字段 | 内容 / 不变量 |
+| --- | --- |
+| `s` | 过滤后的 `Snapshot`：对方 HAND / DECK 区、对方 ZONE ≥ 5 与 `deck_ids_<对方>` 清空；我方牌库按卡名排序、slot = -1；不在对局时所有区清空 |
+| `in_match` | `local_side` 为 0 / 1 |
+| `mine`, `opp` | 左右下标 |
+| `opp_hand_count`, `opp_deck_count` | 对方张数 |
+| `deck_top` | 同 `DeckWatch.top` |
+| `opp_all_ids`, `opp_hand_ids`, `opp_deck_ids_top_first` | 只有 id。`deck_top` 未知时为原始顺序，下游不得据此给位置 |
+| `opp_deck_revealed`, `opp_hand_revealed`, `my_deck_revealed` | 游戏标记为明牌的牌（对方手牌用 `opp_hand_shown` = `revealed \|\| seen`） |
+| `opp_deck_placed`, `my_deck_placed` | 置顶记录，带实时位置；`name` 空 = 未知卡牌 |
+| `opp_deck_shuffled`, `my_deck_shuffled` | 已知在库、位置未知（只含有名字的） |
+| `opp_placed_named` | 对方牌库有名字的置顶记录（含已被抽走的），供手牌记忆 |
+| `opp_spawner` | 对方隐藏区牌 id → 生成者 id（不含被生成牌的卡名） |
+| `visible_names` | 玩家看得到的 id → 卡名（双方公开区 + 我方全部） |
+| `opp_spawn_sig` | 对方公开区牌 id → `spawnCardChosen` 哈希 |
+| `opp_weather` | 对方手牌里的天气牌 id → 系别 `WX_*`（不含卡名 / 费用档） |
+
+## 3. 卡牌数据（`.inc`，见 DATA_FORMATS.md 第 2 节）
+
+- `CardTitle{id, zh}` — `kCardTitles[]`，`zh_of` 用。
+- `CardDetail{id, title, text, type, nation, rarity, cost, op, atk, def}` — `kCardDetails[]`，`detail_of`（精确 → `detail_fuzzy` 拼写容错）。数值 -1 = 无。
+  `type` / `nation` / `rarity` 是中文（如 `"指令"`、`"德国"`、`"精英"`），代码里直接 `strcmp` 中文字面量。
+- `CardKey{key, idx}` — `kCardKeys[]`，拼写容错索引（`"n"+字母数字归一` / `"s"+辅音骨架` → `kCardDetails` 下标）。
+- `CardGen{id, kind, deck, label, cands, shown, count, rcands}` — `kCardGens[]`，`gen_of`（变体回退本体）。
+  `kind` = `GenKind`：`GEN_FIXED` 0 卡面指定 · `GEN_FORECAST` 1 预报 · `GEN_POOL` 2 候选池 · `GEN_NOTE` 3 只有规则说明。
+  `cands` / `rcands` 是 `'|'` 分隔的内部名；用 `gen_cands(gn)` 取（预备模式下自动并入 `rcands`），`gen_certain(gn)` 取唯一确定的卡名。
+- `kReservedCards[]` — 已排序的 reserved 内部名，`is_reserved_card` 二分查找。
+- 所有数组按 `id` 字典序排序，查找是二分；手改 `.inc` 打乱顺序会导致查不到。
+
+## 4. 跨帧记牌（`MatchTracker`）
+
+只消费 `TrackerView`。`update(v)` 每帧调用；`match_key` 变化或回合倒退时 `reset`。
+
+| 字段 | 说明 |
+| --- | --- |
+| `key`, `last_turn`, `frame` | 当前对局、上一帧回合、本局帧计数 |
+| `opp_copies` / `index` | 对方每张公开过的实体牌 `PlayedCopy{id, name, first_turn, loc_now, origin, seq}`；`loc_now = WHERE_GONE(-1)` 表示已移出 |
+| `opp_groups` | 按卡名汇总的 `PlayedGroup`（最近出现的在前），界面“对方本局已出牌”与 `snapshot.json.opponent_played` 的来源 |
+| `known_name`, `known_why` | 对方曾公开 / 明牌 / 置顶的 id → 卡名 / `KnownWhy`。回到隐藏区后仍认得 |
+| `known` | 当前帧的已知牌行 `KnownRow{section, pos, id, name, why, src}`：`section` = `KNOWN_OPP_DECK` / `KNOWN_OPP_HAND` / `KNOWN_MY_DECK`；`why` = `WHY_REVEALED` / `WHY_SEEN` / `WHY_PLACED` / `WHY_SHUFFLED`；`name` 空 = 未知卡牌 |
+| `baseline`, `baseline_set`, `baseline_exact` | 首帧对方全部 id（已排序）。现在来源主要按 id 规则判定，基线是兜底 |
+| `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled}` |
+| `gen_rec` / `gen_hints` | 对方局内生成、在隐藏区的牌的归因 `GenHint`（`gen_hints` 是当前仍在对方手牌 / 牌库的，最新在前） |
+| `recent_pub`, `plays`, `pub_seen_all`, `gen_vis`, `order_src`, `seen_names`, `sig_prev`, `spawn_events` | 归因用的中间状态 |
+| `reserve_mode`, `reserve_evidence` | 预备模式判定（同时写全局 `g_reserve_mode`） |
+
+`Origin`：`ORIGIN_UNKNOWN` 0 · `ORIGIN_DECK` 1 · `ORIGIN_DECK_GUESS` 2（中途接入、基线不精确）· `ORIGIN_GENERATED` 3；`origin_of(id)` 主要看 id 规则。
+
+### `GenHint`
+
+`{id, src, turn, where, frame, name, exact, how, wx}`：
+
+- `src`：来源卡内部名，空 = 未能归因。
+- `turn`：生成回合（来自 id）；`where`：`LOC_HAND` / `LOC_DECK`；`frame`：首次见到的帧。
+- `name`：**只有**玩家能确定时才非空（明牌 / 曾公开 / 卡面唯一指定 `gen_certain`），开发 / 随机 / 多选一的结果必须为空。
+- `exact` + `how`（`GenHow`）：`HOW_ORDER` 1 出牌顺序 × id 序号对齐（`align_by_order`）· `HOW_FIELD` 2 生成者字段 · `HOW_SPAWN` 3 `spawnCardChosen` 时机；
+  `HOW_TIME` 0 = 时间窗口推断（`exact = false`，界面显示“推测来自”）。天气牌用 `forecast_source`。
+- `wx`：天气系别（`WX_RAIN` / `WX_STORM` / `WX_SUNNY`），0 = 不是天气牌。
+
+## 5. 对局记录（`MatchRecorder`，全局 `g_rec`）
+
+只消费 `TrackerView` + `MatchTracker`。`update(v, tr)` 每帧；`begin` 写 header，`finish(reason, tr)` 写 footer，`on_disconnect` 处理断开。
+
+- `St{side(0 我 / 1 对), loc, name, slot, atk, def, atk_count, target, cost}`：上一帧每张牌的状态，`state` 以 id 为键。
+  对方隐藏区的牌 `name` 恒为空，除非玩家认得。
+- 输出：`dir` 非空时写 `dir/<开始时间>.jsonl`；`capture` 非空时把每行追加到该 vector（自检用）。`enabled = false`（`--no-record`）不写。
+- 换局 / 去抖 / 调度 / 费用推算 / 反击推断的状态都是成员变量（`missing`、`votes`、`hq_*`、`attacked_*`、`inferred_turn` …），
+  事件定义与排序规则见根目录 README“对局记录”。
+
+## 6. 界面汇总（主窗口与悬浮窗共用）
+
+全部只读 `TrackerView` / `MatchTracker`：
+
+- `OppDeckSummary`（`opp_deck_summary`）：`tops`（明牌 / 置顶的 `KnownRow*`，按顺序）、`inside`（`InDeck{name, why, src, n}`，洗入 / 曾公开放回按卡名合并）、
+  `named` / `total` / `unknown` / `inside_n`。
+- `HandSlot`（`opp_hand_slots`，按对方手牌顺序）：`{id, name, why, gen, src, turn, wx}`；`name` 空 = 未知。
+- `HandGroup`（`group_hand`）：`kind` = `HG_UNKNOWN` 未知卡牌 ×N · `HG_NAMED` 明置的卡牌（同名合并）· `HG_DERIVED` 由来源卡 A 衍生（按来源 + 天气系别合并）。
+- `OvData`（`ov_collect`）：`in_match`、`hand`、`hand_groups`、`my_rows` / `opp_rows`（`OvRow`：`SECTION` / `CARD` / `NOTE`，带 `badge` / `card` / `name` / `sub` / `right` / `count`）、
+  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）。
+- `OvWin`：持久 `fx` / `fy` / `fh`（游戏客户区比例，<0 = 默认）+ 运行时滚动、屏幕矩形、DIB、拖动区。
+
+## 7. 共享状态（`AppState g`）
+
+`mtx` 保护以下全部：`status` / `status_kind`（0 等待 1 连接 2 错误）/ `status_detail`、`view`、`tracker`、`hovers`（主窗口悬停矩形）、
+`images`（卡图缓存，`Gdiplus::Image*`，UI 线程用）。`stop` / `reconnect` 是原子量。`g_rec` 也只在持 `g.mtx` 时使用。

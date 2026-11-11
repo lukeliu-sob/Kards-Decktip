@@ -1,0 +1,20 @@
+# 文档索引
+
+按“要做什么”找文档。行号会随提交漂移，文档里统一给**符号名 / 代码里的分节注释**，用 Grep 定位。
+
+| 文档 | 内容 | 什么时候读 |
+| --- | --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 代码地图：`main.cpp` 各分节与关键函数、线程与锁、每帧数据流、常见改动的落点 | 第一次改代码前；不知道某个功能写在哪 |
+| [DATA_STRUCTURES.md](DATA_STRUCTURES.md) | 核心结构体字段与不变量：`Snapshot` → `TrackerView` → `MatchTracker` / `MatchRecorder` → 界面汇总；side 下标约定、卡牌 id 规则 | 读 / 改记牌逻辑、信息隔离、对局记录 |
+| [DATA_FORMATS.md](DATA_FORMATS.md) | 文件格式：`data/*.json`、生成的 `.inc`、`--dump-card-data` 导出、`live/snapshot.json`、`live/overlay.ini`、`live/matches/*.jsonl` | 改数据流水线、加输出字段、写外部工具读输出 |
+| [MAINTENANCE.md](MAINTENANCE.md) | 读取层事实：客户端门禁 / 特征码、非标准 FField 布局、偏移、枚举、对局字段语义、蓝图字节码候选池、预备模式 | 游戏更新后读数异常；要从游戏里读新字段 |
+| [../README.md](../README.md) | 用户视角的功能说明、命令行诊断参数表、对局记录事件定义 | 查功能行为、诊断命令、jsonl 事件含义 |
+
+## 速查：改动 → 先读
+
+- 从游戏读一个新字段 → MAINTENANCE.md 第 2 / 4 节 → ARCHITECTURE.md“加一个游戏字段”
+- 改“对方能看到什么” → DATA_STRUCTURES.md 第 2 节（`TrackerView`）→ ARCHITECTURE.md“信息隔离”
+- 改衍生牌归因 / 候选池 → DATA_STRUCTURES.md 第 4 节（`GenHint`）+ MAINTENANCE.md 第 6 节 + DATA_FORMATS.md 第 1 节
+- 改主窗口 / 悬浮窗 → ARCHITECTURE.md 第 5 / 6 节
+- 加对局记录事件 → DATA_STRUCTURES.md 第 5 节（`MatchRecorder`）+ README“对局记录”
+- 加卡牌数据 / 卡图 → DATA_FORMATS.md 第 1 节 + MAINTENANCE.md 第 5 节

@@ -1,0 +1,170 @@
+# 代码地图
+
+这份文档面向要改代码的人（包括 agent），说明每个功能写在哪、数据怎么流动、常见改动落在哪里。
+读取层的内存事实（偏移、布局、特征码）不在这里，见 [MAINTENANCE.md](MAINTENANCE.md)；
+结构体字段见 [DATA_STRUCTURES.md](DATA_STRUCTURES.md)；文件格式见 [DATA_FORMATS.md](DATA_FORMATS.md)。
+
+> 行号会漂移。下文给的是**符号名**和代码里的**分节注释**（形如 `// ---- tracker filter`），用 Grep 定位。
+> `main.cpp` 文件头注释（“五个面板 / 1.5s 轮询”）是早期版本的描述，已过时，以本文为准（实际轮询 250ms）。
+
+## 1. 文件一览
+
+```
+app_cpp/
+  reader.hpp            读取层（namespace kards）。只依赖 Win32 + bcrypt，不含任何界面 / 记牌逻辑
+  main.cpp              其余全部：卡牌数据查询、信息隔离、记牌、对局记录、轮询线程、主窗口、悬浮窗、自检 / 诊断入口
+  card_titles.inc       生成：kCardTitles[]（内部名 → 中文名），main.cpp 直接 #include
+  card_details.inc      生成：kCardDetails[] / kCardKeys[] / kCardGens[] / kReservedCards[]
+  gen_data_inc.py       data/*.json → 两个 .inc
+  build.cmd             MSVC 单翻译单元构建（只编 main.cpp）
+  tools/                一次性数据提取脚本（结果已提交，构建不需要）
+    extract_card_details.py   cards.db + kards-reverse → card_details.json / generators.json 底稿
+    extract_generators.py     card_data.json（游戏导出）→ 改写 generators.json、写 reserved.json
+    kismet.py                 UE5 蓝图字节码（EExprToken）反汇编
+    kismet_pools.py           解释 GetAllActiveStaticCards 循环体，算候选池（PoolFinder / spawn_info）
+    fill_card_art.py          网站卡面 AVIF → assets/cards/*.png（只补缺失）
+  data/                 输入数据（见 DATA_FORMATS.md 第 1 节）
+  assets/cards/         运行时卡图 <内部名>.png，128×128
+  live/                 运行时输出（snapshot.json、overlay.ini、matches/、card_data.json），不入库
+```
+
+单翻译单元：所有东西都在 `main.cpp` 里按顺序定义，**后面的代码可以用前面的，反之不行**。
+新加的函数 / 结构体要放在第一个使用者之前（或加前置声明）。
+
+## 2. 分层与信息隔离
+
+```
+        游戏进程内存
+             │  ReadProcessMemory（只读）
+             ▼
+ reader.hpp  Reader::take_snapshot()  ──►  Snapshot（原始，含隐藏信息：对方手牌卡名、牌库顺序…）
+             │
+             ├──►  DeckWatch::observe(raw)        只看原始牌库 id 数组，向下游只给“牌库顶方向 + 置顶 / 洗入记录”
+             ▼
+ main.cpp    make_tracker_view(raw, top, &watch) ══ 信息隔离边界 ══►  TrackerView（已过滤）
+             │
+             ├──►  MatchTracker::update(view)     跨帧记忆：对方已出牌、已知牌、衍生牌归因、预备模式
+             ├──►  MatchRecorder::update(view, tracker)   live/matches/*.jsonl
+             ├──►  write_snapshot()               live/snapshot.json
+             └──►  draw() / ov_collect()          主窗口 / 悬浮窗（经 opp_deck_summary / opp_hand_slots / group_hand）
+```
+
+规则：
+
+- **只有** `DeckWatch` 和 `make_tracker_view` 可以读原始 `Snapshot`。其他代码只拿 `TrackerView` 和 `MatchTracker`。
+- `TrackerView.s` 也是 `Snapshot` 类型，但已经过滤（对方手牌 / 牌库区被清空，我方牌库排序并抹掉 slot）。
+  看到 `v.s.zones[...]` 时它是安全的；看到参数叫 `raw` 的才是原始快照。
+- 改动可见性（任何“对方的某张牌现在是否可以显示卡名”）时，必须同步改 `--filter-selftest` 的用例（第 8 节）。
+- `Snapshot.ally_faction`、`Snapshot.damage` 等字段含隐藏信息（对方盟国在开局不公开；伤害队列含全部场上牌）。
+  `make_tracker_view` 之后仍留在 `v.s` 里的字段，下游使用前要自己判断是否可见（例如对方盟国必须从公开的牌推断）。
+
+## 3. reader.hpp
+
+| 部分 | 关键符号 | 说明 |
+| --- | --- | --- |
+| 客户端配置 | `ClientProfile`, `kProfiles[]` | 已知构建的 SHA-256 + 基址 |
+| 特征码定位 | `Signature`, `kSigGObjects`, `kSigNamePool`, `scan_votes`, `scan_exe_file`, `pe_sections` | 未知构建时扫可执行节投票 |
+| 错误消息 | `MSG_NOT_RUNNING`, `MSG_MULTIPLE`, `MSG_UNSUPPORTED` … | `poll_loop` 按消息文本区分状态，**改文字要同步改 `poll_loop`** |
+| 兜底偏移常量 | `CARD_*`, `GS_*`, `LOGIC_LOCAL_SIDE` | 反射失败时使用 |
+| 数据结构 | `Card`, `ZoneCard`, `Zone`, `DamageEntry`, `Snapshot`, `ZONE_*`, `map_card_zone` | 见 DATA_STRUCTURES.md 第 1 节 |
+| `class Reader` 公有 | `attach(pid)`, `detach()`, `take_snapshot()`, `last_read_error()`, `layout_report()`, `diag_*()`, `dump_card_data()` | `attach` 失败抛 `ReaderError` |
+| `class Reader` 私有 | `read`/`u64`/`i32`/`u8`, `find_main_module`, `validate_remote_pe`, `gate_remote_hash`, `locate_by_signature`, `fname`, `uobject`, `for_each_object`, `class_of`, `find_class`, `is_instance_of`, `for_each_property`, `find_property`, `Layout`, `resolve_layout`, `resolve_spawner`, `find_logic`, `read_match`, `read_battle_state`, `read_board_damage`, `scan_board_cards` | 读取管线 |
+
+`attach()`：枚举进程 → `OpenProcess(VM_READ|QUERY)` → 找主模块 → 校验远程 PE → 磁盘 EXE 哈希比对
+（未知 → `locate_by_signature`）→ `resolve_layout()`（反射所有属性偏移，失败的保留常量 / -1）→ `find_logic()`。
+
+`take_snapshot()`：每 20 帧或 Logic 失效时重新 `find_logic()` → `read_match()`（读 `AllCardsInBattle` TMap，
+连读两次一致才置 `stable`）→ 组装 `Snapshot`（按 `map_card_zone` 分区、读 `DeckCardIDs_*`）→ `read_battle_state()`
+（对局字段 / 伤害队列 / HUD 费用）→ 各区按 slot 排序。
+
+`Layout` 里每个字段 `-1` 表示“未反射到且没有常量”。新字段一律先用 `-1` 默认，读的时候判 `>= 0`。
+
+## 4. main.cpp 分节（按文件顺序）
+
+| 分节注释 / 位置 | 关键符号 | 作用 |
+| --- | --- | --- |
+| 文件头 | `POLL_MS = 250`, `WAITING`, `#include "card_*.inc"` | |
+| `// ---- utilities` | `find_by_key`, `find_by_id`, `strip_variant`, `detail_fuzzy`, `detail_of`, `gen_of`, `GenKind`, `WeatherCat`, `weather_cat`, `weather_options`, `id_generated` / `id_gen_turn` / `id_gen_seq`, `g_reserve_mode`, `is_reserved_card`, `gen_cands`, `gen_reserve_extra`, `gen_certain`, `zh_of`, `widen` / `narrow` | 卡牌数据查询（二分查找 `.inc` 里已排序的数组）、id 规则、UTF-8 ↔ UTF-16 |
+| `// ---- tracker filter` | `LOC_*`, `LOC_NAMES`, `DeckTop`, `PlacedRec`, `DeckWatch`（`observe`）, `KnownCard`, `TrackerView`, `hide_order`, `deck_revealed`, `opp_hand_shown`, `make_tracker_view` | 信息隔离边界 |
+| `// ---- match tracker` | `Origin`, `DeckEntry`, `PlayedCopy`, `PlayedGroup`, `KnownSection`, `KnownWhy`, `KnownRow`, `GenHow`, `GenHint`, `is_hq_card`, `MatchTracker`（`reset`, `attribute`, `forecast_source`, `align_by_order`, `origin_of`, `update`） | 跨帧记牌 |
+| `// ---- states` | `HoverInfo`, `AppState`, 全局 `g`, `g_hwnd`, `g_tip` | UI 线程与轮询线程共享的状态 |
+| `// ---- snapshot io` | `g_live_dir`, `g_assets_dir`, `unix_ms`, `write_status_snapshot`, `write_snapshot` | `live/snapshot.json` |
+| `// ---- match recorder` | `MatchRecorder`（`begin`, `update`, `finish`, `on_disconnect`, `emit`, 费用推算 `kredit_lines` / `slots_for` / `spend_play`）, 全局 `g_rec` | 对局记录 JSONL |
+| `fill_demo` | | `--demo` 合成数据（逐步喂给 `DeckWatch` → `make_tracker_view` → `tracker.update`） |
+| `// ---- poll thread` | `poll_loop` | 后台读取循环 |
+| `// ---- rendering` / `// ---- UI 风格` | `exe_dir`, `namespace ui`（配色常量）, `ButtonId`, `g_buttons`, `g_mouse`, `g_scale`, `g_topmost`, `g_overlay_on`, 绘图原语 `fill_round` / `text` / `pill` / `tag` / `card_tile` / `panel` / `list_row` / `add_button`, 文本工具 `card_label` / `card_tip` / `weather_options_label` | GDI+ 自绘原语，主窗口与悬浮窗共用 |
+| `// ---- 面板滚动` | `PanelId`, `ClickInfo`, `g_clicks`, `g_detail`（详情栈）, `PanelScroll`, `g_scroll[]`, `Scroller`, `draw_detail`, `open_detail` | 面板滚动、卡牌详情层 |
+| `// ---- 主窗口 / 游戏内叠加层共用的汇总` | `OppDeckSummary` / `opp_deck_summary`, `HandSlot` / `opp_hand_slots`, `HandGroup` / `group_hand` | **主窗口与悬浮窗的共同数据源**，改显示内容优先改这里 |
+| `draw` | | 主窗口整帧绘制（持 `g.mtx`） |
+| `save_png` | | 离屏渲染输出 |
+| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
+| `// ---- wndproc` | `button_at`, `logical`, `wndproc` | 主窗口消息 |
+| `wmain` | | 命令行分支 → 初始化目录 / GDI+ → 窗口 + 线程 |
+
+## 5. 线程、锁与定时器
+
+- **轮询线程** `poll_loop`：每 250ms `take_snapshot` → `DeckWatch::observe` → `make_tracker_view`，然后**持 `g.mtx`**
+  依次写 `g.view`、`g.tracker.update`、`g_rec.update`、状态文字；解锁后 `write_snapshot()`（内部再加锁）。
+  `ReaderError` 时清空视图、`g_rec.on_disconnect`；退出时 `g_rec.finish("app_exit")`。
+- **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 都在 `g.mtx` 下读 `g.view` / `g.tracker`，所以绘制期间轮询线程会等。
+  `ov_collect` 把需要的东西拷进 `OvData` 后立即解锁，之后的悬浮窗布局 / 绘制不持锁。
+- 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_detail`、`g_scroll`、`g_ov*`（UI 线程）；`g_rec`（轮询线程，持 `g.mtx` 时）。
+- 跨线程原子量：`g.stop`、`g.reconnect`、`g_reserve_mode`（tracker 写、`gen_cands` 读）。
+- `detail_fuzzy` / `gen_of` 有自己的 `static std::mutex` 缓存，两个线程都可调用。
+- 主窗口定时器 1（`POLL_MS`）：重绘 + `overlay_tick(true)`（重新采集并绘制悬浮窗）；
+  定时器 2（50ms）：`overlay_tick(false)`（只跟随游戏窗口位置）。`WM_HOTKEY` = Ctrl+Shift+K 切换悬浮窗。
+- 关闭窗口：消息循环结束后置 `g.stop`，等轮询线程 1.5s，超时直接 `TerminateProcess`（读内存卡住时），否则 `join` 后 `ExitProcess`。
+
+## 6. 界面
+
+- **主窗口**：无边框、逻辑坐标 × `g_scale`（DPI/96）。`draw` 每帧重建 `g_buttons` / `g_clicks` / `g.hovers`，
+  命中测试用这些表（`button_at`、`WM_LBUTTONDOWN` 查 `g_clicks` → `open_detail`）。面板滚动状态在 `g_scroll[PanelId]`，
+  用 `Scroller` 包一段内容。详情层 `draw_detail` 读 `g_detail` 栈顶。
+- **悬浮窗**：`ov_collect`（加锁拷出 `OvData`）→ `ov_layout`（根据游戏客户区算三个窗的屏幕矩形，`fx/fy/fh` 为客户区比例，
+  `<0` = 默认）→ `ov_paint`（每窗自己的 32 位预乘 DIB，GDI+ 画在 1920×1080 设计坐标 × `g_ov_k`）→ `ov_present`
+  （`UpdateLayeredWindow`）。交互在 `overlay_proc`：拖标题移动、拖底边调高、滚轮、双击复位，结束时 `ov_save`。
+- 改界面后的验证：`--render-png out.png [缩放] [detail]`、`--render-overlay-png out.png [宽 高] [default|custom]`、
+  `--overlay-test`（真实窗口 + 模拟交互），`--bench-draw` 看耗时。
+
+## 7. 常见改动的落点
+
+**加一个游戏字段（例如新的对局状态）**
+
+1. `--diag-find-prop` / `--diag-props` / `--diag-value` 找到类与属性，确认语义（MAINTENANCE.md 记下结论）。
+2. `reader.hpp`：`Layout` 加偏移成员（默认 `-1`）→ `resolve_layout()` 里 `take(cls, "类名", "属性名", L.xxx, "IntProperty")`
+   → `Snapshot` 加字段（默认 `-1`）→ 在 `take_snapshot` / `read_battle_state` 里读（判 `>= 0`、`try/catch`，失败留 `-1`）。
+   卡牌上的字段还要加进 `Card` 和 `ZoneCard`，并在 `take_snapshot` 组装 `ZoneCard` 的那一行补上（初始化列表按位置）。
+3. 判断是否隐藏信息。是的话在 `make_tracker_view` 里过滤或改写成可见的形式，并加自检用例。
+
+**改可见性 / 新的“已知牌”来源**：`make_tracker_view`（单帧可见）或 `MatchTracker::update`（跨帧记忆，写 `known` / `known_name`）。
+同步改 `--filter-selftest`。
+
+**改主窗口和悬浮窗都显示的内容**：先改 `opp_deck_summary` / `opp_hand_slots` / `group_hand`，再分别改 `draw` 与
+`ov_collect` / `ov_paint_*` 的呈现。
+
+**给 `snapshot.json` 加字段**：`write_snapshot`（手写 `ostringstream`，注意逗号与转义；字符串目前不转义，卡名来自内部名是安全的，
+中文 / 用户可控文本要转义）。改了结构就提升 `schema` 并更新 DATA_FORMATS.md。
+
+**加对局记录事件**：`MatchRecorder::update`，用 `head(type, turn)` 起头、`emit(line)` 输出；同帧事件的排序规则见 README“对局记录”。
+更新 README 的事件说明和自检用例。
+
+**加命令行参数**：`wmain` 里按 `wcscmp(argv[i], L"--xxx")` 加分支。诊断类分支位于 GDI+ 初始化和 `g_live_dir` / `g_assets_dir`
+初始化**之前**，需要这两者的放到后面（参考 `--render-png`、`--overlay-test` 的位置）。更新 README 参数表。
+
+**改卡牌数据**：改 `data/*.json`（或重跑 tools）→ `python app_cpp/gen_data_inc.py` → `build.cmd`。不要手改 `.inc`。
+
+## 8. 自检 `--filter-selftest`
+
+就地写在 `wmain` 的 `--filter-selftest` 分支里（一大段内联代码，没有独立函数），用 `check(bool, "描述")` 累计失败数，
+有失败时退出码为 1。用例按 `// ---- 主题 ----` 注释分段：过滤边界 → 牌库顶方向识别 → MatchTracker 复制 / 来源 / 去向 / 换局 →
+起手换牌 → 衍生归因（生成者字段 / 出牌顺序 × id 序号 / spawnCardChosen 时机 / 天气）→ 中途接入 → 卡牌数据（拼写容错、预备模式等）→
+对局记录（事件与隔离、攻击 / 总部伤害、费用估算、反击推断、短暂断开；`MatchRecorder` 设 `capture` 收集行、`dir` 为空不写文件）→
+不在对局 / 枚举。新用例放进主题相近的段。
+
+写新用例的套路：构造 `Snapshot raw`（`zones[owner][LOC_*]`、`deck_ids_*`、`local_side`、`turn`、`match_key`），
+用 `DeckWatch` + `make_tracker_view` + `MatchTracker::update` 逐帧推进，然后断言 `TrackerView` / tracker / 汇总函数的输出
+**不含**不该出现的卡名。运行：
+
+```powershell
+.\app_cpp\bin\KardsReplica.exe --filter-selftest | Out-String
+```

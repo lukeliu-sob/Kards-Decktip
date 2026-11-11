@@ -41,6 +41,10 @@ app_cpp\build.cmd
 Kards-Decktip/
   README.md                 本文件
   start.cmd                 启动器（参数原样传给 exe，如 start.cmd --demo）
+  docs/README.md            文档索引（按要做的事找文档）
+  docs/ARCHITECTURE.md      代码地图：分节、线程 / 锁、数据流、常见改动落点
+  docs/DATA_STRUCTURES.md   核心结构体、side 下标约定、卡牌 id 规则
+  docs/DATA_FORMATS.md      data/*.json、.inc、snapshot.json、overlay.ini 等文件格式
   docs/MAINTENANCE.md       维护手册：门禁、反射布局、枚举、读取路径的坑、游戏更新后怎么办
   app_cpp/                  ★ 记牌器源码
     main.cpp                Win32+GDI+ 窗口、轮询线程、记牌逻辑、自检/诊断命令
@@ -56,7 +60,7 @@ Kards-Decktip/
     tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
                             （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
     build.cmd               MSVC 构建脚本
-    data/                   cards.json、sources.json、card_details.json、generators.json
+    data/                   cards.json、card_details.json、generators.json、reserved.json（sources.json 为遗留，未使用）
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
                             （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）
     assets/cards/           2,213 张卡图（128×128 PNG，运行时读取）
