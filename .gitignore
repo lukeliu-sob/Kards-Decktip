@@ -21,3 +21,9 @@ __pycache__/
 
 # 网站卡面原图（54 MB，仅供 tools/fill_card_art.py 离线生成 assets/cards，不入库）
 app_cpp/assets/cards_by_set/
+
+# Claude Code 本地配置与工作树
+.claude/
+
+# 发布包（记牌器V2.x.zip，本地打包后上传，不入库）
+*.zip
