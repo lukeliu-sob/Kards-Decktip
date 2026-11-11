@@ -54,6 +54,7 @@ def gen_inc() -> None:
 
 DETAILS_JSON = os.path.join(HERE, "data", "card_details.json")
 GENS_JSON = os.path.join(HERE, "data", "generators.json")
+RESERVED_JSON = os.path.join(HERE, "data", "reserved.json")
 DST_DETAILS = os.path.join(HERE, "card_details.inc")
 
 
@@ -107,15 +108,27 @@ def gen_details() -> None:
     L.append("inline constexpr size_t kCardKeysCount = sizeof(kCardKeys) / sizeof(kCardKeys[0]);")
     L.append("// kind: 0 fixed 1 forecast 2 pool 3 note; deck: 1 = 进入卡组; cands: '|' 分隔的卡牌 id")
     L.append("// shown: 洗入卡组的牌游戏会明示（卡名可见）; count: 一次结算生成几张")
-    L.append("struct CardGen { const char* id; int kind; int deck; const char* label; const char* cands; int shown; int count; };")
+    L.append("// rcands: 只在预备模式出现的候选（reserved 的牌），'|' 分隔")
+    L.append("struct CardGen { const char* id; int kind; int deck; const char* label; const char* cands; int shown; int count;")
+    L.append("                 const char* rcands; };")
     L.append("inline constexpr CardGen kCardGens[] = {")
     for k in sorted(gens):
         g = gens[k]
-        L.append("{%s, %d, %d, %s, %s, %d, %d}," % (c_str(k), kinds[g["kind"]], int(g["where"] == "deck"),
-                                                   c_str(g["label"]), c_str("|".join(g["cands"])),
-                                                   int(g.get("shown", False)), int(g.get("count", 1))))
+        L.append("{%s, %d, %d, %s, %s, %d, %d, %s}," % (c_str(k), kinds[g["kind"]], int(g["where"] == "deck"),
+                                                       c_str(g["label"]), c_str("|".join(g["cands"])),
+                                                       int(g.get("shown", False)), int(g.get("count", 1)),
+                                                       c_str("|".join(g.get("rcands", [])))))
     L.append("};")
     L.append("inline constexpr size_t kCardGensCount = sizeof(kCardGens) / sizeof(kCardGens[0]);")
+    # reserved 的卡（游戏类默认对象 isReserved，含变体；按 id 排序）：判断是否在预备模式
+    reserved = sorted(json.load(open(RESERVED_JSON, encoding="utf-8"))) if os.path.isfile(RESERVED_JSON) else []
+    L.append("inline constexpr const char* kReservedCards[] = {")
+    for k in reserved:
+        L.append("%s," % c_str(k))
+    if not reserved:
+        L.append('"",')
+    L.append("};")
+    L.append("inline constexpr size_t kReservedCardsCount = %d;" % len(reserved))
     with open(DST_DETAILS, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     print("details:", len(details), "generators:", len(gens), "->", DST_DETAILS)

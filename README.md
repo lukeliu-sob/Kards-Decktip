@@ -48,11 +48,13 @@ Kards-Decktip/
                             远程 PE → 运行时反射偏移（常量兜底）→ FName/GObjects →
                             AllCardsInBattle TMap
     card_titles.inc         生成的中文卡名表（2236 条）
-    card_details.inc        生成的卡牌详情（描述 / 数值，2179 条）+ 衍生来源表（136 张来源卡）+ 拼写容错索引
+    card_details.inc        生成的卡牌详情（描述 / 数值，2179 条）+ 衍生来源表（143 张来源卡）+ 拼写容错索引
     gen_data_inc.py         从 data/ 生成 card_titles.inc、card_details.inc
     tools/extract_card_details.py  一次性：从 kards-reverse + assets/db/cards.db 提取 card_details.json / generators.json
                             （游戏内部名 ↔ 网站 id：import_id → 同 stem → 去变体 → 拼写归一 → 辅音骨架 → 同中文名，
                             类型须一致；只有 import_id 或 stem 编号佐证才改名，其余只补空缺；网站独有的新卡也收录）
+    tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
+                            （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
     build.cmd               MSVC 构建脚本
     data/                   cards.json、sources.json、card_details.json、generators.json
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
@@ -224,7 +226,7 @@ start /wait /b app_cpp\bin\KardsReplica.exe --filter-selftest
 
 | 参数 | 用途 |
 | --- | --- |
-| `--filter-selftest` | 不需要游戏，122 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、对局记录） |
+| `--filter-selftest` | 不需要游戏，124 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、对局记录） |
 | `--attach-test` | 连接游戏并打印一次快照摘要 |
 | `--diag-cards` | 只输出牌的分组计数 |
 | `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |
@@ -240,6 +242,10 @@ start /wait /b app_cpp\bin\KardsReplica.exe --filter-selftest
 | `--diag-layout` | 反射偏移与内置常量对比 |
 | `--diag-classes <子串>` | 列出名字含子串的类及当前实例数（找新字段所在的类） |
 | `--diag-find-prop <子串>` | 在所有类 / 结构体（含蓝图、控件蓝图）自身声明的属性里按名字搜索，输出类、偏移、类型 |
+| `--diag-array <类> <属性>` | TArray 属性的元素类型与内容（类默认对象 + 全部实例） |
+| `--diag-script <类\|*> [Script 偏移] [hex]` | 蓝图类各函数的字节码引用的对象 / 属性 / FName 常量；`*` = 扫描全部 card_* 类里构建候选池（引用 GetAllActiveStaticCards）的函数 |
+| `--diag-value <类> <属性>` | 某类（含子类）全部实例上一个属性的值（Int / Bool / Byte / Enum / Str / Name / 容器长度） |
+| `--dump-card-data [输出.json]` | 导出全部卡牌类的类默认对象属性与函数字节码（`tools/extract_generators.py` 的输入，默认 `card_data.json`） |
 | `--diag-battle [秒]` | 打印 Logic / GameState / 场上卡牌的对局字段候选值；带秒数时每 250ms 只打印变化（只读全局字段与总部区 / 前线的牌） |
 
 ## 游戏更新后

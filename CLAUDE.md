@@ -33,7 +33,11 @@ exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `|
 ```
 assets/db/cards.db + ../../kards-reverse（仓库外）
    └─ python app_cpp/tools/extract_card_details.py   （一次性，结果已提交）
-        → data/card_details.json, data/generators.json
+        → data/card_details.json, data/generators.json（底稿：卡面指定 / 预报 / 规则说明）
+游戏运行中：KardsReplica.exe --dump-card-data app_cpp/live/card_data.json（卡牌类默认对象 + 蓝图字节码）
+   └─ python app_cpp/tools/extract_generators.py     （一次性，结果已提交；在上一步之后运行）
+        → data/generators.json（开发 / 随机 / 三选一候选池按游戏字节码规则生成，含预备模式额外候选 rcands，见 MAINTENANCE.md 第 6 节）
+          data/reserved.json（reserved 卡名，记牌器据此判断预备模式）
 data/cards.json + 上面两个 json
    └─ python app_cpp/gen_data_inc.py
         → card_titles.inc, card_details.inc   （生成文件，已提交，勿手改）

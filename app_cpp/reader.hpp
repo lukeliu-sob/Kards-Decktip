@@ -749,6 +749,328 @@ public:
         return out;
     }
 
+    // 诊断：TArray 属性的元素类型与内容（类默认对象 + 全部实例）。FArrayProperty::Inner 的位置按
+    // “指针指向的 FField 类型名以 Property 结尾”探测（本引擎 FProperty 基类 0x70 字节，Inner 预计在 +0x70）
+    std::vector<std::string> diag_array(const std::string& cls_name, const std::string& prop) {
+        std::vector<std::string> out;
+        uint64_t cls = find_class(cls_name);
+        if (!cls) { out.push_back("class not found: " + cls_name); return out; }
+        PropInfo p = find_property(cls, prop);
+        if (p.offset < 0) { out.push_back("property not found: " + prop); return out; }
+        uint64_t inner = 0; std::string itype; int32_t isize = 0, ioff = -1;
+        for (int32_t o = 0x48; o <= 0xA0 && !inner; o += 8) {
+            uint64_t q = safe_u64(p.field + o);
+            if (!q) continue;
+            try {
+                uint64_t fc = safe_u64(q + 0x08);
+                if (!fc) continue;
+                std::string t = fname(u32(fc), u32(fc + 4));
+                if (t.size() > 8 && t.compare(t.size() - 8, 8, "Property") == 0) {
+                    inner = q; itype = t; isize = i32(q + 0x34); ioff = o;
+                }
+            } catch (...) {}
+        }
+        out.push_back(prop + " offset=" + std::to_string(p.offset) + " inner@+" + std::to_string(ioff) + " type=" + itype
+                      + " size=" + std::to_string(isize));
+        // ClassProperty / ObjectProperty 的 PropertyClass（元素约束的基类），同样探测
+        if (inner) for (int32_t o = 0x70; o <= 0x90; o += 8) {
+            uint64_t q = safe_u64(inner + o);
+            if (!q) continue;
+            std::string c; try { c = class_of(q); } catch (...) { continue; }
+            if (c == "Class" || c == "BlueprintGeneratedClass") {
+                UObjectHead u; if (uobject(q, u)) try { out.push_back("  inner+" + std::to_string(o) + " -> " + c + " " + fname(u.name_idx, u.name_num)); } catch (...) {}
+            }
+        }
+        if (isize <= 0 || isize > 64) isize = 8;
+        auto elem = [&](const uint8_t* e) -> std::string {
+            if (itype == "NameProperty") { uint32_t a, b; memcpy(&a, e, 4); memcpy(&b, e + 4, 4); try { return fname(a, b); } catch (...) { return "?name"; } }
+            if (itype == "IntProperty") { int32_t v; memcpy(&v, e, 4); return std::to_string(v); }
+            if (itype == "StrProperty") {
+                uint64_t sp; int32_t sn; memcpy(&sp, e, 8); memcpy(&sn, e + 8, 4);
+                std::string s; if (sp && sn > 1 && sn < 256) { std::vector<wchar_t> w((size_t)sn); if (read(sp, w.data(), w.size() * 2)) for (int j = 0; j < sn - 1; ++j) s += w[j] < 128 ? (char)w[j] : '?'; }
+                return "\"" + s + "\"";
+            }
+            uint64_t o; memcpy(&o, e, 8);
+            if (!o) return "null";
+            UObjectHead u;
+            if (!uobject(o, u)) return "ptr?";
+            std::string nm; try { nm = fname(u.name_idx, u.name_num); } catch (...) { nm = "?"; }
+            for (const Card& c : cards_) if (c.ptr == o) return "card#" + std::to_string(c.card_id) + "(" + c.name + ")";
+            try { return class_of(o) + ":" + nm; } catch (...) { return "?:" + nm; }
+        };
+        for_each_object([&](int32_t idx, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || u.cls != cls) return;
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            std::string line = "#" + std::to_string(idx) + " " + on;
+            try {
+                uint64_t data = u64(ptr + p.offset); int32_t n = i32(ptr + p.offset + 8);
+                line += " len=" + std::to_string(n) + ":";
+                if (data && n > 0 && n <= 2000) {
+                    std::vector<uint8_t> buf((size_t)n * isize);
+                    if (read(data, buf.data(), buf.size()))
+                        for (int k = 0; k < n; ++k) line += " " + elem(buf.data() + (size_t)k * isize);
+                }
+            } catch (...) { line += " err"; }
+            out.push_back(line);
+        });
+        return out;
+    }
+
+    // 诊断：蓝图类的函数（UStruct::Children @+0x48，UField::Next @+0x28）与字节码（UStruct::Script，
+    // TArray<uint8>，位置探测）。粗扫：字节码里每个 8 字节对齐无关的值若是有效 UObject 指针就打印其类型与名字
+    // cls_name == "*"：扫描全部 card_* 蓝图类，只输出构建候选池的函数（引用 GetAllActiveStaticCards）
+    std::vector<std::string> diag_script(const std::string& cls_name, int32_t script_off, bool hex) {
+        std::vector<std::string> out;
+        std::set<uint64_t> all;
+        std::vector<std::pair<std::string, uint64_t>> classes;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            all.insert(ptr);
+            if (cls_name != "*") return;
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls || class_name_cached(u.cls) != "BlueprintGeneratedClass") return;
+            try { std::string nm = fname(u.name_idx, u.name_num); if (nm.rfind("card_", 0) == 0) classes.push_back({nm, ptr}); } catch (...) {}
+        });
+        if (cls_name != "*") {
+            uint64_t cls = find_class(cls_name);
+            if (!cls) { out.push_back("class not found: " + cls_name); return out; }
+            classes.push_back({cls_name, cls});
+        }
+        for (const auto& [cn, cls] : classes) {
+            std::vector<std::string> part;
+            bool pool = dump_class_script(cls, all, script_off, hex || cls_name == "*", cls_name == "*", part);
+            if (cls_name == "*" && !pool) continue;
+            out.push_back("class " + cn);
+            out.insert(out.end(), part.begin(), part.end());
+        }
+        return out;
+    }
+    bool dump_class_script(uint64_t cls, const std::set<uint64_t>& all, int32_t script_off, bool hex, bool only_pool,
+                           std::vector<std::string>& out) {
+        bool any_pool = false;
+        int guard = 0;
+        for (uint64_t fn = safe_u64(cls + 0x48); fn && guard < 512; fn = safe_u64(fn + 0x28), ++guard) {
+            std::string fname_s, fcls;
+            try { UObjectHead u; if (!uobject(fn, u)) break; fname_s = fname(u.name_idx, u.name_num); fcls = class_of(fn); } catch (...) { break; }
+            std::string line = fcls + " " + fname_s;
+            uint64_t data = 0; int32_t n = 0;
+            try { data = u64(fn + script_off); n = i32(fn + script_off + 8); } catch (...) {}
+            line += " script@+" + std::to_string(script_off) + " len=" + std::to_string(n);
+            if (!data || n <= 0 || n > 1 << 20) { out.push_back(line); continue; }
+            std::vector<uint8_t> b((size_t)n);
+            if (!read(data, b.data(), b.size())) { out.push_back(line); out.push_back("  (unreadable)"); continue; }
+            size_t head = out.size();
+            out.push_back(line);
+            if (hex) {
+                std::string h; char tmp[4];
+                for (int k = 0; k < n; ++k) { snprintf(tmp, sizeof tmp, "%02x", b[k]); h += tmp; if (k % 32 == 31) { out.push_back("  " + h); h.clear(); } }
+                if (!h.empty()) out.push_back("  " + h);
+            }
+            bool fn_pool = false;
+            // FName 常量（EX_NameConst 0x21 / EX_VirtualFunction 0x1B / EX_LocalVirtualFunction 0x45 后的 FScriptName）
+            for (int k = 0; k + 13 <= n; ++k) {
+                if (b[k] != 0x21 && b[k] != 0x1B && b[k] != 0x45) continue;
+                uint32_t ci, num; memcpy(&ci, b.data() + k + 1, 4); memcpy(&num, b.data() + k + 9, 4);
+                if (num > 64) continue;
+                try {
+                    std::string nm = fname(ci, num);
+                    if (nm.empty() || nm.size() >= 128) continue;
+                    out.push_back("  name@" + std::to_string(k + 1) + " " + nm);
+                    if (nm == "GetAllActiveStaticCards") fn_pool = true;
+                } catch (...) {}
+            }
+            std::set<uint64_t> seen;
+            for (int k = 0; k + 8 <= n; ++k) {
+                uint64_t q; memcpy(&q, b.data() + k, 8);
+                if (q < 0x10000 || (q >> 48) || !seen.insert(q).second) continue;
+                UObjectHead u;
+                if (all.count(q)) {
+                    try {
+                        if (!uobject(q, u)) continue;
+                        std::string nm = fname(u.name_idx, u.name_num), c = class_of(q);
+                        std::string on; if (u.outer) try { on = object_name(u.outer); } catch (...) {}
+                        char hx[24]; snprintf(hx, sizeof hx, "%llx", (unsigned long long)q);
+                        out.push_back("  sym " + std::string(hx) + " " + c + " " + (on.empty() ? "" : on + ".") + nm);
+                    } catch (...) {}
+                } else {
+                    // 不是 UObject：可能是 FField*（属性引用）
+                    try {
+                        uint64_t fc = safe_u64(q + 0x08);
+                        if (!fc) continue;
+                        std::string t = fname(u32(fc), u32(fc + 4));
+                        if (t.find("Property") == std::string::npos) continue;
+                        std::string fnm = fname(u32(q + 0x20), u32(q + 0x24));
+                        char hx[24]; snprintf(hx, sizeof hx, "%llx", (unsigned long long)q);
+                        out.push_back("  sym " + std::string(hx) + " [" + t + "] " + fnm);
+                    } catch (...) {}
+                }
+            }
+            if (fn_pool) any_pool = true;
+            else if (only_pool) out.resize(head + 1);
+        }
+        return any_pool;
+    }
+
+    // 诊断：某类（含子类）全部实例上一个属性的值（Int / Bool / Byte / Enum / Str / Name / Array 长度）
+    std::vector<std::string> diag_value(const std::string& cls_name, const std::string& prop) {
+        std::vector<std::string> out;
+        uint64_t cls = find_class(cls_name);
+        if (!cls) { out.push_back("class not found: " + cls_name); return out; }
+        PropInfo p = find_property(cls, prop);
+        if (p.offset < 0) { out.push_back("property not found: " + prop); return out; }
+        out.push_back(prop + " offset=" + std::to_string(p.offset) + " type=" + p.type);
+        for_each_object([&](int32_t idx, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls || !is_instance_of(ptr, cls, cls_name.c_str())) return;
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            std::string v;
+            try {
+                const std::string& t = p.type;
+                if (t == "IntProperty") v = std::to_string(i32(ptr + p.offset));
+                else if (t == "ByteProperty" || t == "EnumProperty") v = std::to_string(u8(ptr + p.offset));
+                else if (t == "BoolProperty") {
+                    int32_t o = p.offset; uint8_t m = 0xFF;
+                    try { uint8_t bo = u8(p.field + 0x71), fm = u8(p.field + 0x73); if (fm) { o += bo; m = fm; } } catch (...) {}
+                    v = (u8(ptr + o) & m) ? "1" : "0";
+                } else if (t == "StrProperty") {
+                    uint64_t sp = u64(ptr + p.offset); int32_t n = i32(ptr + p.offset + 8);
+                    v = "\"";
+                    if (sp && n > 1 && n < 512) { std::vector<wchar_t> w((size_t)n); if (read(sp, w.data(), w.size() * 2)) for (int j = 0; j < n - 1; ++j) v += w[j] < 128 ? (char)w[j] : '?'; }
+                    v += "\"";
+                } else if (t == "NameProperty") v = fname(u32(ptr + p.offset), u32(ptr + p.offset + 4));
+                else if (t == "ArrayProperty" || t == "MapProperty" || t == "SetProperty") v = "num=" + std::to_string(i32(ptr + p.offset + 8));
+                else v = t;
+            } catch (...) { v = "err"; }
+            out.push_back("#" + std::to_string(idx) + " " + class_name_cached(u.cls) + " " + on + " = " + v);
+        });
+        return out;
+    }
+
+    // 离线数据导出（tools/extract_generators.py 的输入）：全部 card_* 蓝图类的
+    //   · 类默认对象上的卡牌属性（静态卡池：类型 / 国家 / 费用 / 攻防 / 稀有度 / 卡组 / reserved / 标签）
+    //   · 父类名、每个函数的字节码（UStruct::Script @+0x60）与其中 FName 常量（按偏移）
+    //   · 全局指针符号表：字节码里出现、且是 UObject（GObjects 里）或 FField（类型名以 Property 结尾）的指针
+    // 只读类与类默认对象，不读任何对局实例。
+    void dump_card_data(std::ostream& o) {
+        if (!layout_.resolved) resolve_layout();
+        uint64_t base = find_class("BaseCardObject");
+        if (!base) throw ReaderError("BaseCardObject not found");
+        auto off = [&](const char* n) { return find_property(base, n); };
+        PropInfo pName = off("Name"), pType = off("Type"), pFac = off("faction"), pKr = off("kredits"),
+                 pAtk = off("attack"), pDef = off("defense"), pOp = off("operationCost"), pRar = off("rarity"),
+                 pSet = off("cardSet"), pRes = off("isReserved"), pPerm = off("isInPermanentPool"),
+                 pTags = off("GameplayTags"), pExile = off("exileNation"), pCipher = off("cipher");
+        std::set<uint64_t> all;
+        std::map<uint64_t, std::string> classes;          // 类指针 → 名字
+        std::map<uint64_t, uint64_t> cdo;                  // 类指针 → 类默认对象
+        std::vector<std::pair<uint64_t, std::string>> objs;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            all.insert(ptr);
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            std::string nm;
+            try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (class_name_cached(u.cls) == "BlueprintGeneratedClass" && nm.rfind("card_", 0) == 0) classes[ptr] = nm;
+            else if (nm.rfind("Default__card_", 0) == 0) objs.push_back({ptr, nm});
+        });
+        for (auto& [ptr, nm] : objs) { UObjectHead u; if (uobject(ptr, u) && classes.count(u.cls)) cdo[u.cls] = ptr; }
+        auto js = [](const std::string& s) {
+            std::string r = "\"";
+            for (char c : s) { if (c == '"' || c == '\\') r += '\\'; if ((unsigned char)c >= 0x20) r += c; }
+            return r + "\"";
+        };
+        auto rd_bool = [&](uint64_t obj, const PropInfo& p) {
+            if (p.offset < 0) return -1;
+            int32_t ofs = p.offset; uint8_t mask = 0xFF;
+            try { uint8_t bo = u8(p.field + 0x71), fm = u8(p.field + 0x73); if (fm) { ofs += bo; mask = fm; } } catch (...) {}
+            try { return (u8(obj + ofs) & mask) ? 1 : 0; } catch (...) { return -1; }
+        };
+        auto rd_i32 = [&](uint64_t obj, const PropInfo& p) { if (p.offset < 0) return -999; try { return i32(obj + p.offset); } catch (...) { return -999; } };
+        auto rd_u8 = [&](uint64_t obj, const PropInfo& p) { if (p.offset < 0) return -1; try { return (int)u8(obj + p.offset); } catch (...) { return -1; } };
+        std::map<uint64_t, std::string> sym;
+        o << "{\"classes\":{";
+        bool first = true;
+        for (auto& [cls, cn] : classes) {
+            o << (first ? "" : ",") << "\n" << js(cn) << ":{";
+            first = false;
+            std::string sup;
+            try { uint64_t sp = u64(cls + 0x40); if (sp) sup = object_name(sp); } catch (...) {}
+            o << "\"super\":" << js(sup);
+            auto c = cdo.find(cls);
+            if (c != cdo.end()) {
+                uint64_t d = c->second;
+                std::string name;
+                try { name = fname(u32(d + pName.offset), u32(d + pName.offset + 4)); } catch (...) {}
+                o << ",\"card\":{\"name\":" << js(name) << ",\"type\":" << rd_u8(d, pType) << ",\"faction\":" << rd_u8(d, pFac)
+                  << ",\"kredits\":" << rd_i32(d, pKr) << ",\"attack\":" << rd_i32(d, pAtk) << ",\"defense\":" << rd_i32(d, pDef)
+                  << ",\"op\":" << rd_i32(d, pOp) << ",\"rarity\":" << rd_u8(d, pRar) << ",\"set\":" << rd_u8(d, pSet)
+                  << ",\"reserved\":" << rd_bool(d, pRes) << ",\"permanent\":" << rd_bool(d, pPerm)
+                  << ",\"exile\":" << rd_u8(d, pExile) << ",\"cipher\":" << rd_i32(d, pCipher) << ",\"tags\":[";
+                if (pTags.offset >= 0) try {
+                    uint64_t data = u64(d + pTags.offset); int32_t n = i32(d + pTags.offset + 8);
+                    for (int32_t k = 0; data && k < n && k < 64; ++k)
+                        o << (k ? "," : "") << js(fname(u32(data + (uint64_t)k * 8), u32(data + (uint64_t)k * 8 + 4)));
+                } catch (...) {}
+                o << "]}";
+            }
+            o << ",\"funcs\":{";
+            int guard = 0; bool ff = true;
+            for (uint64_t fn = safe_u64(cls + 0x48); fn && guard < 512; fn = safe_u64(fn + 0x28), ++guard) {
+                std::string fnm;
+                try { UObjectHead u; if (!uobject(fn, u)) break; fnm = fname(u.name_idx, u.name_num); } catch (...) { break; }
+                uint64_t data = 0; int32_t n = 0;
+                try { data = u64(fn + 0x60); n = i32(fn + 0x68); } catch (...) {}
+                if (!data || n <= 0 || n > 1 << 20) continue;
+                std::vector<uint8_t> b((size_t)n);
+                if (!read(data, b.data(), b.size())) continue;
+                o << (ff ? "" : ",") << js(fnm) << ":{\"hex\":\"";
+                ff = false;
+                static const char* HX = "0123456789abcdef";
+                for (uint8_t x : b) { o << HX[x >> 4] << HX[x & 15]; }
+                o << "\",\"names\":{";
+                bool nf = true;
+                for (int k = 0; k + 13 <= n; ++k) {
+                    if (b[k] != 0x21 && b[k] != 0x1B && b[k] != 0x45) continue;
+                    uint32_t ci, num; memcpy(&ci, b.data() + k + 1, 4); memcpy(&num, b.data() + k + 9, 4);
+                    if (num > 64) continue;
+                    try {
+                        std::string nm = fname(ci, num);
+                        if (nm.empty() || nm.size() >= 128) continue;
+                        o << (nf ? "" : ",") << "\"" << (k + 1) << "\":" << js(nm);
+                        nf = false;
+                    } catch (...) {}
+                }
+                o << "}}";
+                for (int k = 0; k + 8 <= n; ++k) {
+                    uint64_t q; memcpy(&q, b.data() + k, 8);
+                    if (q < 0x10000 || (q >> 48) || sym.count(q)) continue;
+                    if (all.count(q)) {
+                        try {
+                            UObjectHead u; if (!uobject(q, u)) continue;
+                            std::string nm = fname(u.name_idx, u.name_num), cc = class_of(q), on;
+                            if (u.outer) try { on = object_name(u.outer); } catch (...) {}
+                            sym[q] = cc + " " + (on.empty() ? "" : on + ".") + nm;
+                        } catch (...) {}
+                    } else {
+                        try {
+                            uint64_t fc = safe_u64(q + 0x08);
+                            if (!fc) continue;
+                            std::string t = fname(u32(fc), u32(fc + 4));
+                            if (t.size() < 8 || t.compare(t.size() - 8, 8, "Property") != 0) continue;
+                            sym[q] = "[" + t + "] " + fname(u32(q + 0x20), u32(q + 0x24));
+                        } catch (...) {}
+                    }
+                }
+            }
+            o << "}}";
+        }
+        o << "\n},\"sym\":{";
+        first = true;
+        char hx[24];
+        for (auto& [q, nm] : sym) { snprintf(hx, sizeof hx, "%llx", (unsigned long long)q); o << (first ? "" : ",") << "\n\"" << hx << "\":" << js(nm); first = false; }
+        o << "\n}}\n";
+    }
+
     // 诊断：在所有类（含蓝图 / 控件蓝图类）自身声明的属性里按名字子串搜索，输出 “类.属性 offset type”
     std::vector<std::string> diag_find_prop(const std::string& filter) {
         std::string f = filter;

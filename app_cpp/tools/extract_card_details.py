@@ -31,7 +31,6 @@ NATION_ZH = {"Germany": "德国", "Britain": "英国", "USA": "美国", "Soviet"
 TYPE_ZH = {"infantry": "步兵", "tank": "坦克", "artillery": "火炮", "fighter": "战斗机", "bomber": "轰炸机",
            "order": "指令", "countermeasure": "反制"}
 RARITY_ZH = {"Standard": "标准", "Limited": "限定", "Special": "特殊", "Elite": "精英"}
-AIR = ("fighter", "bomber")
 UNITS = ("infantry", "tank", "artillery", "fighter", "bomber")
 ORDERS = ("order", "countermeasure")
 
@@ -73,6 +72,23 @@ def type_compatible(cid: str, typ: str) -> bool:
     if cid.startswith("card_event_"):
         return typ in ORDERS
     return True
+
+
+def gen_shown(where, text):
+    """洗入 / 加入卡组且不是开发 → 游戏会把洗入的牌明示给双方（如巨人计算机），卡名对玩家可见"""
+    eff = (text or "").split("\n\n")[0]
+    return where == "deck" and "开发" not in eff
+
+
+def gen_count(text):
+    """一次结算生成几张（“开发 / 将 / 洗入 / 加入 / 选择 N 张”求和，至少 1），用于按本回合出牌顺序
+    对齐“回合 × 1000 + 序号”的 id"""
+    eff = (text or "").split("\n\n")[0].replace("加入手中", "加入手牌")
+    e = eff.split("或")[0] if "抉择" in eff else eff                 # 抉择只算一个分支
+    e = re.sub(r"“[^”]*”", "“”", e)                                   # 引号里是卡名 / 赋予的效果，不是本次生成
+    e = re.sub(r"(抽|弃|有|每|部署)\s*\d+\s*张", "", e)              # 抽牌 / 弃牌 / 条件计数不是生成
+    e = re.sub(r"从[^，。；]*?\d+\s*张", "", e)                       # “从 3 张…中选择 1 张”：候选池
+    return max(1, sum(int(x) for x in re.findall(r"(\d+)\s*张", e)))
 
 
 PROJ_DB = os.path.join(APP, "assets", "db", "cards.db")   # 项目卡牌库（网站 id、中英文名与描述）
@@ -236,71 +252,11 @@ def main() -> None:
         if zh not in by_title or rank < by_title[zh][0]:
             by_title[zh] = (rank, cid)
 
-    # 现行可开发 / 随机卡池：网站数据中非 reserved、非“只能生成”的牌
-    pool = []
-    for st, j in stats.items():
-        if st not in ours or VARIANT.search(st) or j.get("reserved") or j.get("set") == "OnlySpawnable":
-            continue
-        if "OnlySpawnable" in (j.get("attributes") or []):
-            continue
-        pool.append((st, j))
-
-    def pick(nations=None, types=None, cost_max=None, cost_min=None, atk_max=None, rarity=None, title_has=None):
-        out = []
-        for st, j in pool:
-            if nations and j["faction"] not in nations:
-                continue
-            if types and j["type"] not in types:
-                continue
-            if cost_max is not None and j.get("kredits", 99) > cost_max:
-                continue
-            if cost_min is not None and j.get("kredits", -1) < cost_min:
-                continue
-            if atk_max is not None and j.get("attack", 99) > atk_max:
-                continue
-            if rarity and j["rarity"] != rarity:
-                continue
-            if title_has and title_has not in tips.get(st, ("", ""))[0]:
-                continue
-            out.append(ours[st])
-        seen, uniq = set(), []
-        for c in out:                          # 同名卡（变体 / 老兵）只留一张
-            t = details.get(c, {}).get("title", c)
-            if t not in seen:
-                seen.add(t)
-                uniq.append(c)
-        uniq.sort(key=lambda c: (details.get(c, {}).get("cost", 99), details.get(c, {}).get("title", c)))
-        return uniq
-
-    # 规则开发 / 随机加入：(候选, 范围说明)
-    RULES = {
-        "15_aufklarungs": (pick(["Germany"], ["countermeasure"]), "开发：德国反制"),
-        "bomber_mafia": (pick(["USA"], ["bomber"]), "开发：美国轰炸机"),
-        "ingenuity": (pick(["Britain", "USA"], ["bomber"]), "开发：英国或美国轰炸机"),
-        "pams": (pick(["Britain"], ["order"], cost_max=4), "开发：花费 ≤4 的英国指令，加入卡组且花费为 0"),
-        "sea_embargo": (pick(["Britain"], AIR, atk_max=2), "开发：攻击力 ≤2 的英国空军"),
-        "blitz_doctrine": (pick(["Germany"], ["tank"]), "开发：德国轻型坦克（数据无轻/中/重之分，列出全部德国坦克）"),
-        "contest_doctrine": (pick(["Germany"], ["tank"]), "开发：德国中型或重型坦克（列出全部德国坦克）"),
-        "baker_street_irregulars": (pick(["Britain"], ["order"]), "开发：英国特种单位（无法细分）；有突击队时额外开发英国指令（列出英国指令）"),
-        "13th_rifle_regiment": (pick(["Soviet"], ["infantry"]), "随机：苏联步兵"),
-        "a_few_good_men": (pick(["USA"], UNITS, rarity="Elite"), "3 选 1：美国精英单位"),
-        "heroes_of_the_soviet_union": (pick(["Soviet"], UNITS, rarity="Elite"), "3 选 1：苏联精英单位"),
-        "his_majesty_chosen": (pick(["Britain"], UNITS, rarity="Elite"), "3 选 1：英国精英单位"),
-        "reich_defenders": (pick(["Germany"], UNITS, rarity="Elite"), "3 选 1：德国精英单位"),
-        "soul_of_old_japan": (pick(["Japan"], UNITS, rarity="Elite"), "3 选 1：日本精英单位"),
-        "experimental_flight": (pick(["Japan"], AIR, rarity="Elite"), "随机：日本精英空军"),
-        "ki_27_nate": (pick(["Japan"], UNITS, cost_max=1), "随机：花费 ≤1 的日本单位"),
-        "allied_research_effort": (pick(["USA", "Britain"], UNITS + ORDERS, cost_min=7), "随机：花费 ≥7 的美国或英国指令 / 单位"),
-        "cyclone_division": (pick(title_has="谢尔曼"), "谢尔曼"),
-        "cyclone_division_vet": (pick(title_has="谢尔曼"), "随机：谢尔曼"),
-        "p37los": (pick(["Poland"]), "随机：波兰流亡牌"),
-        "spy_ring": (pick(title_has="研发"), "随机：研发"),
-    }
+    # 候选池（开发 / 随机 / 三选一）由 tools/extract_generators.py 从游戏蓝图字节码生成，这里只给底稿：
+    # 卡面引号里指定的牌（fixed）、预报、以及字节码也给不出候选的规则说明（NOTES：复制对方卡组 / 明牌等）
     NOTES = {
         "air_land_sea": "开发：其自己卡组中的牌",
         "the_rock_of_gibraltar": "开发：你的卡组中的 1 张牌 + 其卡组中的 1 张牌",
-        "betasom": "开发：海军牌（数据无法筛选）",
-        "pilot_escape": "开发：其主国空军",
         "agency_africa": "随机：你的明牌的复制",
         "colossus": "随机：你卡组中 3 张指令的复制（洗入其卡组）",
         "cobelligerents": "你的 1 个单位（洗入其卡组）",
@@ -317,12 +273,10 @@ def main() -> None:
             continue
         eff = text.split("\n\n")[0].replace("加入手中", "加入手牌")
         base = VARIANT.sub("", st)
-        if st in RULES or base in RULES or st in NOTES or base in NOTES:
-            cands, label = RULES.get(st) or RULES.get(base) or ([], NOTES.get(st) or NOTES.get(base))
+        if st in NOTES or base in NOTES:
             where = "deck" if ("加入卡组" in eff or "洗入" in eff) and "加入手牌" not in eff else "hand"
             fixed = [by_title[q][1] for q in re.findall(r"“([^”]+)”", eff) if q in by_title]
-            gens[cid] = {"kind": "pool" if cands else "note", "where": where, "label": label,
-                         "cands": fixed + [c for c in cands if c not in fixed]}
+            gens[cid] = {"kind": "note", "where": where, "label": NOTES.get(st) or NOTES.get(base), "cands": fixed}
             continue
         if "预报" in eff and re.search(r"(^|[：。，])预报|并预报|，预报", eff):
             gens[cid] = {"kind": "forecast", "where": "hand",
@@ -342,23 +296,13 @@ def main() -> None:
                 cands.append(by_title[q][1])
         gens[cid] = {"kind": "fixed", "where": where, "label": verb + "：" + "、".join(dict.fromkeys(names)), "cands": cands}
 
-    # 补充两个字段：
-    #   shown：洗入 / 加入卡组且不是开发 → 游戏会把洗入的牌明示给双方（如巨人计算机），卡名对玩家可见
-    #   count：一次结算生成几张（“开发 / 将 / 洗入 / 加入 / 选择 N 张”求和，至少 1），用于按本回合出牌顺序
-    #          对齐“回合 × 1000 + 序号”的 id
     for st, (zh, text) in tips.items():
         cid = ours.get(st)
         if cid not in gens:
             continue
-        eff = text.split("\n\n")[0].replace("加入手中", "加入手牌")
         g = gens[cid]
-        g["shown"] = g["where"] == "deck" and "开发" not in eff
-        e = eff.split("或")[0] if "抉择" in eff else eff                 # 抉择只算一个分支
-        e = re.sub(r"“[^”]*”", "“”", e)                                   # 引号里是卡名 / 赋予的效果，不是本次生成
-        e = re.sub(r"(抽|弃|有|每|部署)\s*\d+\s*张", "", e)              # 抽牌 / 弃牌 / 条件计数不是生成
-        e = re.sub(r"从[^，。；]*?\d+\s*张", "", e)                       # “从 3 张…中选择 1 张”：候选池
-        n = sum(int(x) for x in re.findall(r"(\d+)\s*张", e))
-        g["count"] = max(1, n)
+        g["shown"] = gen_shown(g["where"], text)
+        g["count"] = gen_count(text)
 
     out = os.path.join(APP, "data")
     json.dump(details, open(os.path.join(out, "card_details.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=0, sort_keys=True)

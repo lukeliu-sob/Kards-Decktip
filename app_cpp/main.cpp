@@ -151,18 +151,43 @@ static std::vector<std::string> weather_options(int wx) {
 static bool id_generated(int32_t id) { return id >= 1000; }
 static int id_gen_turn(int32_t id) { return id >= 1000 ? id / 1000 : -1; }
 static int id_gen_seq(int32_t id) { return id >= 1000 ? id % 1000 : -1; }
+// reserved 的卡（游戏类默认对象 isReserved，来自 tools/extract_generators.py）
+static bool is_reserved_card(const std::string& id) {
+    int lo = 0, hi = (int)kReservedCardsCount - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int c = strcmp(kReservedCards[mid], id.c_str());
+        if (c == 0) return true;
+        if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return false;
+}
+// 预备模式：本局我方卡组里有 reserved 的开局牌（标准模式的卡组不能带 reserved 牌）。由 MatchTracker 每帧设置。
+// 预备模式下服务器开发 / 随机会给 reserved 的牌，候选并入 rcands
+static std::atomic<bool> g_reserve_mode{false};
+static void split_ids(const char* s, std::vector<std::string>& out) {
+    std::string str = s ? s : "";
+    size_t a = 0;
+    while (a < str.size()) {
+        size_t b = str.find('|', a);
+        if (b == std::string::npos) b = str.size();
+        if (b > a) out.push_back(str.substr(a, b - a));
+        a = b + 1;
+    }
+}
 static std::vector<std::string> gen_cands(const CardGen* gn) {
     std::vector<std::string> out;
     if (!gn) return out;
-    std::string s = gn->cands;
-    size_t a = 0;
-    while (a < s.size()) {
-        size_t b = s.find('|', a);
-        if (b == std::string::npos) b = s.size();
-        if (b > a) out.push_back(s.substr(a, b - a));
-        a = b + 1;
-    }
+    split_ids(gn->cands, out);
+    if (g_reserve_mode.load()) split_ids(gn->rcands, out);
     return out;
+}
+// 当前模式下比规则池多出来的候选数（界面标注用）
+static size_t gen_reserve_extra(const CardGen* gn) {
+    if (!gn || !g_reserve_mode.load()) return 0;
+    std::vector<std::string> r;
+    split_ids(gn->rcands, r);
+    return r.size();
 }
 // 玩家能确定是哪张牌：卡面指定、且只有 1 种可能
 static std::string gen_certain(const CardGen* gn) {
@@ -567,6 +592,9 @@ struct MatchTracker {
     struct SpawnEvent { int frame; int32_t src; bool used; };
     std::vector<SpawnEvent> spawn_events;        // 该卡刚完成开发 / 选择；一次事件只归给一张衍生牌
     int frame = 0;
+    // 预备模式：我方卡组里出现过 reserved 的开局牌（id < 1000）。本局内一旦成立就保持
+    bool reserve_mode = false;
+    std::string reserve_evidence;                // 判定依据的那张牌
 
     void reset(uint64_t k) {
         key = k; last_turn = -1; opp_copies.clear(); index.clear(); known_name.clear(); known_why.clear();
@@ -575,6 +603,7 @@ struct MatchTracker {
         gen_rec.clear(); gen_hints.clear(); recent_pub.clear(); seen_names.clear();
         sig_prev.clear(); spawn_events.clear(); frame = 0;
         plays.clear(); pub_seen_all.clear(); gen_vis.clear(); order_src.clear();
+        reserve_mode = false; reserve_evidence.clear(); g_reserve_mode.store(false);
     }
 
     // 来源归因（无生成者字段时）：
@@ -703,6 +732,18 @@ struct MatchTracker {
         if (s.turn >= 0) last_turn = s.turn;
         ++frame;
         if (!v.in_match) { my_deck.clear(); my_deck_total = 0; known.clear(); return; }   // 保留上局记录直至新局
+
+        // 预备模式判定：我方的开局牌（套牌 + 总部，id < 1000；局内生成的牌不算）里有 reserved 的
+        if (!reserve_mode) {
+            auto check = [&](const ZoneCard& c) {
+                if (!reserve_mode && !id_generated(c.id) && !c.name.empty() && is_reserved_card(c.name)) {
+                    reserve_mode = true; reserve_evidence = c.name;
+                }
+            };
+            for (int l = 0; l <= LOC_FRONT; ++l) for (const auto& c : s.zones[v.mine][l]) check(c);
+            for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right)) check(c);
+        }
+        g_reserve_mode.store(reserve_mode);
 
         // 来源基线：第一帧（AllCardsInBattle 已填充）对方全部 cardID
         if (!baseline_set && v.opp_all_ids.size() >= 10) {
@@ -1014,6 +1055,7 @@ static void write_snapshot() {
         << ",\"spawn_chosen_supported\":" << (s.spawn_chosen_supported ? "true" : "false")
         << ",\"deck_top\":\"" << DECK_TOP_NAMES[v.deck_top] << "\""
         << ",\"origin_baseline\":\"" << (!tr.baseline_set ? "none" : tr.baseline_exact ? "exact" : "approx") << "\""
+        << ",\"reserve_mode\":" << (tr.reserve_mode ? "true" : "false")
         << "},\"opponent\":{\"hand_count\":" << v.opp_hand_count
         << ",\"deck_count\":" << v.opp_deck_count << "},\"zones\":{";
     auto emit_zone = [&](const Zone& z) {
@@ -2388,14 +2430,19 @@ static void draw_detail(Gdiplus::Graphics& gfx, float W, float H) {
         sc.section(gn->kind == GEN_FORECAST ? L"预报 · 可能的天气" : gn->kind == GEN_FIXED ? L"衍生 · 卡面指定"
                    : L"开发 / 随机 · 可能选项", cands.empty() ? L"" : (std::to_wstring(cands.size()) + L" 种"));
         para(widen(gn->label) + (gn->deck ? L"（进入卡组）" : L"（加入手牌）"), 12, ui::BODY);
+        if (size_t ex = gen_reserve_extra(gn))
+            para(L"预备模式：含 " + std::to_wstring(ex) + L" 张预备卡牌（我方卡组带预备卡牌，判定为预备模式）", 11, ui::SUB);
         const float RH = 44;
-        for (const auto& c : cands) {
+        const size_t first_reserve = cands.size() - std::min(cands.size(), gen_reserve_extra(gn));   // rcands 追加在末尾
+        for (size_t ci = 0; ci < cands.size(); ++ci) {
+            const std::string& c = cands[ci];
             Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
             sc.y += RH + 5;
             if (!sc.visible(r)) continue;
             const CardDetail* cd = detail_of(c);
             std::wstring badge = cd && cd->cost >= 0 ? (L"K" + std::to_wstring(cd->cost)) : L"";
-            list_row(gfx, r, badge, ui::NUM, c, card_label(c, 0), cd ? first_line(cd->text) : L"", 8, sc.hot(r) ? 1 : 0);
+            std::wstring sub = (ci >= first_reserve ? L"预备 · " : L"") + (cd ? first_line(cd->text) : L"");
+            list_row(gfx, r, badge, ui::NUM, c, card_label(c, 0), sub, 8, sc.hot(r) ? 1 : 0);
             std::wstring tip = cd ? widen(cd->text) : L"";
             if (cd && !stats_line(cd).empty()) tip = stats_line(cd) + L"\n" + tip;
             sc.hover(r, card_tip(c, 0, tip));
@@ -2665,7 +2712,7 @@ static void draw(HDC hdc, RECT& rc) {
 
     // 对方衍生牌：局内生成、落在对方手牌 / 牌库的牌，按来源卡给出可能选项（点击看全部选项）
     {
-        Gdiplus::RectF in = panel(gfx, rHints, L"对方衍生牌",
+        Gdiplus::RectF in = panel(gfx, rHints, g_reserve_mode.load() ? L"对方衍生牌 · 预备模式" : L"对方衍生牌",
                                   tr.gen_hints.empty() ? L"" : (std::to_wstring(tr.gen_hints.size()) + L" 张"));
         Scroller sc(gfx, PNL_HINTS, rHints, in);
         if (tr.gen_hints.empty())
@@ -4279,6 +4326,45 @@ int wmain(int argc, wchar_t** argv) {
                 check(s1 && s2 && std::string(s1->title) == "出动" && std::string(s2->title) == "Ki-21 九七重爆",
                       "card data: same-stem unit / order kept apart");
                 check(!detail_of("card_unit_no_such_card_xyz"), "card data: unknown name stays unknown");
+                {   // 候选池来自游戏字节码（tools/extract_generators.py）：闪击战法 = 德国坦克且总花费 ≤3，竞争战法 ≥4
+                    auto all_cost = [](const char* src, bool le3) {
+                        const CardGen* gn = gen_of(src);
+                        auto c = gen_cands(gn);
+                        if (!gn || gn->kind != GEN_POOL || c.empty()) return false;
+                        for (const auto& n : c) {
+                            const CardDetail* d = detail_of(n);
+                            if (n == "card_event_contest_doctrine" || !d || d->cost < 0) continue;   // 另外指定的牌 / 卡牌数据缺失的新卡
+                            if (le3 ? d->cost > 3 : d->cost < 4) return false;
+                        }
+                        return true;
+                    };
+                    check(all_cost("card_event_blitz_doctrine", true) && all_cost("card_event_contest_doctrine", false),
+                          "generators: develop pools from bytecode (blitz <=3, contest >=4)");
+                }
+                {   // 预备模式：我方开局牌里有 reserved 的牌 → 候选并入 rcands；局内生成的 reserved 牌不算依据
+                    auto has = [](const char* src, const char* card) {
+                        auto c = gen_cands(gen_of(src));
+                        return std::find(c.begin(), c.end(), card) != c.end();
+                    };
+                    auto deck_of = [](int from, int n) { Zone z; for (int k = 0; k < n; ++k) z.push_back({from + k, "", k, false}); return z; };
+                    Snapshot rs; rs.local_side = 1; rs.match_key = 0x5E5; rs.turn = 1;
+                    rs.deck_ids_left = deck_of(100, 12);
+                    rs.deck_ids_right = {{20, "card_unit_panzer_iii_e", 0, false}, {21, "card_event_contest_doctrine", 1, false}};
+                    rs.zones[1][LOC_HAND] = {{2001, "card_unit_panzer_iv_g", 0, true}};   // 局内生成的 reserved 牌
+                    MatchTracker rt;
+                    rt.update(make_tracker_view(rs, TOP_FRONT));
+                    bool std_ok = !rt.reserve_mode && !has("card_event_contest_doctrine", "card_unit_panzer_iv_g");
+                    rs.deck_ids_right.push_back({22, "card_unit_panzer_iv_g", 2, false});       // 开局卡组里的 reserved 牌
+                    rt.update(make_tracker_view(rs, TOP_FRONT));
+                    bool res_ok = rt.reserve_mode && has("card_event_contest_doctrine", "card_unit_panzer_iv_g")
+                               && has("card_event_contest_doctrine", "card_unit_panzer_iv_h");
+                    Snapshot rs2 = rs; rs2.match_key = 0x5E6;                                   // 换局：重新判定
+                    rs2.deck_ids_right.pop_back();
+                    rt.update(make_tracker_view(rs2, TOP_FRONT));
+                    check(std_ok && res_ok && !rt.reserve_mode && !g_reserve_mode.load(),
+                          "reserve mode: from reserved cards in my starting deck, adds reserved candidates, resets per match");
+                    g_reserve_mode.store(false);
+                }
             }
             {   // 回合交界：来源卡与回合号变化同帧公开，衍生 id 为上一回合 → 仍归因到来源卡
                 Snapshot q; q.local_side = 0; q.match_key = 0xF;
@@ -4822,6 +4908,65 @@ int wmain(int argc, wchar_t** argv) {
                     fflush(stdout);
                     prev = std::move(cur);
                 }
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-array") == 0) {
+            // 开发 / 诊断用：TArray 属性的元素类型与内容（类默认对象 + 全部实例）
+            std::string cls = (i + 1 < argc) ? narrow(argv[i + 1]) : "card_event_blitz_doctrine_C";
+            std::string prop = (i + 2 < argc) ? narrow(argv[i + 2]) : "possibleCards";
+            Reader r;
+            try {
+                r.attach();
+                for (auto& l : r.diag_array(cls, prop)) printf("%s\n", l.c_str());
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-value") == 0) {
+            // 开发 / 诊断用：某类（含子类）全部实例上一个属性的值
+            std::string cls = (i + 1 < argc) ? narrow(argv[i + 1]) : "KardsGameInstance2";
+            std::string prop = (i + 2 < argc) ? narrow(argv[i + 2]) : "MatchType";
+            Reader r;
+            try {
+                r.attach();
+                for (auto& l : r.diag_value(cls, prop)) printf("%s\n", l.c_str());
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--dump-card-data") == 0) {
+            // 离线数据导出：卡牌类默认对象属性 + 函数字节码 → JSON（tools/extract_generators.py 的输入）
+            std::wstring path = (i + 1 < argc) ? argv[i + 1] : L"card_data.json";
+            Reader r;
+            try {
+                r.attach();
+                std::ofstream f(path, std::ios::binary);
+                if (!f) { printf("cannot write %s\n", narrow(path).c_str()); return 1; }
+                r.dump_card_data(f);
+                printf("wrote %s\n", narrow(path).c_str());
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-script") == 0) {
+            // 开发 / 诊断用：蓝图类函数字节码里引用的对象 / 属性（--diag-script <类> [Script 偏移] [hex]）
+            std::string cls = (i + 1 < argc) ? narrow(argv[i + 1]) : "card_event_blitz_doctrine_C";
+            int off = (i + 2 < argc) ? _wtoi(argv[i + 2]) : 0x60;
+            bool hex = (i + 3 < argc) && wcscmp(argv[i + 3], L"hex") == 0;
+            Reader r;
+            try {
+                r.attach();
+                for (auto& l : r.diag_script(cls, off, hex)) printf("%s\n", l.c_str());
                 return 0;
             } catch (const ReaderError& e) {
                 printf("ReaderError: %s\n", e.what());

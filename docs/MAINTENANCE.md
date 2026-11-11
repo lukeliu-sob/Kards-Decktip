@@ -179,3 +179,48 @@ ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Rig
   需要补充这两处数据。卡图可用 `python app_cpp/tools/fill_card_art.py` 从 `assets/cards_by_set`
   （网站卡面 AVIF，需 Pillow ≥ 11.3）自动补齐：裁出插画区域缩成 128×128，只写缺失的，不覆盖已有。
   先用 `--dry-run` 看匹配、`--check` 估计中文名匹配的准确率。仍缺图的多为战役 / 教程 / AI 专用卡，网站上没有。
+
+## 6. 生成候选池（蓝图字节码）
+
+开发 / 随机 / 三选一的候选不是静态数据：卡牌蓝图里的 `possibleCards` 等数组在类默认对象和实例里都是空的，
+出牌时才由蓝图函数（多数叫 `GetChooseSpawnCards`）遍历 `BP_CardFunctions_C.GetAllActiveStaticCards` 逐张筛选。
+筛选规则在字节码里，`tools/extract_generators.py` 离线解释它生成 `data/generators.json`：
+
+```
+UStruct:    Children(UField*) @+0x48   Script TArray<uint8> @+0x60（内存里：对象 / 属性引用为 8 字节指针）
+UField:     Next @+0x28
+FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，只作参考）
+```
+
+- `--dump-card-data <json>` 导出全部 `card_*` 蓝图类：类默认对象上的卡牌属性（Type / faction / kredits / attack /
+  defense / rarity / cardSet / isReserved / GameplayTags 等，即静态卡池）、父类、每个函数的字节码与其中的 FName 常量、
+  字节码引用的指针符号表。只读类与类默认对象，不读对局实例。
+- `tools/kismet.py` 反汇编（UE5 EExprToken），`tools/kismet_pools.py` 对每张静态卡执行循环体：任一路径能
+  `Array_Add` 进数组即为候选。离线不可知的条件（来源方主国 `GetMainNationForSide`、JSON 字段、对局状态）
+  两条分支都走，结果为上界，记 `dynamic`。卡名常量按数据流追到 `SpawnCardIn{Hand,Deck}BySide` 的卡名参数。
+- `BaseCardObject.IsTank` 等是原生函数，语义按 `ETypeEnum`（location=1 order=2 tank=3 fighter=4 bomber=5
+  infantry=6 artillery=7 antiair=8 antitank=9 tankdestroyer=10 gotcha=11）实现；`getTotalKreditCost` /
+  `getAndDecryptKredit` 取类默认对象的 `kredits`（类默认对象上不加密，cipher 基本为 0）。
+- `GetAllActiveStaticCards(includeNotAttainable, includeReserved)`（字节码实测）：卡组 1 / 8–10 / 12 / 13 / 15–21
+  收录；2–7 只在 includeNotAttainable 时收录（调用处都传 false）；0 / 11 / 14 / 22 不收录。reserved 的牌只在
+  includeReserved 时收录，调用处传的是来源卡自己的 `IsCardReserved`。类默认对象的 `isReserved` 与网站数据一致
+  （1238 张里只有 6 张不同，都是 stem 对错卡）。
+- 老兵卡（`*_vet`）的类没有函数，沿用本体的结果。只放到战场的生成不收录（战场是公开区）。
+- 实测例：闪击战法 = 德国坦克且总花费 ≤3，竞争战法 = ≥4（4 费坦克归竞争战法）；贝克街分队第一次开发 =
+  英国且带 `subtype.commando` 标签或 6 张指名伞兵，第二次 = 英国指令；PZL.37 = 波兰流亡牌（`IsExile`）。
+
+### 预备模式
+
+客户端的 `IsCardReserved`（`NotifyCheckCardReserved` → `BP_Logic_C.HandleCheckCardReserved` →
+`UtilityFunctions.IsCardReserved`）不看对局模式：先查 `KardsSession.cards_reserve_changes`（服务器下发的轮换计划，
+`to_be_reserved` / `coming_back` + `activation_date`），没有命中就取静态卡的 `isReserved`
+（`BP_Logic_C.LoadAllStaticCards` 用 `SpawnObject` 从卡牌类生成静态卡，不改写该字段）。
+但预备模式的对局里，服务器下发的开发 / 随机结果会有 reserved 的牌，与来源卡是否 reserved 无关，所以：
+
+- `extract_generators.py` 对非 reserved 的来源卡再按“静态卡池收录 reserved”算一遍，多出来的记为 `rcands`；
+  全部 reserved 卡名写入 `data/reserved.json` → `card_details.inc` 的 `kReservedCards`。
+- 记牌器（`MatchTracker.reserve_mode`）：我方开局牌（id < 1000，含总部）里出现 reserved 的牌即判定为预备模式
+  （标准模式的卡组不能带 reserved 牌），本局保持，换局重判；`g_reserve_mode` 为真时 `gen_cands` 并入 `rcands`
+  （界面标注“预备”，`snapshot.json` 输出 `reserve_mode`）。我方卡组没有 reserved 牌时按规则池显示。
+- 模式字段候选（尚未确认取值）：`KardsGameInstance2.MatchType`（菜单里为空）、`WBP_NUI_Playbar_C.SelectedGameMode`。
+- 待处理：服务器配置 `use_bal_edits` 打开时静态卡换成 `_bal` 平衡版的类，候选池的费用条件应按平衡版数值算。
