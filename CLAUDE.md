@@ -87,6 +87,10 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 - 只有 `DeckWatch` 和 `make_tracker_view` 可以读原始 `Snapshot`；`Snapshot.ally_faction`、`damage` 等过滤后仍留在 `TrackerView.s` 里的字段含隐藏信息，用前先判断可见性。
 - side 下标有四套编码（ESideEnum 1/2、左右下标 0/1、`local_side`、我 / 对方），`zones[1]` 不一定是对方——用 `v.mine` / `v.opp`。见 `docs/DATA_STRUCTURES.md` 第 0 节。
 - 单翻译单元：`main.cpp` 里的定义只能被后面的代码使用，新函数放在第一个使用者之前。
+- 计数器 / 悬浮窗解耦：每新增一个计数器或一类提示，都单独做成一个悬浮窗（新的 `OVP_*`），不要塞进已有的悬浮窗或计数器
+  （不加第二行、不并进牌库窗 / 场攻窗等）；敌我两方的同类计数也各自一个窗（如 `OVP_ATK_MY` / `OVP_ATK_OPP`）。
+  新窗要能单独开关、移动、复位，同时加进 `OV_KEY`、窗口标题、设置页 `items` 和某个 `kOvCats` 分类，并在 `--overlay-test` 里检查默认位置。
+  数据汇总函数（如 `uprising_info` / `deathrattle_summary`）也按计数器分开，不共用一个结构体。
 
 ## 版本号
 
