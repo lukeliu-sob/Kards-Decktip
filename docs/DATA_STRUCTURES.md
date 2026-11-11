@@ -145,7 +145,9 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `known_name`, `known_why` | 对方曾公开 / 明牌 / 置顶的 id → 卡名 / `KnownWhy`。回到隐藏区后仍认得 |
 | `known` | 当前帧的已知牌行 `KnownRow{section, pos, id, name, why, src}`：`section` = `KNOWN_OPP_DECK` / `KNOWN_OPP_HAND` / `KNOWN_MY_DECK`；`why` = `WHY_REVEALED` / `WHY_SEEN` / `WHY_PLACED` / `WHY_SHUFFLED`；`name` 空 = 未知卡牌 |
 | `baseline`, `baseline_set`, `baseline_exact` | 首帧对方全部 id（已排序）。现在来源主要按 id 规则判定，基线是兜底 |
-| `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled}` |
+| `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled, atk, def, cost, gen, src, how, exact}`，按费用升序（同费按卡名，开局套牌在衍生牌前）。同名牌按 费用 / 身材 / 来源 分行；`gen` = 局内生成，`src` 来自 `my_src`。`cost` 是实例当前费用（`ZoneCard.cost` = `BaseCardObject.kredits`，-1 = 未读到）；费用被效果改过的（警察辅助信使队开发的牌为 0）与同名原价牌分开计数，界面注明“花费 0（卡面 3）” |
+| `my_src`, `my_gen_first` | 我方衍生牌的来源 `MySrc{src, how, exact}`（`resolve_my_sources`）：转换配对 > 出牌顺序对齐（`order_src`）> 同回合时间窗口推测（来源卡候选须包含该牌，我方出牌优先；推测结果确定后不再改）。也写进 `KnownRow.src / how / exact`（我方牌库顶行） |
+| `conv`, `converted_from`, `conv_leave`, `conv_born`, `loc_prev`, `ever_seen` | 转换配对（`track_converts`）：新 id → 执行转换的卡；被转换掉的原卡 id（从 `plays` / `recent_pub` 里去掉，不算出牌） |
 | `gen_rec` / `gen_hints` | 对方局内生成、在隐藏区的牌的归因 `GenHint`（`gen_hints` 是当前仍在对方手牌 / 牌库的，最新在前） |
 | `recent_pub`, `plays`, `pub_seen_all`, `gen_vis`, `order_src`, `seen_names`, `sig_prev`, `spawn_events` | 归因用的中间状态 |
 | `reserve_mode`, `reserve_evidence` | 预备模式判定（同时写全局 `g_reserve_mode`） |
@@ -161,8 +163,13 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `src`：来源卡内部名，空 = 未能归因。
 - `turn`：生成回合（来自 id）；`where`：`LOC_HAND` / `LOC_DECK`；`frame`：首次见到的帧。
 - `name`：**只有**玩家能确定时才非空（明牌 / 曾公开 / 卡面唯一指定 `gen_certain`），开发 / 随机 / 多选一的结果必须为空。
-- `exact` + `how`（`GenHow`）：`HOW_ORDER` 1 出牌顺序 × id 序号对齐（`align_by_order`）· `HOW_FIELD` 2 生成者字段 · `HOW_SPAWN` 3 `spawnCardChosen` 时机；
+- `exact` + `how`（`GenHow`）：`HOW_ORDER` 1 出牌顺序 × id 序号对齐（`align_by_order`）· `HOW_FIELD` 2 生成者字段 · `HOW_SPAWN` 3 `spawnCardChosen` 时机 ·
+  `HOW_CONVERT` 4 转换配对（优先于其他归因；`name` 用 `conv_certain`，界面显示“由 X 转换”）；
   `HOW_TIME` 0 = 时间窗口推断（`exact = false`，界面显示“推测来自”）。天气牌用 `forecast_source`。
+- 转换（`track_converts`，数据 `kCardConvs`）：转换后的牌是新实例（`ConvertCard` 返回 NewCardIDs），原卡进弃牌区或消失。
+  同一方“原卡离开 + 新 id 出现在转换落点”在 ±8 帧内、且有执行转换的卡才算：同回合刚打出 / 触发的 `on_play` 转换牌（任一方）·
+  原卡自己是 `self` 转换牌 · 场上的触发型转换牌（只认转换另一方、且不在原卡一方回合里的）。新牌卡名可见时须在 `into` 里。
+  配对成功：新牌来源 = 执行转换的卡；原卡不进出牌顺序 / 时间窗口（否则原卡若是生成牌，会被误当成新牌的来源）。
 - `wx`：天气系别（`WX_RAIN` / `WX_STORM` / `WX_SUNNY`），0 = 不是天气牌。
 
 ## 5. 对局记录（`MatchRecorder`，全局 `g_rec`）

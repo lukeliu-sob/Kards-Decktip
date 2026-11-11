@@ -27,6 +27,9 @@
 
 - `type`：`指令` / `反制` / `坦克` / `步兵` / `火炮` / `战斗机` / `轰炸机` / 空串（总部等）；`nation` 含 `中立`。
 - 数值 `-1` = 不适用（指令没有攻防、非单位没有行动费用 `op`）。
+- 底稿来自网站卡牌库 `cards.db`，会落后于游戏的平衡更新；`extract_generators.py` 再用游戏类默认对象（`card_data.json`）
+  校正 `cost` / `atk` / `def` / `op`（`sync_stats`，跳过 `cipher ≠ 0` 的加密数值）。卡面文字不校正。
+  游戏更新改了数值后：游戏里重新 `--dump-card-data`，再跑 `extract_generators.py` 和 `gen_data_inc.py`。
 - → `card_details.inc` 的 `kCardDetails[]` 和拼写容错索引 `kCardKeys[]`。
 
 ### `generators.json` — 衍生 / 开发来源卡的生成规则
@@ -55,6 +58,21 @@
 ```
 
 `extract_generators.py` 从类默认对象的 `isReserved` 写出（含变体）。→ `kReservedCards[]`，用于预备模式判定。
+
+### `converters.json` — 转换（ConvertCard）的卡
+
+```json
+"card_unit_jagdpanzer_iv": {
+  "into": ["card_event_production"],   // 卡面指定的转换结果（字节码里与 ConvertCard 同函数的卡名常量）；空 = 取决于对局
+  "zone": "hand",                      // 新牌落点：hand / deck / board（按“转换”那一句的卡面文字）
+  "self": false,                       // 转换的是这张卡自己（蚊式、第 123 步兵团、远距离交战…）
+  "on_play": false                     // 打出（反制：触发）时转换；false = 场上触发型（四号坦克歼击车）
+}
+```
+
+`extract_generators.py` 从 `card_data.json` 写出（字节码调用 `ConvertCard` 的卡牌类）。→ `kCardConvs[]`，
+`MatchTracker.track_converts` 用它把转换来的新牌归到执行转换的卡（见 DATA_STRUCTURES.md 第 4 节）。
+变体（`_bal` 等）运行时沿用本体。
 
 ### `sources.json`（遗留）
 
@@ -134,7 +152,8 @@ inline constexpr const char* kReservedCards[];       // 按 id 排序；为空�
   },
   "tracker": {
     "my_deck_total": 25,
-    "my_deck": [{"name":"card_...","count":2,"shuffled_in":0}],
+    "my_deck": [{"name":"card_...","count":2,"shuffled_in":0,"cost":0,   // 按费用升序；cost = 实例当前费用（读到时才有）
+                 "generated":true,"source":"card_event_pams","source_exact":true,"source_by":"play_order"}],   // 后四项只有衍生牌有
     "known": [{"where":"opponent_deck"|"opponent_hand"|"my_deck","id":206,"name":"","pos_from_top":2,
                "why":"revealed"|"seen_before"|"placed_on_top"|"shuffled_in"}],
     "opponent_played": [{
@@ -145,7 +164,7 @@ inline constexpr const char* kReservedCards[];       // 按 id 排序；为空�
     }],
     "opponent_generated": [{
       "id":9001,"source":"card_event_us_weather_bureau","source_exact":true,
-      "source_by":"time_window"|"play_order"|"spawner_field"|"spawn_timing",
+      "source_by":"time_window"|"play_order"|"spawner_field"|"spawn_timing"|"convert",
       "turn":9,"where":"hand"|"deck","name":"","weather":""|"rain"|"storm"|"sunny"
     }]
   }

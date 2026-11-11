@@ -55,6 +55,7 @@ def gen_inc() -> None:
 DETAILS_JSON = os.path.join(HERE, "data", "card_details.json")
 GENS_JSON = os.path.join(HERE, "data", "generators.json")
 RESERVED_JSON = os.path.join(HERE, "data", "reserved.json")
+CONVERTERS_JSON = os.path.join(HERE, "data", "converters.json")
 DST_DETAILS = os.path.join(HERE, "card_details.inc")
 
 
@@ -134,6 +135,20 @@ def gen_details() -> None:
         L.append('{"", 0, "", "", ""},')
     L.append("};")
     L.append("inline constexpr size_t kCardGenStagesCount = %d;" % nst)
+    # 转换（ConvertCard）的卡：into = 卡面指定的结果（'|' 分隔，空 = 取决于对局）；zone 0 手牌 1 卡组 2 战场
+    conv = json.load(open(CONVERTERS_JSON, encoding="utf-8")) if os.path.isfile(CONVERTERS_JSON) else {}
+    zones = {"hand": 0, "deck": 1, "board": 2}
+    L.append("// 转换：into = 卡面指定的结果（'|' 分隔，空 = 取决于对局）；zone：新牌落点 0 手牌 1 卡组 2 战场；")
+    L.append("// self：转换的是这张卡自己；on_play：打出（反制：触发）时转换，0 = 场上触发型")
+    L.append("struct CardConv { const char* id; const char* into; int zone; int self; int on_play; };")
+    L.append("inline constexpr CardConv kCardConvs[] = {")
+    for k in sorted(conv):
+        L.append("{%s, %s, %d, %d, %d}," % (c_str(k), c_str("|".join(conv[k]["into"])), zones[conv[k]["zone"]],
+                                            int(conv[k].get("self", False)), int(conv[k].get("on_play", True))))
+    if not conv:
+        L.append('{"", "", 0, 0, 0},')
+    L.append("};")
+    L.append("inline constexpr size_t kCardConvsCount = %d;" % len(conv))
     # reserved 的卡（游戏类默认对象 isReserved，含变体；按 id 排序）：判断是否在预备模式
     reserved = sorted(json.load(open(RESERVED_JSON, encoding="utf-8"))) if os.path.isfile(RESERVED_JSON) else []
     L.append("inline constexpr const char* kReservedCards[] = {")

@@ -1,6 +1,6 @@
 # Kards-Decktip — KARDS 记牌器（C++ 独立版）
 
-当前版本：**V2.5**
+当前版本：**V2.6**
 
 KARDS 对局记牌器。读取本机游戏客户端的内存，只显示游戏界面上本来就能看到的信息：我方牌库剩余、
 对方牌库剩余与对方本局已出牌。
@@ -62,7 +62,7 @@ Kards-Decktip/
     tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
                             （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
     build.cmd               MSVC 构建脚本
-    data/                   cards.json、card_details.json、generators.json、reserved.json（sources.json 为遗留，未使用）
+    data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json（sources.json 为遗留，未使用）
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
                             （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）
     assets/cards/           2,213 张卡图（128×128 PNG，运行时读取）

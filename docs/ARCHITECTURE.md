@@ -19,7 +19,7 @@ app_cpp/
   build.cmd             MSVC 单翻译单元构建（只编 main.cpp）
   tools/                一次性数据提取脚本（结果已提交，构建不需要）
     extract_card_details.py   cards.db + kards-reverse → card_details.json / generators.json 底稿
-    extract_generators.py     card_data.json（游戏导出）→ 改写 generators.json、写 reserved.json
+    extract_generators.py     card_data.json（游戏导出）→ 校正 card_details.json 数值、改写 generators.json、写 reserved.json / converters.json
     kismet.py                 UE5 蓝图字节码（EExprToken）反汇编
     kismet_pools.py           解释 GetAllActiveStaticCards 循环体，算候选池（PoolFinder / spawn_info）
     fill_card_art.py          网站卡面 AVIF → assets/cards/*.png（只补缺失）
@@ -84,9 +84,9 @@ app_cpp/
 | 分节注释 / 位置 | 关键符号 | 作用 |
 | --- | --- | --- |
 | 文件头 | `POLL_MS = 250`, `WAITING`, `#include "card_*.inc"` | |
-| `// ---- utilities` | `find_by_key`, `find_by_id`, `strip_variant`, `detail_fuzzy`, `detail_of`, `gen_of`, `GenKind`, `WeatherCat`, `weather_cat`, `weather_options`, `id_generated` / `id_gen_turn` / `id_gen_seq`, `g_reserve_mode`, `is_reserved_card`, `gen_cands`, `gen_reserve_extra`, `gen_certain`, `zh_of`, `widen` / `narrow` | 卡牌数据查询（二分查找 `.inc` 里已排序的数组）、id 规则、UTF-8 ↔ UTF-16 |
+| `// ---- utilities` | `find_by_key`, `find_by_id`, `strip_variant`, `detail_fuzzy`, `detail_of`, `gen_of`, `GenKind`, `WeatherCat`, `weather_cat`, `weather_options`, `id_generated` / `id_gen_turn` / `id_gen_seq`, `g_reserve_mode`, `is_reserved_card`, `gen_cands`, `gen_reserve_extra`, `gen_certain`, 转换 `conv_of` / `conv_into` / `conv_certain`, `zh_of`, `widen` / `narrow` | 卡牌数据查询（二分查找 `.inc` 里已排序的数组）、id 规则、UTF-8 ↔ UTF-16 |
 | `// ---- tracker filter` | `LOC_*`, `LOC_NAMES`, `DeckTop`, `PlacedRec`, `DeckWatch`（`observe`）, `KnownCard`, `TrackerView`, `hide_order`, `deck_revealed`, `opp_hand_shown`, `make_tracker_view` | 信息隔离边界 |
-| `// ---- match tracker` | `Origin`, `DeckEntry`, `PlayedCopy`, `PlayedGroup`, `KnownSection`, `KnownWhy`, `KnownRow`, `GenHow`, `GenHint`, `is_hq_card`, 亡计解析 `own_deathrattle` / `granted_deathrattle` / `kDrGrantCards` / `dr_grant_card` / `is_unit_detail`, `MatchTracker`（`reset`, `track_deaths`, `attribute`, `forecast_source`, `align_by_order`, `origin_of`, `update`） | 跨帧记牌（含被消灭单位与授予的亡计） |
+| `// ---- match tracker` | `Origin`, `DeckEntry`, `PlayedCopy`, `PlayedGroup`, `KnownSection`, `KnownWhy`, `KnownRow`, `GenHow`, `GenHint`, `is_hq_card`, 亡计解析 `own_deathrattle` / `granted_deathrattle` / `kDrGrantCards` / `dr_grant_card` / `is_unit_detail`, `MatchTracker`（`reset`, `track_deaths`, `attribute`, `forecast_source`, `track_converts`, `align_by_order`, `resolve_my_sources`, `origin_of`, `update`） | 跨帧记牌（含被消灭单位与授予的亡计） |
 | `// ---- states` | `HoverInfo`, `AppState`, 全局 `g`, `g_hwnd`, `g_tip` | UI 线程与轮询线程共享的状态 |
 | `// ---- snapshot io` | `g_live_dir`, `g_assets_dir`, `unix_ms`, `write_status_snapshot`, `write_snapshot` | `live/snapshot.json` |
 | `// ---- match recorder` | `MatchRecorder`（`begin`, `update`, `finish`, `on_disconnect`, `emit`, 费用推算 `kredit_lines` / `slots_for` / `spend_play`）, 全局 `g_rec` | 对局记录 JSONL |

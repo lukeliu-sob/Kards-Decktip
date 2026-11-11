@@ -199,7 +199,7 @@
 },
 "card_event_air_blitz_tut": {
 "atk": -1,
-"cost": 3,
+"cost": 2,
 "def": -1,
 "nation": "德国",
 "op": -1,
@@ -1398,7 +1398,7 @@
 },
 "card_event_campaign_philippines4_infiltration": {
 "atk": -1,
-"cost": 5,
+"cost": 1,
 "def": -1,
 "nation": "英国",
 "op": -1,
@@ -1464,7 +1464,7 @@
 },
 "card_event_campaign_tunis3_counterattack": {
 "atk": -1,
-"cost": 3,
+"cost": 1,
 "def": -1,
 "nation": "德国",
 "op": -1,
@@ -3400,7 +3400,7 @@
 },
 "card_event_fortified_position_cam1": {
 "atk": -1,
-"cost": 1,
+"cost": 2,
 "def": -1,
 "nation": "法国",
 "op": -1,
@@ -3422,7 +3422,7 @@
 },
 "card_event_fortunes_of_war_skirm": {
 "atk": -1,
-"cost": 3,
+"cost": 0,
 "def": -1,
 "nation": "美国",
 "op": -1,
@@ -6524,7 +6524,7 @@
 },
 "card_event_resistance": {
 "atk": -1,
-"cost": 0,
+"cost": 1,
 "def": -1,
 "nation": "法国",
 "op": -1,
@@ -7525,7 +7525,7 @@
 },
 "card_event_special_attack": {
 "atk": -1,
-"cost": 2,
+"cost": 3,
 "def": -1,
 "nation": "日本",
 "op": -1,
@@ -8823,7 +8823,7 @@
 },
 "card_event_ural_factories_cam1": {
 "atk": -1,
-"cost": 2,
+"cost": 1,
 "def": -1,
 "nation": "苏联",
 "op": -1,
@@ -11584,8 +11584,8 @@
 },
 "card_unit_10th_guards_regiment_cam1": {
 "atk": 2,
-"cost": 3,
-"def": 5,
+"cost": 4,
+"def": 7,
 "nation": "苏联",
 "op": 1,
 "rarity": "标准",
@@ -11858,9 +11858,9 @@
 "type": "步兵"
 },
 "card_unit_121st_regiment_tut": {
-"atk": 5,
-"cost": 5,
-"def": 4,
+"atk": 2,
+"cost": 1,
+"def": 2,
 "nation": "美国",
 "op": 1,
 "rarity": "标准",
@@ -11980,7 +11980,7 @@
 },
 "card_unit_12th_infantry_regiment_tut": {
 "atk": 2,
-"cost": 2,
+"cost": 1,
 "def": 2,
 "nation": "美国",
 "op": 1,
@@ -13257,7 +13257,7 @@
 "card_unit_238th_regiment": {
 "atk": 2,
 "cost": 2,
-"def": 3,
+"def": 2,
 "nation": "日本",
 "op": 0,
 "rarity": "限定",
@@ -13685,8 +13685,8 @@
 },
 "card_unit_2nd_west_africa": {
 "atk": 1,
-"cost": 1,
-"def": 2,
+"cost": 2,
+"def": 3,
 "nation": "英国",
 "op": 1,
 "rarity": "标准",
@@ -14027,7 +14027,7 @@
 "card_unit_361_light_regiment_cam1": {
 "atk": 3,
 "cost": 3,
-"def": 4,
+"def": 3,
 "nation": "德国",
 "op": 1,
 "rarity": "标准",
@@ -14289,7 +14289,7 @@
 "type": "步兵"
 },
 "card_unit_3rd_carpathian": {
-"atk": 4,
+"atk": 2,
 "cost": 4,
 "def": 4,
 "nation": "波兰",
@@ -15855,7 +15855,7 @@
 "cost": 4,
 "def": 6,
 "nation": "美国",
-"op": 1,
+"op": 2,
 "rarity": "标准",
 "text": "移至前线时，抽 1 张牌。",
 "title": "第 7 步兵团",
@@ -17710,8 +17710,8 @@
 "type": "战斗机"
 },
 "card_unit_f4f_wildcat_cam1": {
-"atk": 2,
-"cost": 2,
+"atk": 3,
+"cost": 3,
 "def": 3,
 "nation": "美国",
 "op": 2,
@@ -19747,7 +19747,7 @@
 "card_unit_light_infantry_cam1": {
 "atk": 1,
 "cost": 1,
-"def": 1,
+"def": 2,
 "nation": "苏联",
 "op": 0,
 "rarity": "标准",
@@ -20825,7 +20825,7 @@
 "card_unit_p38_lightning_raf": {
 "atk": 3,
 "cost": 5,
-"def": 4,
+"def": 5,
 "nation": "澳新",
 "op": 2,
 "rarity": "特殊",
@@ -21960,7 +21960,7 @@
 "cost": 3,
 "def": 3,
 "nation": "美国",
-"op": 2,
+"op": 3,
 "rarity": "限定",
 "text": "重甲 1：被其他单位攻击时，受到的伤害减少 1。",
 "title": "SBD 3 无畏",
@@ -23288,8 +23288,8 @@
 },
 "card_unit_tupolev_tu_2": {
 "atk": 3,
-"cost": 4,
-"def": 4,
+"cost": 3,
+"def": 3,
 "nation": "苏联",
 "op": 2,
 "rarity": "限定",
@@ -23654,7 +23654,7 @@
 "cost": 3,
 "def": 4,
 "nation": "英国",
-"op": 1,
+"op": 2,
 "rarity": "标准",
 "text": "奋战：单位每回合可攻击两次。",
 "title": "瓦伦丁 Mk III",

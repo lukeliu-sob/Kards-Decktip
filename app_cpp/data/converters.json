@@ -1,0 +1,186 @@
+{
+ "card_event_capitulation": {
+  "into": [
+   "card_unit_routed_troops"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_event_engage_range": {
+  "into": [
+   "card_event_engage_close"
+  ],
+  "on_play": true,
+  "self": true,
+  "zone": "deck"
+ },
+ "card_event_happy_time": {
+  "into": [
+   "card_event_plan"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "hand"
+ },
+ "card_event_harass": {
+  "into": [],
+  "on_play": true,
+  "self": false,
+  "zone": "hand"
+ },
+ "card_event_hms_spectre": {
+  "into": [
+   "card_event_plan"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "hand"
+ },
+ "card_event_honorifics": {
+  "into": [],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_event_orp_general_haller": {
+  "into": [
+   "card_unit_routed_troops"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_event_out_with_the_old": {
+  "into": [
+   "card_unit_yak_9"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_event_prinz_eugen": {
+  "into": [
+   "card_event_production"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "deck"
+ },
+ "card_event_rout": {
+  "into": [
+   "card_unit_routed_troops"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_event_semper_fi": {
+  "into": [
+   "card_unit_22nd_marines"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "deck"
+ },
+ "card_event_surveil": {
+  "into": [],
+  "on_play": true,
+  "self": false,
+  "zone": "hand"
+ },
+ "card_event_victory_banners": {
+  "into": [],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_unit_108_panzergrenadier": {
+  "into": [
+   "card_unit_routed_troops"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_unit_15th_wolves_regiment": {
+  "into": [
+   "card_unit_routed_troops"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_unit_3rd_carpathian": {
+  "into": [
+   "card_unit_iron_division"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "board"
+ },
+ "card_unit_5th_wilno_regiment": {
+  "into": [],
+  "on_play": true,
+  "self": true,
+  "zone": "board"
+ },
+ "card_unit_6th_motor_rifles_sov": {
+  "into": [
+   "card_unit_6th_motor_rifles_sov"
+  ],
+  "on_play": true,
+  "self": false,
+  "zone": "deck"
+ },
+ "card_unit_jagdpanzer_iv": {
+  "into": [
+   "card_event_production"
+  ],
+  "on_play": false,
+  "self": false,
+  "zone": "hand"
+ },
+ "card_unit_kv_85": {
+  "into": [],
+  "on_play": true,
+  "self": false,
+  "zone": "hand"
+ },
+ "card_unit_mosquito_bomber": {
+  "into": [
+   "card_unit_mosquito_fighter"
+  ],
+  "on_play": false,
+  "self": true,
+  "zone": "board"
+ },
+ "card_unit_mosquito_fighter": {
+  "into": [
+   "card_unit_mosquito_bomber"
+  ],
+  "on_play": false,
+  "self": true,
+  "zone": "board"
+ },
+ "card_unit_superman": {
+  "into": [
+   "card_unit_light_infantry"
+  ],
+  "on_play": false,
+  "self": false,
+  "zone": "board"
+ },
+ "card_unit_the_123s": {
+  "into": [],
+  "on_play": false,
+  "self": true,
+  "zone": "board"
+ },
+ "card_unit_the_american_guard": {
+  "into": [],
+  "on_play": true,
+  "self": false,
+  "zone": "deck"
+ }
+}

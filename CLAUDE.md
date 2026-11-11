@@ -52,6 +52,8 @@ assets/db/cards.db + ../../kards-reverse（仓库外）
    └─ python app_cpp/tools/extract_generators.py     （一次性，结果已提交；在上一步之后运行）
         → data/generators.json（开发 / 随机 / 三选一候选池按游戏字节码规则生成，含预备模式额外候选 rcands，见 MAINTENANCE.md 第 6 节）
           data/reserved.json（reserved 卡名，记牌器据此判断预备模式）
+          data/converters.json（调用 ConvertCard 的卡：转换结果 / 落点，转换来的牌归执行转换的卡）
+          并用游戏数值校正 data/card_details.json 的费用 / 攻防（底稿来自 cards.db，可能落后于平衡更新）
 data/cards.json + 上面两个 json
    └─ python app_cpp/gen_data_inc.py
         → card_titles.inc, card_details.inc   （生成文件，已提交，勿手改）

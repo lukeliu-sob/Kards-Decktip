@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <tuple>
 #include <set>
 #include <mutex>
 #include <thread>
@@ -214,6 +215,25 @@ static std::vector<GenStage> gen_stages(const CardGen* gn) {
 static std::string gen_certain(const CardGen* gn) {
     if (!gn || gn->kind != GEN_FIXED) return "";
     auto c = gen_cands(gn);
+    return c.size() == 1 ? c[0] : "";
+}
+// 转换（ConvertCard，data/converters.json）：被转换的牌换成新实例（新 id），新牌的来源是执行转换的卡，
+// 不是被转换的原卡。变体沿用本体
+enum ConvZone { CONV_HAND = 0, CONV_DECK = 1, CONV_BOARD = 2 };
+static const CardConv* conv_of(const std::string& id) {
+    if (id.empty()) return nullptr;
+    if (const CardConv* c = find_by_id(kCardConvs, kCardConvsCount, id)) return c;
+    std::string base = strip_variant(id);
+    return base != id ? find_by_id(kCardConvs, kCardConvsCount, base) : nullptr;
+}
+static std::vector<std::string> conv_into(const CardConv* cv) {
+    std::vector<std::string> out;
+    if (cv) split_ids(cv->into, out);
+    return out;
+}
+// 转换结果玩家能确定：卡面指定且只有 1 种
+static std::string conv_certain(const CardConv* cv) {
+    auto c = conv_into(cv);
     return c.size() == 1 ? c[0] : "";
 }
 
@@ -590,7 +610,11 @@ enum Origin { ORIGIN_UNKNOWN = 0, ORIGIN_DECK = 1, ORIGIN_DECK_GUESS = 2, ORIGIN
 static const char* ORIGIN_NAMES[4] = {"unknown", "deck", "deck_guess", "generated"};
 static const int WHERE_GONE = -1;
 
-struct DeckEntry { std::string name; int count; int shuffled = 0; int atk = -1, def = -1; };   // shuffled：其中局内洗入的张数；atk/def：身材（只有流星等，见 deck_stats_public）
+// cost：牌库里这张牌实例的当前费用（BaseCardObject.kredits；被效果改过的，如警察辅助信使队开发的牌为 0）；-1 = 未读到，按卡面
+enum GenHow { HOW_TIME = 0, HOW_ORDER = 1, HOW_FIELD = 2, HOW_SPAWN = 3, HOW_CONVERT = 4 };
+// gen：局内生成的牌；src / how / exact：其来源（MatchTracker::MySrc，src 空 = 未能归因）。同名牌按来源分行
+struct DeckEntry { std::string name; int count; int shuffled = 0; int atk = -1, def = -1; int cost = -1;
+                   bool gen = false; std::string src; int how = HOW_TIME; bool exact = false; };   // shuffled：其中局内洗入的张数；atk/def：身材（只有流星等，见 deck_stats_public）
 struct PlayedCopy {
     int32_t id; std::string name;
     int first_turn;      // 首次公开时的回合
@@ -611,10 +635,10 @@ enum KnownSection { KNOWN_OPP_DECK = 0, KNOWN_OPP_HAND = 1, KNOWN_MY_DECK = 2 };
 enum KnownWhy { WHY_REVEALED = 0, WHY_SEEN = 1, WHY_PLACED = 2, WHY_SHUFFLED = 3 };
 static const char* WHY_NAMES[4] = {"revealed", "seen_before", "placed_on_top", "shuffled_in"};
 struct KnownRow { int section; int pos; int32_t id; std::string name; int why; std::string src = "";
-                  int atk = -1, def = -1; };   // atk/def：牌库里的身材（只有 TrackerView.deck_stats 里的牌）   // name 为空 = 未知卡牌；src = 衍生来源卡
+                  int atk = -1, def = -1; int how = -1; bool exact = false; };   // how / exact：src 的归因方式（GenHow；-1 = 无）   // atk/def：牌库里的身材（只有 TrackerView.deck_stats 里的牌）   // name 为空 = 未知卡牌；src = 衍生来源卡
 // 对方衍生牌：src 为来源卡（空 = 未能归因）；name 为玩家能确定的卡名（明牌 / 曾公开 / 卡面唯一指定），否则为空
-// exact：来源已确定（how：1 按本回合出牌顺序对齐 id 序号 / 2 生成者字段 / 3 开发选择时机）；否则为时间窗口推断
-enum GenHow { HOW_TIME = 0, HOW_ORDER = 1, HOW_FIELD = 2, HOW_SPAWN = 3 };
+// exact：来源已确定（how：1 按本回合出牌顺序对齐 id 序号 / 2 生成者字段 / 3 开发选择时机 / 4 转换配对）；否则为时间窗口推断
+// GenHow 的定义在 DeckEntry 之前（DeckEntry 也记来源的归因方式）
 // wx：天气牌的系别（WX_*，来自 TrackerView.opp_weather）；0 = 不是天气牌
 struct GenHint { int32_t id; std::string src; int turn; int where; int frame; std::string name; bool exact = false;
                  int how = HOW_TIME; int wx = WX_NONE; };
@@ -714,17 +738,17 @@ struct MatchTracker {
     bool baseline_set = false, baseline_exact = false;
     std::vector<PlayedGroup> opp_groups;         // 最近出现的在前
     std::vector<KnownRow> known;                 // 牌库顶 / 手牌已知
-    std::vector<DeckEntry> my_deck;              // 按数量降序、卡名升序
+    std::vector<DeckEntry> my_deck;              // 按费用升序（当前费用，读不到按卡面）、卡名升序
     int my_deck_total = 0;
     int resets = 0, seq = 0;
     // 对方衍生牌提示：局内新生成、落在对方手牌 / 牌库（隐藏区）的牌，归因到生成它的公开来源卡
     std::map<int32_t, GenHint> gen_rec;          // id → 归因记录（跨帧）
     std::vector<GenHint> gen_hints;              // 当前仍在对方手牌 / 牌库的，最新的在前
-    struct PubEvent { int frame; std::string name; int turn; };
+    struct PubEvent { int frame; std::string name; int turn; int32_t id = 0; };
     std::vector<PubEvent> recent_pub;            // 对方牌首次公开（帧号、卡名、回合）
     std::map<int32_t, std::string> seen_names;   // 本局玩家见过卡名的 id（公开区 + 我方），解析生成者用
     // 按出牌顺序对齐：双方卡牌首次公开的顺序（≈ 出牌记录），以及本局见过的每个衍生 id（可见时带卡名）
-    struct Play { int frame; int turn; int32_t id; std::string name; };
+    struct Play { int frame; int turn; int32_t id; std::string name; int side = -1; };   // side：左右下标
     std::vector<Play> plays;
     std::set<int32_t> pub_seen_all;
     std::map<int32_t, std::string> gen_vis;      // 衍生 id → 玩家可见的卡名（空 = 一直在对方隐藏区）
@@ -732,6 +756,21 @@ struct MatchTracker {
     std::map<int32_t, uint32_t> sig_prev;        // 对方公开卡 → 上次见到的 spawnCardChosen 哈希
     struct SpawnEvent { int frame; int32_t src; bool used; };
     std::vector<SpawnEvent> spawn_events;        // 该卡刚完成开发 / 选择；一次事件只归给一张衍生牌
+    // 转换（ConvertCard）：原卡离开所在区（进弃牌区 / 消失），同一方在转换的落点出现新 id。
+    // 配对成功：新牌的来源 = 执行转换的卡（不是原卡）；原卡不算“出牌”，从出牌顺序 / 时间窗口里去掉
+    struct ConvLeave { int frame; int32_t id; int side; int from; bool used; };    // side：左右下标
+    struct ConvBorn { int frame; int32_t id; int side; int loc; std::string name; bool done; };
+    struct ConvRec { std::string src; int32_t from; };
+    std::map<int32_t, std::pair<int, int>> loc_prev;   // 上一帧 id → {side, loc}（只含 TrackerView 里看得到的 id）
+    std::set<int32_t> ever_seen;
+    std::vector<ConvLeave> conv_leave;
+    std::vector<ConvBorn> conv_born;
+    std::map<int32_t, ConvRec> conv;             // 新 id → 执行转换的卡
+    std::set<int32_t> converted_from;            // 被转换掉的原卡 id
+    // 我方局内生成的牌（卡名本来可见）的来源：转换配对 > 出牌顺序对齐 > 同回合时间窗口推测
+    struct MySrc { std::string src; int how = HOW_TIME; bool exact = false; };
+    std::map<int32_t, MySrc> my_src;             // 我方衍生 id → 来源（src 空 = 未能归因）
+    std::map<int32_t, std::pair<int, int>> my_gen_first;   // 我方衍生 id → {首次见到的帧, 所在区}
     int frame = 0;
     // 预备模式：我方卡组里出现过 reserved 的开局牌（id < 1000）。本局内一旦成立就保持
     bool reserve_mode = false;
@@ -760,6 +799,8 @@ struct MatchTracker {
         gen_rec.clear(); gen_hints.clear(); recent_pub.clear(); seen_names.clear();
         sig_prev.clear(); spawn_events.clear(); frame = 0;
         plays.clear(); pub_seen_all.clear(); gen_vis.clear(); order_src.clear();
+        loc_prev.clear(); ever_seen.clear(); conv_leave.clear(); conv_born.clear(); conv.clear(); converted_from.clear();
+        my_src.clear(); my_gen_first.clear();
         reserve_mode = false; reserve_evidence.clear(); g_reserve_mode.store(false);
         dead.clear(); dead_ids[0].clear(); dead_ids[1].clear(); attach_turn = -1;
         dr_grants.clear(); dr_stripped.clear(); dr_board_prev.clear(); dr_pending.clear();
@@ -918,10 +959,166 @@ struct MatchTracker {
     // 把回合 T 里的衍生 id 按序号排好，依次分给回合 T 里按顺序打出的来源卡（每张来源卡按卡面占 count 个序号）。
     // 可见的衍生牌（公开 / 我方 / 已知卡名）是锚点：它只能来自候选里有它的来源卡，用来纠正对不齐的地方
     // （漏记的触发效果、条件性的生成张数）。隐藏的衍生牌按当前对齐位置分配。
+    // 转换配对（每帧，在出牌记录之后、出牌顺序对齐之前）。只看 TrackerView 里的 id 与可见卡名。
+    // 原卡离开（进弃牌区或消失）与新 id 出现在 ±W 帧内、同一方，且有执行转换的卡：
+    //  · 刚打出 / 刚触发（首次公开，含反制）的转换牌，落点（手牌 / 卡组 / 战场）与新牌一致；
+    //  · 原卡自己就是转换牌（回合结束自我转换的蚊式、第 123 步兵团等）；
+    //  · 场上的触发型转换牌（四号坦克歼击车：转换敌方手牌）：只认转换另一方、且不在原卡一方回合里的
+    //    （原卡一方自己回合里离开手牌多半是正常出牌）。
+    // 新牌卡名可见时，卡面指定了结果的转换牌必须能转换成它。
+    void track_converts(const TrackerView& v) {
+        const Snapshot& s = v.s;
+        const int W = 8, BEFORE = 12;
+        std::map<int32_t, std::pair<int, int>> cur;
+        std::map<int32_t, std::string> cur_name;
+        for (int side = 0; side < 2; ++side)
+            for (int l = 0; l <= LOC_FRONT; ++l)
+                for (const auto& c : s.zones[side][l]) {
+                    cur[c.id] = {side, l};
+                    if (!c.name.empty()) cur_name[c.id] = c.name;
+                }
+        for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right)) {
+            cur[c.id] = {v.mine, LOC_DECK};
+            if (!c.name.empty()) cur_name[c.id] = c.name;
+        }
+        for (int32_t id : v.opp_hand_ids) cur.emplace(id, std::make_pair(v.opp, (int)LOC_HAND));
+        for (int32_t id : v.opp_deck_ids_top_first) cur.emplace(id, std::make_pair(v.opp, (int)LOC_DECK));
+        if (frame > 1 && !loc_prev.empty()) {
+            for (const auto& [id, pl] : loc_prev) {
+                if (pl.second == LOC_GRAVE || is_hq_card(cur_name.count(id) ? cur_name[id] : "")) continue;
+                auto it = cur.find(id);
+                if (it == cur.end() || it->second.second == LOC_GRAVE)
+                    conv_leave.push_back({frame, id, pl.first, pl.second, false});
+            }
+            for (const auto& [id, pl] : cur)
+                if (!ever_seen.count(id) && id_generated(id) && pl.second != LOC_GRAVE) {
+                    auto nm = cur_name.find(id);
+                    conv_born.push_back({frame, id, pl.first, pl.second, nm != cur_name.end() ? nm->second : "", false});
+                }
+        }
+        for (const auto& [id, pl] : cur) ever_seen.insert(id);
+        loc_prev = std::move(cur);
+
+        const int active = s.local_turn >= 0 ? (s.local_turn ? v.mine : v.opp) : -1;
+        auto zone_ok = [](const CardConv* cv, int loc) {
+            return cv->zone == CONV_HAND ? loc == LOC_HAND : cv->zone == CONV_DECK ? loc == LOC_DECK
+                 : (loc == LOC_HQ || loc == LOC_FRONT);
+        };
+        auto name_of = [&](int32_t id) {
+            auto a = seen_names.find(id);
+            if (a != seen_names.end()) return a->second;
+            auto b = known_name.find(id);
+            return b != known_name.end() ? b->second : std::string();
+        };
+        // 0 = 不可能，1 = 结果取决于对局，2 = 卡面指定且与可见卡名一致 / 新牌不可见
+        auto fit = [&](const CardConv* cv, const ConvBorn& b) {
+            if (!cv || !zone_ok(cv, b.loc)) return 0;
+            auto into = conv_into(cv);
+            if (into.empty()) return 1;
+            if (b.name.empty()) return 2;
+            for (const auto& n : into) if (n == b.name || strip_variant(n) == strip_variant(b.name)) return 2;
+            return 0;
+        };
+        for (auto& b : conv_born) {
+            if (b.done || frame - b.frame > W) continue;
+            ConvLeave* best_l = nullptr;
+            for (auto& l : conv_leave)
+                if (!l.used && l.side == b.side && l.id != b.id && std::abs(l.frame - b.frame) <= W
+                    && (!best_l || std::abs(l.frame - b.frame) < std::abs(best_l->frame - b.frame)))
+                    best_l = &l;
+            if (!best_l) continue;                        // 原卡可能晚几帧才离开：下一帧再试
+            std::string src;
+            int best = 0, best_rank = -1, best_d = INT_MAX;
+            auto offer = [&](const std::string& nm, int rank, int d) {
+                int f = fit(conv_of(nm), b);
+                if (!f) return;
+                if (f > best || (f == best && (rank > best_rank || (rank == best_rank && d < best_d)))) {
+                    src = nm; best = f; best_rank = rank; best_d = d;
+                }
+            };
+            auto other = [&](const std::string& nm) { const CardConv* cv = conv_of(nm); return cv && !cv->self; };
+            const int bt = id_gen_turn(b.id);              // 转换发生的回合（新 id 的生成回合）
+            for (const auto& p : plays)                    // 刚打出 / 触发的转换牌（任一方，同一回合）
+                if (p.id != best_l->id && p.frame >= b.frame - BEFORE && p.frame <= b.frame + W && p.turn == bt
+                    && other(p.name) && conv_of(p.name)->on_play)
+                    offer(p.name, 2, std::abs(p.frame - b.frame));
+            std::string self = name_of(best_l->id);       // 自我转换
+            if (const CardConv* sc = conv_of(self)) if (sc->self) offer(self, 1, 0);
+            if (best_l->side != active)                   // 场上的触发型转换牌：转换另一方的牌
+                for (int side = 0; side < 2; ++side)
+                    if (side != best_l->side)
+                        for (int l : {LOC_HQ, LOC_FRONT})
+                            for (const auto& c : s.zones[side][l]) if (other(c.name)) offer(c.name, 0, W);
+            if (src.empty()) continue;
+            b.done = true;
+            best_l->used = true;
+            conv[b.id] = {src, best_l->id};
+            converted_from.insert(best_l->id);
+            int32_t gone = best_l->id;
+            plays.erase(std::remove_if(plays.begin(), plays.end(), [&](const Play& p) { return p.id == gone; }), plays.end());
+            recent_pub.erase(std::remove_if(recent_pub.begin(), recent_pub.end(),
+                                            [&](const PubEvent& p) { return p.id == gone; }), recent_pub.end());
+        }
+        conv_born.erase(std::remove_if(conv_born.begin(), conv_born.end(),
+                                       [&](const ConvBorn& b) { return b.done || frame - b.frame > W; }), conv_born.end());
+        conv_leave.erase(std::remove_if(conv_leave.begin(), conv_leave.end(),
+                                        [&](const ConvLeave& l) { return l.used || frame - l.frame > 2 * W; }), conv_leave.end());
+    }
+
+    // 我方衍生牌的来源（每帧，在转换配对与出牌顺序对齐之后）。时间窗口推测：首次见到前后的同回合出牌（任一方，
+    // 我方优先）里，候选包含这张牌的来源卡（候选只有规则说明的不排除），去向（手牌 / 牌库）一致的优先，最近的优先；
+    // 都没有时找我方场上的来源卡（触发型效果）。推测结果确定后不再改，精确结果（转换 / 对齐）随时覆盖
+    void resolve_my_sources(const TrackerView& v) {
+        const Snapshot& s = v.s;
+        const int BEFORE = 20, AFTER = 8;
+        auto note = [&](int32_t id, int loc) {
+            if (id_generated(id) && !my_gen_first.count(id)) my_gen_first[id] = {frame, loc};
+        };
+        std::map<int32_t, std::string> names;
+        for (int l = 0; l <= LOC_FRONT; ++l)
+            for (const auto& c : s.zones[v.mine][l]) { note(c.id, l); names[c.id] = c.name; }
+        for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right)) { note(c.id, LOC_DECK); names[c.id] = c.name; }
+        auto same = [](const std::string& a, const std::string& b) { return a == b || strip_variant(a) == strip_variant(b); };
+        auto makes = [&](const std::string& src, const std::string& nm) {
+            auto c = gen_cands(gen_of(src));
+            if (c.empty() || nm.empty()) return true;
+            for (const auto& x : c) if (same(x, nm)) return true;
+            return false;
+        };
+        for (const auto& [id, first] : my_gen_first) {
+            MySrc& m = my_src[id];
+            auto cv = conv.find(id);
+            if (cv != conv.end()) { m = {cv->second.src, HOW_CONVERT, true}; continue; }
+            auto od = order_src.find(id);
+            if (od != order_src.end()) { m = {od->second, HOW_ORDER, true}; continue; }
+            if (m.how == HOW_ORDER) m = {};                     // 对齐被后来的锚点纠正掉了
+            if (!m.src.empty() || m.exact || frame - first.first > AFTER || first.first <= 1) continue;
+            auto nm = names.find(id);
+            std::string name = nm != names.end() ? nm->second : "";
+            int ct = id_gen_turn(id);
+            std::string best;
+            int best_score = -1, best_d = INT_MAX;
+            for (const auto& p : plays) {
+                if (p.turn != ct || p.frame < first.first - BEFORE || p.frame > first.first + AFTER) continue;
+                const CardGen* gn = gen_of(p.name);
+                if (!gn || !makes(p.name, name)) continue;
+                int score = (p.side == v.mine ? 2 : 0) + ((gn->deck != 0) == (first.second == LOC_DECK) ? 1 : 0);
+                int d = std::abs(p.frame - first.first);
+                if (score > best_score || (score == best_score && d < best_d)) { best = p.name; best_score = score; best_d = d; }
+            }
+            if (best.empty())
+                for (int l : {LOC_HQ, LOC_FRONT})
+                    for (const auto& c : s.zones[v.mine][l])
+                        if (best.empty() && gen_of(c.name) && makes(c.name, name)) best = c.name;
+            if (!best.empty()) m = {best, HOW_TIME, false};
+        }
+    }
+
     void align_by_order() {
         order_src.clear();
         std::map<int, std::vector<int32_t>> by_turn;
-        for (const auto& [id, nm] : gen_vis) by_turn[id_gen_turn(id)].push_back(id);
+        for (const auto& [id, nm] : gen_vis)
+            if (!conv.count(id)) by_turn[id_gen_turn(id)].push_back(id);   // 转换来的不占来源卡的序号
         for (auto& [turn, ids] : by_turn) {
             std::sort(ids.begin(), ids.end());
             std::vector<const Play*> src;
@@ -1013,7 +1210,7 @@ struct MatchTracker {
                     index[c.id] = opp_copies.size();
                     opp_copies.push_back({c.id, c.name, act_turn(c.id), loc, origin_of(c.id), ++seq});
                     if (frame > 1) {                          // 接入第一帧已在场的不算“刚公开”
-                        recent_pub.push_back({frame, c.name, act_turn(c.id)});
+                        recent_pub.push_back({frame, c.name, act_turn(c.id), c.id});
                         new_pub.insert(c.id);
                     }
                 } else if (opp_copies[it->second].name.empty()) {
@@ -1070,7 +1267,7 @@ struct MatchTracker {
             for (int loc : {LOC_HQ, LOC_FRONT, LOC_GRAVE})
                 for (const auto& c : s.zones[side][loc]) {
                     if (is_hq_card(c.name) || !pub_seen_all.insert(c.id).second || frame <= 1) continue;
-                    plays.push_back({frame, act_turn(c.id), c.id, c.name});
+                    plays.push_back({frame, act_turn(c.id), c.id, c.name, side});
                     fresh.push_back({side, c});
                 }
         for (const auto& [id, nm] : v.visible_names) seen_names[id] = nm;
@@ -1089,7 +1286,9 @@ struct MatchTracker {
             for (int32_t id : v.opp_deck_ids_top_first) see(id, "");
             for (const auto& kc : v.opp_deck_shuffled) see(kc.id, kc.name);   // 洗入且卡名可见的（如巨人计算机）
         }
+        track_converts(v);
         align_by_order();
+        resolve_my_sources(v);
 
         // 开发 / 选择时机：对方公开卡的 spawnCardChosen 由空变有、或换了值 → 这张卡刚生成了牌。
         // 指令在结算时（还没进弃牌区）就写入了值，所以“本帧首次公开且已有值”也算事件；
@@ -1115,7 +1314,10 @@ struct MatchTracker {
             for (int32_t id : v.opp_deck_ids_top_first) note_new(id, LOC_DECK);
             for (const auto& [id, nm] : v.visible_names) seen_names[id] = nm;
             for (auto& [id, h] : gen_rec) {
-                if (h.how == HOW_FIELD || h.how == HOW_SPAWN) continue;
+                // 0. 转换配对：执行转换的卡（原卡不是来源），覆盖之前的任何推断
+                auto cv = conv.find(id);
+                if (cv != conv.end()) { h.src = cv->second.src; h.exact = true; h.how = HOW_CONVERT; continue; }
+                if (h.how == HOW_FIELD || h.how == HOW_SPAWN || h.how == HOW_CONVERT) continue;
                 // 1. 生成者字段：精确，覆盖之前的推断
                 auto sp = v.opp_spawner.find(id);
                 if (sp != v.opp_spawner.end()) {
@@ -1141,6 +1343,7 @@ struct MatchTracker {
         auto uncertain = [&](int32_t id) {
             auto it = gen_rec.find(id);
             if (it == gen_rec.end() || it->second.src.empty() || known_name.count(id)) return false;
+            if (it->second.how == HOW_CONVERT) return conv_certain(conv_of(it->second.src)).empty();   // 转换成哪张不确定
             const CardGen* gn = gen_of(it->second.src);
             return gn && !gn->shown && gen_certain(gn).empty();     // 洗入卡组且游戏明示的（如巨人计算机）卡名可见
         };
@@ -1172,7 +1375,8 @@ struct MatchTracker {
         for (const auto& kc : v.opp_deck_shuffled)
             if (!listed.count(kc.id) && !uncertain(kc.id)) {   // 不确定的开发牌放到“衍生牌”提示里
                 auto gr = gen_rec.find(kc.id);
-                known.push_back({KNOWN_OPP_DECK, -1, kc.id, kc.name, WHY_SHUFFLED, gr != gen_rec.end() ? gr->second.src : ""});
+                known.push_back({KNOWN_OPP_DECK, -1, kc.id, kc.name, WHY_SHUFFLED, gr != gen_rec.end() ? gr->second.src : "",
+                                 -1, -1, gr != gen_rec.end() ? gr->second.how : -1, gr != gen_rec.end() && gr->second.exact});
                 listed[kc.id] = true;
             }
         for (int32_t id : v.opp_deck_ids_top_first) {
@@ -1196,11 +1400,16 @@ struct MatchTracker {
             my_listed[kc.id] = true;
             known.push_back({KNOWN_MY_DECK, kc.pos, kc.id, kc.name, WHY_PLACED});
         }
+        auto my_src_of = [&](KnownRow& k) {                  // 我方衍生牌的来源
+            auto ms = my_src.find(k.id);
+            if (ms != my_src.end() && !ms->second.src.empty()) { k.src = ms->second.src; k.how = ms->second.how; k.exact = ms->second.exact; }
+        };
         for (const auto& kc : v.my_deck_revealed)
             if (!my_listed.count(kc.id)) { known.push_back({KNOWN_MY_DECK, kc.pos, kc.id, kc.name, WHY_REVEALED}); my_listed[kc.id] = true; }
         for (const auto& kc : v.my_deck_shuffled)
             if (!my_listed.count(kc.id)) known.push_back({KNOWN_MY_DECK, -1, kc.id, kc.name, WHY_SHUFFLED});
         for (auto& k : known) {
+            if (k.section == KNOWN_MY_DECK) my_src_of(k);
             auto st = k.section != KNOWN_OPP_HAND && !k.name.empty() ? v.deck_stats.find(k.id) : v.deck_stats.end();
             if (st != v.deck_stats.end()) { k.atk = st->second.first; k.def = st->second.second; }
         }
@@ -1226,13 +1435,14 @@ struct MatchTracker {
                 if (wx != v.opp_weather.end()) {
                     out.wx = wx->second;
                     const CardGen* gn = gen_of(out.src);
-                    if (!gn || gn->kind != GEN_FORECAST) {      // 没归因到 / 归到了不会预报的牌：改找预报来源
+                    if (out.how != HOW_CONVERT && (!gn || gn->kind != GEN_FORECAST)) {      // 没归因到 / 归到了不会预报的牌：改找预报来源
                         out.src = forecast_source(id, v);
                         out.exact = false; out.how = HOW_TIME;
                     }
                 }
                 auto kn = known_name.find(id);
-                out.name = kn != known_name.end() ? kn->second : gen_certain(gen_of(h.src));
+                out.name = kn != known_name.end() ? kn->second
+                         : h.how == HOW_CONVERT ? conv_certain(conv_of(h.src)) : gen_certain(gen_of(h.src));
                 gen_hints.push_back(out);
             }
             std::sort(gen_hints.begin(), gen_hints.end(),
@@ -1243,16 +1453,52 @@ struct MatchTracker {
         const Zone& ids = (v.mine == 0) ? s.deck_ids_left : s.deck_ids_right;
         const Zone& deck = ids.empty() ? s.zones[v.mine][LOC_DECK] : ids;
         // 身材公开的牌（流星）按身材分开计数
-        using Key = std::pair<std::string, std::pair<int, int>>;
+        // 费用被效果改过的（警察辅助信使队开发的牌费用为 0）与同名原价牌分开计数
+        using Key = std::tuple<std::string, std::pair<int, int>, int, std::string>;
         auto stats = [&](int32_t id) { auto it = v.deck_stats.find(id); return it != v.deck_stats.end() ? it->second : std::make_pair(-1, -1); };
+        std::map<int32_t, int> cost_of;              // 实例的当前费用（我方牌，本来可见）
+        for (const auto& c : s.zones[v.mine][LOC_DECK]) if (c.cost >= 0) cost_of[c.id] = c.cost;
+        auto cost = [&](int32_t id) { auto it = cost_of.find(id); return it != cost_of.end() ? it->second : -1; };
+        // 来源键：开局套牌为空；局内生成的为 "g|how|exact|来源"（同名牌按来源分行）
+        auto src_key = [&](int32_t id) -> std::string {
+            if (!id_generated(id)) return "";
+            auto ms = my_src.find(id);
+            if (ms == my_src.end() || ms->second.src.empty()) return "g|";
+            const MySrc& m = ms->second;
+            return "g|" + std::to_string(m.how) + "|" + (m.exact ? "1" : "0") + "|" + m.src;
+        };
         std::map<Key, int> cnt, shuf;
-        for (const auto& c : deck) cnt[{c.name.empty() ? ("#" + std::to_string(c.id)) : c.name, stats(c.id)}]++;
-        for (const auto& kc : v.my_deck_shuffled) shuf[{kc.name, stats(kc.id)}]++;
+        std::map<Key, int32_t> sample;               // 每组任取一个 id（取来源）
+        for (const auto& c : deck) {
+            Key key{c.name.empty() ? ("#" + std::to_string(c.id)) : c.name, stats(c.id), cost(c.id), src_key(c.id)};
+            cnt[key]++;
+            sample[key] = c.id;
+        }
+        for (const auto& kc : v.my_deck_shuffled) shuf[{kc.name, stats(kc.id), cost(kc.id), src_key(kc.id)}]++;
         my_deck.clear();
-        for (auto& [key, k] : cnt)
-            my_deck.push_back({key.first, k, std::min(k, shuf.count(key) ? shuf[key] : 0), key.second.first, key.second.second});
-        std::stable_sort(my_deck.begin(), my_deck.end(),
-                         [](const DeckEntry& a, const DeckEntry& b) { return a.count > b.count; });
+        for (auto& [key, k] : cnt) {
+            DeckEntry e{std::get<0>(key), k, std::min(k, shuf.count(key) ? shuf[key] : 0),
+                        std::get<1>(key).first, std::get<1>(key).second, std::get<2>(key)};
+            int32_t id = sample[key];
+            e.gen = id_generated(id);
+            auto ms = my_src.find(id);
+            if (e.gen && ms != my_src.end()) { e.src = ms->second.src; e.how = ms->second.how; e.exact = ms->second.exact; }
+            my_deck.push_back(std::move(e));
+        }
+        // 从低费到高费；同费按卡名（中文），费用未知的放最后
+        auto shown_cost = [](const DeckEntry& e) {
+            if (e.cost >= 0) return e.cost;
+            const CardDetail* d = detail_of(e.name);
+            return d && d->cost >= 0 ? d->cost : INT_MAX;
+        };
+        std::stable_sort(my_deck.begin(), my_deck.end(), [&](const DeckEntry& a, const DeckEntry& b) {
+            int ca = shown_cost(a), cb = shown_cost(b);
+            if (ca != cb) return ca < cb;
+            std::string za = zh_of(a.name), zb = zh_of(b.name);
+            if (za != zb) return za < zb;
+            if (a.gen != b.gen) return !a.gen;           // 同名：开局套牌在前，衍生的在后
+            return a.count > b.count;
+        });
         my_deck_total = (int)deck.size();
     }
 };
@@ -1348,6 +1594,12 @@ static void write_snapshot() {
         const auto& e = tr.my_deck[i];
         out << (i ? "," : "") << "{\"name\":\"" << e.name << "\",\"count\":" << e.count
             << ",\"shuffled_in\":" << e.shuffled;
+        if (e.cost >= 0) out << ",\"cost\":" << e.cost;
+        if (e.gen) {
+            static const char* SRC_BY[5] = {"time_window", "play_order", "spawner_field", "spawn_timing", "convert"};
+            out << ",\"generated\":true,\"source\":\"" << e.src << "\",\"source_exact\":" << (e.exact ? "true" : "false")
+                << ",\"source_by\":\"" << (e.how >= 0 && e.how < 5 ? SRC_BY[e.how] : "") << "\"";
+        }
         if (e.atk >= 0) out << ",\"attack\":" << e.atk << ",\"defense\":" << e.def;
         out << "}";
     }
@@ -1380,7 +1632,7 @@ static void write_snapshot() {
     out << "],\"opponent_generated\":[";
     for (size_t i = 0; i < tr.gen_hints.size(); ++i) {
         const auto& h = tr.gen_hints[i];
-        static const char* HOW_NAMES[4] = {"time_window", "play_order", "spawner_field", "spawn_timing"};
+        static const char* HOW_NAMES[5] = {"time_window", "play_order", "spawner_field", "spawn_timing", "convert"};
         out << (i ? "," : "") << "{\"id\":" << h.id << ",\"source\":\"" << h.src << "\",\"source_exact\":"
             << (h.exact ? "true" : "false") << ",\"source_by\":\"" << HOW_NAMES[h.how] << "\",\"turn\":" << h.turn
             << ",\"where\":\"" << LOC_NAMES[h.where] << "\",\"name\":\"" << h.name
@@ -2035,7 +2287,7 @@ struct MatchRecorder {
             if (it != gen_out.end() && it->second == sig) continue;
             bool upd = it != gen_out.end();
             gen_out[h.id] = sig;
-            static const char* HOW[4] = {"time_window", "play_order", "spawner_field", "spawn_timing"};
+            static const char* HOW[5] = {"time_window", "play_order", "spawner_field", "spawn_timing", "convert"};
             std::ostringstream o;
             o << head("opp_generated", h.turn) << ",\"update\":" << (upd ? "true" : "false") << ",\"id\":" << h.id
               << ",\"gen_turn\":" << h.turn << ",\"where\":\"" << LOC_NAMES[h.where] << "\",\"source\":" << qs(h.src)
@@ -2285,7 +2537,7 @@ static Gdiplus::PointF g_mouse(-1, -1);        // 逻辑坐标
 static float g_scale = 1.0f;                   // DPI / 96
 static bool g_topmost = false;
 // 项目版本（发布包“记牌器V2.x”）；侧栏底部显示。发布新版本时改这里和 README 顶部
-static const wchar_t* APP_VERSION = L"V2.5";
+static const wchar_t* APP_VERSION = L"V2.6";
 static bool g_overlay_on = true;              // 游戏内叠加层开关（主窗口按钮 / Ctrl+Shift+K）
 
 static void round_rect_path(Gdiplus::GraphicsPath& p, Gdiplus::RectF r, float rad) {
@@ -2465,6 +2717,23 @@ static std::wstring card_label(const std::string& name, int32_t id) {
     std::string zh = zh_of(name);
     if (zh.empty()) zh = name.empty() ? ("#" + std::to_string(id)) : name;
     return widen(zh);
+}
+// 衍生来源的说明：“由 X 转换” / “来自 X”（精确）/ “推测来自 X”；src 空时为空
+static std::wstring src_text(const std::string& src, int how, bool exact) {
+    if (src.empty()) return L"";
+    if (how == HOW_CONVERT) return L"由 " + card_label(src, 0) + L" 转换";
+    return (exact ? L"来自 " : L"推测来自 ") + card_label(src, 0);
+}
+// 我方牌库行的来源：开局套牌为空；衍生牌给来源，来源未知时注明
+static std::wstring deck_src_note(const DeckEntry& e) {
+    if (!e.gen) return L"";
+    return e.src.empty() ? L"衍生 · 来源未知" : src_text(e.src, e.how, e.exact);
+}
+// 我方牌库行：费用被效果改过时注明（“花费 0（卡面 4）”）；没改过 / 读不到时为空
+static std::wstring deck_cost_note(const DeckEntry& e) {
+    const CardDetail* d = detail_of(e.name);
+    if (e.cost < 0 || !d || d->cost < 0 || d->cost == e.cost) return L"";
+    return L"花费 " + std::to_wstring(e.cost) + L"（卡面 " + std::to_wstring(d->cost) + L"）";
 }
 // 某系天气的可能选项：“暴雨 2 / 骤雨 4 / 季风雨 6”（with_cost = false 时只列卡名）
 static std::wstring weather_options_label(int wx, bool with_cost = true) {
@@ -2815,6 +3084,7 @@ struct HandSlot {
     int why = -1;                // KnownWhy；-1 = 非已知行
     bool gen = false;            // 局内生成
     std::string src;             // 衍生来源卡（空 = 未能归因）
+    bool conv = false;           // src 是执行转换的卡（转换来的牌）
     int turn = -1;               // 衍生回合
     int wx = WX_NONE;            // 天气牌系别
 };
@@ -2827,7 +3097,7 @@ static std::vector<HandSlot> opp_hand_slots(const TrackerView& v, const MatchTra
             if (k.section == KNOWN_OPP_HAND && k.id == id) { h.name = k.name; h.why = k.why; break; }
         for (const auto& gh : tr.gen_hints)
             if (gh.id == id && gh.where == LOC_HAND) {
-                h.gen = true; h.src = gh.src; h.turn = gh.turn; h.wx = gh.wx;
+                h.gen = true; h.src = gh.src; h.turn = gh.turn; h.wx = gh.wx; h.conv = gh.how == HOW_CONVERT;
                 if (h.name.empty()) h.name = gh.name;
                 break;
             }
@@ -2848,6 +3118,7 @@ struct HandGroup {
     int n = 0;
     int why = -1;                // HG_NAMED：KnownWhy（-1 = 卡面指定的衍生牌）
     bool gen = false;            // HG_NAMED：是否局内生成
+    bool conv = false;           // src 是执行转换的卡
     int turn = -1;               // 最近一张的生成回合
     int wx = WX_NONE;            // HG_DERIVED：天气牌系别（同来源不同系别分开）
 };
@@ -2857,9 +3128,10 @@ static std::vector<HandGroup> group_hand(const std::vector<HandSlot>& slots) {
     for (const auto& h : slots) {
         if (!h.name.empty()) {
             auto it = std::find_if(named.begin(), named.end(), [&](const HandGroup& x) {
-                return x.name == h.name && x.gen == h.gen && x.src == h.src; });
+                return x.name == h.name && x.gen == h.gen && x.src == h.src && x.conv == h.conv; });
             if (it == named.end()) {
                 HandGroup x; x.kind = HG_NAMED; x.name = h.name; x.src = h.src; x.why = h.why; x.gen = h.gen; x.turn = h.turn;
+                x.conv = h.conv;
                 named.push_back(x);
                 it = named.end() - 1;
             }
@@ -2867,9 +3139,9 @@ static std::vector<HandGroup> group_hand(const std::vector<HandSlot>& slots) {
             it->turn = std::max(it->turn, h.turn);
         } else if (h.gen) {
             auto it = std::find_if(derived.begin(), derived.end(), [&](const HandGroup& x) {
-                return x.src == h.src && x.wx == h.wx; });
+                return x.src == h.src && x.wx == h.wx && x.conv == h.conv; });
             if (it == derived.end()) {
-                HandGroup x; x.kind = HG_DERIVED; x.src = h.src; x.gen = true; x.wx = h.wx;
+                HandGroup x; x.kind = HG_DERIVED; x.src = h.src; x.gen = true; x.wx = h.wx; x.conv = h.conv;
                 derived.push_back(x);
                 it = derived.end() - 1;
             }
@@ -3092,7 +3364,9 @@ static void draw(HDC hdc, RECT& rc) {
                     }
                 }
             }
-            std::wstring from = h.src.empty() ? L"" : (h.exact ? L"来自 " : L"推测来自 ") + card_label(h.src, 0);
+            std::wstring from = h.src.empty() ? L""
+                              : h.how == HOW_CONVERT ? L"由 " + card_label(h.src, 0) + L" 转换"
+                              : (h.exact ? L"来自 " : L"推测来自 ") + card_label(h.src, 0);
             std::wstring sub = h.wx && h.name.empty() ? preview + (from.empty() ? L"" : L" · " + from)   // 天气：选项最要紧，放前面
                              : h.src.empty() ? L"来源未能判断"
                              : from + (preview.empty() ? L"" : L" · " + preview);
@@ -3110,6 +3384,7 @@ static void draw(HDC hdc, RECT& rc) {
                 extra += h.how == HOW_ORDER ? L"\n来源：本回合出牌顺序与 id 序号（回合×1000+第几张）对齐"
                        : h.how == HOW_FIELD ? L"\n来源：游戏记录的生成者（精确）"
                        : h.how == HOW_SPAWN ? L"\n来源：开发选择时机"
+                       : h.how == HOW_CONVERT ? L"\n来源：转换（执行转换的卡；被转换的原卡不算来源）"
                                             : L"\n来源：按出牌时间推测（可能不准）";
             if (id_generated(h.id))
                 extra += L"\n第 " + std::to_wstring(id_gen_turn(h.id)) + L" 回合第 " + std::to_wstring(id_gen_seq(h.id))
@@ -3127,7 +3402,8 @@ static void draw(HDC hdc, RECT& rc) {
         sc.y += RH + 5;
         if (!sc.visible(r)) return;
         std::wstring badge = k.pos == 1 ? L"顶" : k.pos > 0 ? (L"顶" + std::to_wstring(k.pos)) : L"库";
-        std::wstring sub = join_sub(stats_text(k.atk, k.def), k.pos > 0 ? (L"距牌库顶第 " + std::to_wstring(k.pos) + L" 张") : L"位置未知");
+        std::wstring sub = join_sub(join_sub(src_text(k.src, k.how, k.exact), stats_text(k.atk, k.def)),
+                                    k.pos > 0 ? (L"距牌库顶第 " + std::to_wstring(k.pos) + L" 张") : L"位置未知");
         std::wstring nm = k.name.empty() ? L"未知卡牌" : card_label(k.name, k.id);
         list_row(gfx, r, badge, k.pos == 1 ? ui::ACCENT_TXT : ui::NUM, k.name, nm, sub, 58, sc.hot(r) ? 1 : 0);
         tag(gfx, WHY_LBL[k.why], r.X + r.Width - 10, r.Y + RH / 2, k.why != WHY_SEEN);
@@ -3157,11 +3433,19 @@ static void draw(HDC hdc, RECT& rc) {
             Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
             sc.y += RH + GAP;
             if (!sc.visible(r)) continue;
-            std::wstring sub = join_sub(stats_text(e.atk, e.def), e.shuffled ? (L"含局内洗入 " + std::to_wstring(e.shuffled) + L" 张") : L"");
+            std::wstring sub = join_sub(join_sub(join_sub(deck_src_note(e), deck_cost_note(e)), stats_text(e.atk, e.def)),
+                                        e.shuffled ? (L"含局内洗入 " + std::to_wstring(e.shuffled) + L" 张") : L"");
             list_row(gfx, r, L"", ui::NUM, e.name, card_label(e.name, 0), sub, 64, sc.hot(r) ? 1 : 0);
             count_chip(gfx, e.count, r.X + r.Width - 10, r.Y + RH / 2);
             std::wstring extra = L"牌库剩余 " + std::to_wstring(e.count) + L" 张";
             if (e.shuffled) extra += L"（其中局内洗入 " + std::to_wstring(e.shuffled) + L" 张）";
+            if (!deck_cost_note(e).empty()) extra += L"\n当前" + deck_cost_note(e);
+            if (e.gen) {
+                extra += L"\n局内衍生：" + (e.src.empty() ? std::wstring(L"来源未能判断") : src_text(e.src, e.how, e.exact));
+                if (!e.src.empty())
+                    extra += e.how == HOW_CONVERT ? L"（转换配对）" : e.how == HOW_ORDER ? L"（本回合出牌顺序与 id 序号对齐）"
+                           : e.exact ? L"" : L"（按出牌时间推测，可能不准）";
+            }
             sc.hover(r, card_tip(e.name, 0, extra));
             sc.click(r, e.name);
         }
@@ -3484,6 +3768,7 @@ struct OvRow {
     bool strong = false;                   // 标签强调
     int count = 0;                         // >0：右侧显示 ×n 徽章（优先于 right）
     std::string click;                     // 点击打开详情的卡牌（空 = 用 card）
+    int cost = -1;                         // 费用角标：实例的当前费用（≥0 时优先于卡面费用）
     float height() const {
         return kind == SECTION ? ov::SEC_H : kind == NOTE ? ov::NOTE_H
              : (sub.empty() ? ov::ROW_H : ov::ROW_SUB_H) + ov::ROW_GAP;
@@ -3506,7 +3791,7 @@ static OvRow ov_top_row(const KnownRow& k) {
     r.badge_c = k.pos == 1 ? ui::ACCENT_TXT : ui::NUM;
     r.card = k.name;
     r.name = k.name.empty() ? L"未知卡牌" : card_label(k.name, k.id);
-    r.sub = stats_text(k.atk, k.def);
+    r.sub = join_sub(src_text(k.src, k.how, k.exact), stats_text(k.atk, k.def));
     r.right = WHY_LBL[k.why];
     r.strong = k.why != WHY_SEEN;
     return r;
@@ -3592,8 +3877,10 @@ static OvData ov_collect() {
             OvRow r;
             r.card = e.name;
             r.name = card_label(e.name, 0);
-            r.sub = join_sub(stats_text(e.atk, e.def), e.shuffled ? L"含局内洗入 " + std::to_wstring(e.shuffled) + L" 张" : L"");
+            r.sub = join_sub(join_sub(join_sub(deck_src_note(e), deck_cost_note(e)), stats_text(e.atk, e.def)),
+                             e.shuffled ? L"含局内洗入 " + std::to_wstring(e.shuffled) + L" 张" : L"");
             r.count = e.count;
+            r.cost = e.cost;
             rows.push_back(r);
         }
         if (tr.my_deck.empty()) rows.push_back(ov_note(L"牌库已空"));
@@ -3632,7 +3919,9 @@ static OvData ov_collect() {
                 r.card = h->name;          // 只有卡名可确定时才有卡图
                 r.name = !h->name.empty() ? card_label(h->name, h->id) : L"未知衍生牌";
                 if (h->name.empty()) r.click = h->src;   // 卡名未知：点开来源卡看可能的卡牌
-                r.sub = h->src.empty() ? L"来源未能判断" : ((h->exact ? L"来自 " : L"推测来自 ") + card_label(h->src, 0));
+                r.sub = h->src.empty() ? L"来源未能判断"
+                      : h->how == HOW_CONVERT ? L"由 " + card_label(h->src, 0) + L" 转换"
+                      : ((h->exact ? L"来自 " : L"推测来自 ") + card_label(h->src, 0));
                 rows.push_back(r);
             }
         }
@@ -3671,12 +3960,14 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
     float t = h - 10;
     Gdiplus::RectF tile(cx, y + 5, t, t);
     card_tile(g, r.card, tile, 6, k);
-    if (const CardDetail* d = r.card.empty() ? nullptr : detail_of(r.card))
-        if (d->cost >= 0) {                     // 费用角标压在卡图左下角
+    if (const CardDetail* d = r.card.empty() ? nullptr : detail_of(r.card)) {
+        int cost = r.cost >= 0 ? r.cost : d->cost;
+        if (cost >= 0) {                        // 费用角标压在卡图左下角；被效果改过的用绿色
             Gdiplus::RectF cc(tile.X - 2, tile.Y + t - 13, 15, 14);
-            fill_round(g, cc, 4, ui::ACCENT);
-            text(g, std::to_wstring(d->cost), cc, 9.5f, ui::WHITE, true, 1);
+            fill_round(g, cc, 4, r.cost >= 0 && d->cost >= 0 && r.cost != d->cost ? ui::OK : ui::ACCENT);
+            text(g, std::to_wstring(cost), cc, 9.5f, ui::WHITE, true, 1);
         }
+    }
     float rw = r.count > 0 ? 44.f : r.right.empty() ? 8.f : text_width(g, r.right, 10, true) + 22;
     float nx = cx + t + 8, nw = x + w - nx - rw;
     if (r.sub.empty()) {
@@ -3945,7 +4236,7 @@ static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, cons
         } else if (named) {
             text(g, card_label(hg.name, 0), Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17 - cost_w, 22), 13, ui::TITLE, true);
             if (hg.gen && !hg.src.empty())
-                text(g, L"由 " + card_label(hg.src, 0) + L" 衍生", Gdiplus::RectF(s.X + 11, s.Y + 29, s.Width - 17, 18),
+                text(g, L"由 " + card_label(hg.src, 0) + (hg.conv ? L" 转换" : L" 衍生"), Gdiplus::RectF(s.X + 11, s.Y + 29, s.Width - 17, 18),
                      10, ui::BODY);
         } else if (hg.wx) {                     // 天气牌：系别公开，给出该系三种可能
             text(g, std::wstring(WX_NAMES[hg.wx]) + L"天气牌", Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17, 20), 12.5f,
@@ -3953,7 +4244,7 @@ static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, cons
             text(g, weather_options_label(hg.wx, false), Gdiplus::RectF(s.X + 11, s.Y + 26, s.Width - 17, 20), 10,
                  ui::BODY, false, 0, true);
         } else {
-            std::wstring t = hg.src.empty() ? L"局内衍生的卡牌（来源未知）" : (L"由 " + card_label(hg.src, 0) + L" 衍生的卡牌");
+            std::wstring t = hg.src.empty() ? L"局内衍生的卡牌（来源未知）" : (L"由 " + card_label(hg.src, 0) + (hg.conv ? L" 转换的卡牌" : L" 衍生的卡牌"));
             text(g, t, Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17, 40), 12, ui::LIGHT_TXT, true, 0, true);
         }
         // 底部：依据标签 + 数量
@@ -5714,6 +6005,103 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 check(exact, "spawner field: exact source overrides time window");
                 check(!leak, "spawner field: hidden spawner name not leaked");
+            }
+            // ---- 转换：新牌归执行转换的卡，被转换的原卡不是来源 ----
+            {
+                DeckWatch dw;
+                MatchTracker mt;
+                Snapshot q; q.local_side = 0; q.match_key = 0x83; q.turn = 1;
+                q.deck_ids_left = deck_of(1, 12);
+                q.deck_ids_right = deck_of(100, 12);
+                q.zones[1][LOC_HAND] = {{150, "card_event_pams", 0, false}, {151, "card_event_retribution", 1, false}};
+                auto upd = [&] { dw.observe(q); mt.update(make_tracker_view(q, TOP_FRONT, &dw)); };
+                upd();
+                // 我方回合：我方四号坦克歼击车把对方手牌里的信使队转换为“生产”（原卡进弃牌区，新 id 进手牌）
+                q.turn = 5; q.local_turn = 1;
+                q.zones[0][LOC_HQ] = {{20, "card_unit_jagdpanzer_iv", 0, true}};
+                upd();
+                q.zones[1][LOC_HAND] = {{151, "card_event_retribution", 0, false}, {5003, "card_event_production", 1, false}};
+                q.zones[1][LOC_GRAVE] = {{150, "card_event_pams", 0, true}};
+                upd(); upd();
+                bool by_conv = false, by_orig = false, named = false;
+                for (const auto& h : mt.gen_hints)
+                    if (h.id == 5003) {
+                        by_conv = h.src == "card_unit_jagdpanzer_iv" && h.how == HOW_CONVERT;
+                        by_orig = h.src == "card_event_pams";
+                        named = h.name == "card_event_production";
+                    }
+                check(by_conv && !by_orig, "convert: new card attributed to the converting card, not the converted original");
+                check(named, "convert: fixed result (Production) known to the player");
+                bool orig_play = false;
+                for (const auto& p : mt.plays) if (p.id == 150) orig_play = true;
+                check(!orig_play, "convert: converted original is not counted as a play");
+                // 对方回合：对方正常打出生成牌（离开手牌进弃牌区 + 新牌进手牌），场上的歼击车不算转换
+                q.turn = 6; q.local_turn = 0;
+                upd();
+                q.zones[1][LOC_HAND] = {{5003, "card_event_production", 0, false}, {6001, "card_event_retribution1", 1, false}};
+                q.zones[1][LOC_GRAVE].push_back({151, "card_event_retribution", 1, true});
+                upd(); upd();
+                bool wrong = false, right = false;
+                for (const auto& h : mt.gen_hints)
+                    if (h.id == 6001) { wrong = h.how == HOW_CONVERT; right = h.src == "card_event_retribution"; }
+                check(right && !wrong, "convert: ordinary generator play on the owner's turn is not taken as a conversion");
+                // 对方回合：对方打出的生成指令被我方 HMS 权杖号反制、转换为“计划”返回其手牌
+                q.turn = 7;
+                q.zones[1][LOC_HAND].push_back({152, "card_event_retribution", 2, false});
+                upd();
+                q.zones[1][LOC_HAND].pop_back();
+                q.zones[1][LOC_HAND].push_back({7001, "card_event_plan", 2, false});
+                q.zones[1][LOC_GRAVE].push_back({152, "card_event_retribution", 2, true});
+                q.zones[0][LOC_GRAVE] = {{30, "card_event_hms_spectre", 0, true}};
+                upd(); upd();
+                bool spectre = false;
+                for (const auto& h : mt.gen_hints)
+                    if (h.id == 7001) spectre = h.src == "card_event_hms_spectre" && h.how == HOW_CONVERT && h.name == "card_event_plan";
+                check(spectre, "convert: countered order converted by my countermeasure -> source is the countermeasure");
+            }
+            // ---- 我方牌库：从低费到高费；被效果改过的费用（信使队开发的牌为 0）按实例费用显示、单独计数 ----
+            {
+                MatchTracker mt;
+                Snapshot q; q.local_side = 0; q.match_key = 0x84; q.turn = 3;
+                auto mk = [](int32_t id, const char* n, int cost) { ZoneCard c{id, n, 0, false}; c.cost = cost; return c; };
+                q.zones[0][LOC_DECK] = {mk(1, "card_event_anzac_spirit", 8), mk(2, "card_event_aans", 3),
+                                        mk(3, "card_event_pams", 1), mk(2001, "card_event_aans", 0)};
+                q.deck_ids_left = q.zones[0][LOC_DECK];
+                q.deck_ids_right = deck_of(100, 12);
+                mt.update(make_tracker_view(q, TOP_FRONT, nullptr));
+                const auto& d = mt.my_deck;
+                bool order = d.size() == 4 && d[0].name == "card_event_aans" && d[0].cost == 0 && d[1].name == "card_event_pams"
+                          && d[2].name == "card_event_aans" && d[2].cost == 3 && d[3].name == "card_event_anzac_spirit";
+                check(order, "my deck: sorted by cost low -> high, cost-0 developed copy listed separately at its real cost");
+                check(!d.empty() && deck_cost_note(d[0]) == L"花费 0（卡面 3）" && d.size() > 2 && deck_cost_note(d[2]).empty(),
+                      "my deck: changed cost noted, unchanged cost not");
+            }
+            // ---- 我方牌库里的衍生牌：显示来源；与同名的开局套牌分行 ----
+            {
+                DeckWatch dw;
+                MatchTracker mt;
+                Snapshot q; q.local_side = 0; q.match_key = 0x85; q.turn = 1;
+                auto mk = [](int32_t id, const char* n, int cost) { ZoneCard c{id, n, 0, false}; c.cost = cost; return c; };
+                q.zones[0][LOC_DECK] = {mk(1, "card_event_anzac_spirit", 8), mk(7, "card_event_cup_of_tea", 1)};
+                q.deck_ids_left = q.zones[0][LOC_DECK];
+                q.deck_ids_right = deck_of(100, 12);
+                q.zones[0][LOC_HAND] = {mk(5, "card_event_pams", 1)};
+                auto upd = [&] { dw.observe(q); mt.update(make_tracker_view(q, TOP_FRONT, &dw)); };
+                upd();
+                q.turn = 4; q.local_turn = 1;
+                upd();
+                q.zones[0][LOC_HAND].clear();
+                q.zones[0][LOC_GRAVE] = {mk(5, "card_event_pams", 1)};
+                q.zones[0][LOC_DECK].push_back(mk(4001, "card_event_cup_of_tea", 0));
+                q.deck_ids_left = q.zones[0][LOC_DECK];
+                upd(); upd();
+                const DeckEntry *base = nullptr, *dev = nullptr;
+                for (const auto& e : mt.my_deck)
+                    if (e.name == "card_event_cup_of_tea") (e.gen ? dev : base) = &e;
+                check(base && dev && base->count == 1 && dev->count == 1 && dev->cost == 0,
+                      "my deck: developed copy listed apart from the starting-deck copy");
+                check(dev && dev->src == "card_event_pams" && dev->exact && deck_src_note(*dev) == L"来自 警察辅助信使队"
+                      && base && deck_src_note(*base).empty(), "my deck: developed card shows its source");
             }
             // ---- 出牌顺序 × id 序号对齐 ----
             {

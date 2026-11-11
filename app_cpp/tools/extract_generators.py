@@ -173,12 +173,76 @@ def with_stages(g, r, text, details):
     return g
 
 
+def sync_stats(cards, path):
+    """用游戏类默认对象的数值校正 card_details.json（底稿来自网站卡牌库 cards.db，可能落后于游戏的平衡更新，
+    如第 2 西非旅 1 费 1/2 → 2 费 1/3）。只改费用 / 攻防 / 行动费用，卡面文字仍是底稿的。
+    cipher ≠ 0 的类默认对象数值是加密的，跳过；底稿里攻防 / 行动费用为 -1（指令等）的保持 -1。
+    → 返回改动列表 [(卡名, 字段, 旧值, 新值)]"""
+    details = json.load(open(path, encoding="utf-8"))
+    changed = []
+    for c in cards:
+        d = details.get(c["name"])
+        if not d or c.get("cipher"):
+            continue
+        for field, key in (("cost", "kredits"), ("atk", "attack"), ("def", "defense"), ("op", "op")):
+            new = c.get(key)
+            if new is None or new < 0 or d.get(field, -1) < 0 or d[field] == new:
+                continue
+            changed.append((c["name"], field, d[field], new))
+            d[field] = new
+    if changed:
+        json.dump(details, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=0, sort_keys=True)
+    return changed
+
+
+def converters(classes, details):
+    """转换（ConvertCard）：字节码调用 ConvertCard 的卡 → {"into": [卡名常量], "zone": "hand"|"deck"|"board"}。
+    转换后的牌是新实例（新 id，ConvertCard 返回 NewCardIDs），来源是执行转换的这张卡，不是被转换的原卡。
+    into：同一函数里引用的卡名常量（卡面指定的结果）；空 = 结果取决于对局（如“转换为 1 个单位”）。
+    zone：新牌落在哪（卡面文字：提到手牌 → hand，卡组 → deck，否则在战场）；记牌器按它配对“原卡离开 + 新 id 出现”。
+    self：转换的是这张卡自己（蚊式回合结束时互相转换、第 123 步兵团等）。
+    on_play：打出（反制：触发）时就转换；false = 场上触发型（四号坦克歼击车）。"""
+    out = {}
+    for cn, cls in classes.items():
+        name = cls.get("card", {}).get("name") or cn[:-2]
+        into, hit = set(), False
+        for f in cls["funcs"].values():
+            ns = f.get("names", {}).values()
+            if any(n == "ConvertCard" for n in ns):
+                hit = True
+                into |= {n for n in ns if n.startswith("card_")}
+        if not hit:
+            continue
+        eff = (details.get(name, {}).get("text") or "").split("\n\n")[0]
+        zone = None
+        for sent in [s for s in re.split(r"(?<=[。；])", eff) if "转换" in s] + [eff]:   # 先看“转换”那一句
+            if "手牌" in sent or "手中" in sent:
+                zone = "hand"
+            elif "卡组" in sent:
+                zone = "deck"
+            if zone:
+                break
+        zone = zone or "board"
+        # 自我转换：“将本单位转换为…”，或没有宾语的“…时，转换为…”（蚊式、远距离交战）
+        sents = [s for s in re.split(r"(?<=[。；])", eff) if "转换" in s]
+        self_conv = any("本单位转换" in s or (re.search(r"(^|[，。；])转换为", s) and "将其" not in s) for s in sents)
+        # 打出时就转换：指令 / 反制（反制在触发时才公开），或单位的“部署：”效果；其余单位是场上触发的（四号坦克歼击车）
+        typ = details.get(name, {}).get("type", "")
+        on_play = typ in ("指令", "反制") or eff.lstrip().startswith("部署：")
+        out[name] = {"into": sorted(into), "zone": zone, "self": self_conv, "on_play": on_play}
+    return out
+
+
 def main():
     dump = sys.argv[1] if len(sys.argv) > 1 else os.path.join(APP, "live", "card_data.json")
     gpath = os.path.join(APP, "data", "generators.json")
     gens = json.load(open(gpath, encoding="utf-8"))
-    details = json.load(open(os.path.join(APP, "data", "card_details.json"), encoding="utf-8"))
     classes, sym, cards = load_dump(dump)
+    dpath = os.path.join(APP, "data", "card_details.json")
+    synced = sync_stats(cards, dpath)
+    print("card_details: %d stat fields synced from game data%s" % (
+        len(synced), "".join("\n  %s %s %d -> %d" % x for x in synced)))
+    details = json.load(open(dpath, encoding="utf-8"))
     by_name = {c["name"]: c for c in cards}
     # 卡池里的牌用游戏内部名；card_details 里没有的（新卡）用 CDO 的费用排序
     for c in cards:
@@ -261,6 +325,10 @@ def main():
         out[cid] = with_stages(g, r, text, details)
 
     json.dump(out, open(gpath, "w", encoding="utf-8"), ensure_ascii=False, indent=1, sort_keys=True)
+    conv = converters(classes, details)
+    json.dump(conv, open(os.path.join(APP, "data", "converters.json"), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1, sort_keys=True)
+    print("converters: %d" % len(conv))
     # reserved 的卡（类默认对象 isReserved；含变体）：记牌器据此从我方卡组判断是否在预备模式
     reserved = sorted(c["name"] for c in cards if c["reserved"] == 1)
     json.dump(reserved, open(os.path.join(APP, "data", "reserved.json"), "w", encoding="utf-8"), indent=0)
