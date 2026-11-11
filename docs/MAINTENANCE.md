@@ -85,10 +85,74 @@ BP_Logic_C:             GameStateRef=2640 LocalPlayerSide=1489
 明牌语义（`--diag-revealed` 核对）：情报揭示的对方手牌明牌置的是 `cardSeen`，`isRevealed` 保持 0；
 记牌器对对方手牌按 `isRevealed || cardSeen` 判定明牌（`main.cpp` 的 `opp_hand_shown`）。
 
+### 对局状态 / 战斗字段（对局记录用，仅反射，无兜底常量）
+
+2026-11-11 用 `--diag-battle 1800` 观察两局真实对局确认的语义（偏移为当时的反射值）：
+
+```
+BP_Logic_C:   winnerSide(Enum)=1280        MatchFinished 置位的同一帧写入胜方（ESideEnum）；回菜单清零
+              PreGameState(Byte)=1488      1 菜单 · 2 开场 · 3 调度 · 4 对战
+              activeSide / mySide / enemySide 也存在；kreditsValidate_* 在菜单里是无意义值，不用
+BP_GameState_Battle_C:
+              IsLocalClientTurn(Bool)=1664 与回合号同帧翻转，作为 turn 事件的 active
+              startingSide(Enum)=1640      先手方；第 1 回合属于先手方（调度也在第 1 回合内）
+              Left/RightMainFaction=1643/1644, Left/RightAllyFaction=1641/1642（EFactionEnum）
+              HQ_DamagedThisTurn_Left/Right=1200/1204   本回合该方总部累计受伤，回合开始清零
+              DestroyedCardsIDs_Left/Right=1128/1144    TArray<int32>，按归属方的被摧毁卡牌 id
+BaseCardObject:
+              maxAttack=676 maxDefense=680  卡面攻防上限，随增益 / 减益变化
+              attack=108 defense=116        基础值：单位或总部受伤都不变（总部卡 defense 恒为 20）
+              attackCountThisTurn=644       攻击时 +1，回合开始清零 → 攻击事件
+              CurrentTarget(Object)=688     我方瞄准时反复设置 / 清空，攻击那一帧指向目标；对方攻击时始终为空
+```
+
+费用（2026-11-11 `--diag-find-prop kredit` 找到、待对局实测）：
+`BP_Widget_Battle_HUD_C.myLastKreditVisuals / enemyLastKreditVisuals`（界面显示的双方费用，读取层随 Logic 扫描找实例）；
+`W_BattleKredit_C.KreditsValue / maxKreditsValue`（每方一个控件）；原生结构体 `MatchState.kredits_left/right、
+max_kredits_left/right`（只见于结构体定义，未找到持有它的对象）。`BaseCardObject.kredits` 是手牌里的当前费用，
+进场后实测为 0，所以出牌费用要取上一帧手牌里的值。`GS.OperationKreditsSpentThisTurn` 是行动方本回合单位行动费用。
+`find_class` 现在也认 `WidgetBlueprintGeneratedClass`（控件类只在进入对局后加载）。
+
+费用实测（两局）：`myLastKreditVisuals` / `enemyLastKreditVisuals` 与界面一致、包含加费效果；回合开始时先是 0，
+2~4 秒后才跳到满费（动画），回合结束时归 0。对局记录用规则推算补这段延迟，界面值稳定后校正。
+
+血量：`BaseCardObject.defense` / `maxDefense` 受伤都不变。当前血量在显示层：
+`BP_BoardCard_C`（场上每张牌一个，含总部卡；`CardID`、`damage queue`）的伤害队列元素 `damageQueueStruct`
+（UserDefinedStruct，字段名带 GUID 后缀，按前缀匹配）：
+
+```
+DisplayTime_2(double)@0  Amount_5(int)@8  bPositive_8(bool)@12  NewValue_11(int)@16  damageTime_14(double)@24
+type_17(FString)@32  skipSetDefense_19(bool)@48  attackerID_22(int)@52  wasShock_24(bool)@56   结构体大小取 +0x58
+```
+
+实测条目在受伤动画时出现、约 5 秒后清空，`NewValue` 是结算后的血量，`attackerID` 是造成伤害的卡牌。
+`type` 实测三种：`damage`（受伤）、`gain`（加血 / 防御增益，如指令 +1 防御、总部维修）、`set`（防御被设为某值）；
+`bPositive` 在 gain 时也是 0，不可靠。
+
+HUD 实例：内存里可能同时有上一局残留的 `BP_Widget_Battle_HUD_C`（实测一局全程读到 0 就是读到了旧实例），
+读取层保留所有实例、每帧都读，取数值最近变化过的那个。
+
+读数稳定性：一局里约 40% 的帧因“两次读数不一致”被跳过（动画期间卡牌对象在变）。攻击计数在回合开始清零，
+回合末的攻击可能整段落在不稳定帧里，对局记录用反击伤害（`hp` 的 `by_id`）补推断。
+`BP_BoardCard_C` 与卡牌 id 没有映射，读取层扫对象表找实例（约 0.25s）：场上出现没见过的 id 时重扫（≤ 每 2 秒），
+另每 20 秒兜底重扫一次；`tmpBeforeDefense` 实测不变，没用。原生结构体 `MatchState`
+（`kredits_*`、`max_kredits_*`、`fatigue_damage_*`、`Cards` 字符串）只见定义，未找到持有它的对象。
+
+尚未找到：玩家当前 Kredits 的逻辑层字段（目前用界面值）（受伤不改 defense / maxDefense，可能存在 `buffsFromCards` 或界面层对象里）、
+玩家当前 Kredits。`FatigueDamageLeft/Right`（1500/1496）是该方下一次疲劳伤害，受到一次疲劳后 +1；
+除了牌库抽空，有卡牌效果会让自己受疲劳伤害，所以牌库未空时也会变化（对局记录的 `fatigue` 事件）。
+总部满血取总部卡（card_location_*）的 `maxDefense`（开局 20），剩余血量只能按 `HQ_DamagedThisTurn_*` 的增量估算。
+闪击单位（如喀秋莎）打出后立刻攻击时，位置变化和 `attackCountThisTurn` 增加会落在同一帧，这是真实的攻击。
+打出指令 / 带部署效果的单位时，`CurrentTarget` 是所选目标（实测：指令的增益目标、对方指令的摧毁目标）。
+`BP_BattleLog_Card_C`（游戏内战斗日志条目，带 `battlelogEntries`）和 `BP_PlayerMoves_C`（动作队列）
+可能给出完整的动作与目标，值得后续用 `--diag-props` / `--diag-classes` 继续看。
+
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
 
 ```
 ESideEnum:          NotAvailable=0 left=1 right=2
+EFactionEnum:       NotAvailable=0 Germany=1 Britain=2 Japan=3 Soviet=4 USA=5 France=6 Italy=7
+                    Poland=8 Finland=9 Anzac=10 Allies=11 Neutral=12
 ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Right=4
                     Board_HQLeft=5 Board_HQRight=6 Board_Frontline=7 Discard=8 Deck=9
 ```
@@ -103,6 +167,9 @@ ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Rig
 - 卡牌对象是蓝图子类 `card_xxx_C`：判定要沿 SuperStruct 继承链做 instance-of，
   比较类指针相等会全部被拒。
 - 换局后旧 GameState 可能残留，同时存在多个。按“未结束优先 + 回合数最大 + 对象较新”打分选取。
+- 新一局的 GameState 可能复用上一局的对象地址（`match_key` 不变），而卡牌实例 id 每局从小号重编，残留的置顶 / 洗入
+  记录会按 id 套到新局的牌上。`MatchEdge`（`DeckWatch` / `MatchTracker` 共用）在对局帧上另看：回合倒退、我方换边、
+  上局已结束而这一帧回到开局回合，任一成立即视为换局。
 - 对局中卡对象会随出牌/死亡/GC 变化：单卡失效只跳过；整帧连读两次一致才采用；
   整帧失败时保留上一帧（不闪空）。
 - `LocalPlayerSide == NotAvailable` 表示不在对局中，此时不显示任何牌。
@@ -115,3 +182,58 @@ ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Rig
   需要补充这两处数据。卡图可用 `python app_cpp/tools/fill_card_art.py` 从 `assets/cards_by_set`
   （网站卡面 AVIF，需 Pillow ≥ 11.3）自动补齐：裁出插画区域缩成 128×128，只写缺失的，不覆盖已有。
   先用 `--dry-run` 看匹配、`--check` 估计中文名匹配的准确率。仍缺图的多为战役 / 教程 / AI 专用卡，网站上没有。
+
+## 6. 生成候选池（蓝图字节码）
+
+开发 / 随机 / 三选一的候选不是静态数据：卡牌蓝图里的 `possibleCards` 等数组在类默认对象和实例里都是空的，
+出牌时才由蓝图函数（多数叫 `GetChooseSpawnCards`）遍历 `BP_CardFunctions_C.GetAllActiveStaticCards` 逐张筛选。
+筛选规则在字节码里，`tools/extract_generators.py` 离线解释它生成 `data/generators.json`：
+
+```
+UStruct:    Children(UField*) @+0x48   Script TArray<uint8> @+0x60（内存里：对象 / 属性引用为 8 字节指针）
+UField:     Next @+0x28
+FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，只作参考）
+```
+
+- `--dump-card-data <json>` 导出全部 `card_*` 蓝图类：类默认对象上的卡牌属性（Type / faction / kredits / attack /
+  defense / rarity / cardSet / isReserved / GameplayTags 等，即静态卡池）、父类、每个函数的字节码与其中的 FName 常量、
+  字节码引用的指针符号表。只读类与类默认对象，不读对局实例。
+- `tools/kismet.py` 反汇编（UE5 EExprToken），`tools/kismet_pools.py` 对每张静态卡执行循环体：任一路径能
+  `Array_Add` 进数组即为候选。离线不可知的条件（来源方主国 `GetMainNationForSide`、JSON 字段、对局状态）
+  两条分支都走，结果为上界，记 `dynamic`。卡名常量按数据流追到 `SpawnCardIn{Hand,Deck}BySide` 的卡名参数。
+- `BaseCardObject.IsTank` 等是原生函数，语义按 `ETypeEnum`（location=1 order=2 tank=3 fighter=4 bomber=5
+  infantry=6 artillery=7 antiair=8 antitank=9 tankdestroyer=10 gotcha=11）实现；`getTotalKreditCost` /
+  `getAndDecryptKredit` 取类默认对象的 `kredits`（类默认对象上不加密，cipher 基本为 0）。
+- `GetAllActiveStaticCards(includeNotAttainable, includeReserved)`（字节码实测）：卡组 1 / 8–10 / 12 / 13 / 15–21
+  收录；2–7 只在 includeNotAttainable 时收录（调用处都传 false）；0 / 11 / 14 / 22 不收录。reserved 的牌只在
+  includeReserved 时收录，调用处传的是来源卡自己的 `IsCardReserved`。类默认对象的 `isReserved` 与网站数据一致
+  （1238 张里只有 6 张不同，都是 stem 对错卡）。
+- 老兵卡（`*_vet`）的类没有函数，沿用本体的结果。只放到战场的生成不收录（战场是公开区）。
+- 实测例：闪击战法 = 德国坦克且总花费 ≤3，竞争战法 = ≥4（4 费坦克归竞争战法）；贝克街分队第一次开发 =
+  英国且带 `subtype.commando` 标签或 6 张指名伞兵，第二次 = 英国指令；PZL.37 = 波兰流亡牌（`IsExile`）。
+- **多段开发**（贝克街分队、直布罗陀巨岩、英国太平洋舰队）：`GetChooseSpawnCards` 开头读 JSON `oneChosen`，
+  `if not found jump X`——没找到（第 1 段）走偏移 ≥ X 的部分，找到（第 2 段）走前半部分。`develop_stages()` 按
+  语句偏移把候选池循环 / `GetStaticCard` 指名的牌分到两段，`stage_labels()` 按“开发”拆卡面得到每段说明，写入
+  `generators.json` 的 `stages`（`[{label, cands, rcands}]`，`count` 至少为段数）→ `card_details.inc` 的
+  `kCardGenStages`。界面（`gen_stages`）分段查看；合并的 `cands` 仍用于归因。直布罗陀巨岩开发的是对局中卡组里的牌
+  （`GetAllCards`），只有说明、没有候选。
+- 规则说明（note）与段说明以**出牌方**为主语（“出牌方对手卡组”），因为双方都可能打出同一张牌。
+
+### 预备模式
+
+客户端的 `IsCardReserved`（`NotifyCheckCardReserved` → `BP_Logic_C.HandleCheckCardReserved` →
+`UtilityFunctions.IsCardReserved`）不看对局模式：先查 `KardsSession.cards_reserve_changes`（服务器下发的轮换计划，
+`to_be_reserved` / `coming_back` + `activation_date`），没有命中就取静态卡的 `isReserved`
+（`BP_Logic_C.LoadAllStaticCards` 用 `SpawnObject` 从卡牌类生成静态卡，不改写该字段）。
+但预备模式的对局里，服务器下发的开发 / 随机结果会有 reserved 的牌，与来源卡是否 reserved 无关，所以：
+
+- `extract_generators.py` 对非 reserved 的来源卡再按“静态卡池收录 reserved”算一遍，多出来的记为 `rcands`；
+  全部 reserved 卡名写入 `data/reserved.json` → `card_details.inc` 的 `kReservedCards`。
+- 记牌器（`MatchTracker.reserve_mode`）：我方开局牌（id < 1000，含总部）里出现 reserved 的牌即判定为预备模式
+  （标准模式的卡组不能带 reserved 牌），本局保持，换局重判；`g_reserve_mode` 为真时 `gen_cands` 并入 `rcands`
+  （界面标注“预备”，`snapshot.json` 输出 `reserve_mode`）。我方卡组没有 reserved 牌时按规则池显示。
+- 模式字段候选（尚未确认取值）：`KardsGameInstance2.MatchType`（菜单里为空）、`WBP_NUI_Playbar_C.SelectedGameMode`。
+- `BP_Logic_C.LoadAllStaticCards` 有一套服务器开关的热修机制：配置 `use_bal_edits` 为真且存在 `<卡名>_bal` 类时，
+  静态卡改用该类生成（再把 `Name` / `cardSet` 设回本体，玩家看不到区别）。2026-11 的客户端里没有任何 `_bal` 卡牌类
+  （旧卡名表里的 166 个 `_bal` id 是早期版本的），这条分支不生效。将来若再出现 `_bal` 类，`--dump-card-data`
+  会把它们一起导出，届时候选池的费用等条件应改用 `_bal` 类的数值。
