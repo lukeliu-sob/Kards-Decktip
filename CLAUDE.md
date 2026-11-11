@@ -87,3 +87,8 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 - 只有 `DeckWatch` 和 `make_tracker_view` 可以读原始 `Snapshot`；`Snapshot.ally_faction`、`damage` 等过滤后仍留在 `TrackerView.s` 里的字段含隐藏信息，用前先判断可见性。
 - side 下标有四套编码（ESideEnum 1/2、左右下标 0/1、`local_side`、我 / 对方），`zones[1]` 不一定是对方——用 `v.mine` / `v.opp`。见 `docs/DATA_STRUCTURES.md` 第 0 节。
 - 单翻译单元：`main.cpp` 里的定义只能被后面的代码使用，新函数放在第一个使用者之前。
+
+## 版本号
+
+- 当前版本写在两处：`app_cpp/main.cpp` 的 `APP_VERSION`（侧栏底部显示）和 `README.md` 顶部“当前版本”，两处保持一致。发布包命名为“记牌器V2.x.zip”。
+- 完成一项面向用户的功能 / 修复后，汇报时提示用户是否推进版本号（如 V2.4 → V2.5），给出建议的新版本号；用户同意后再同时改这两处，不要自行改版本号。

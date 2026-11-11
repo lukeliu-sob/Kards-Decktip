@@ -2077,6 +2077,8 @@ static std::vector<UiButton> g_buttons;        // 逻辑坐标；仅 UI 线程�
 static Gdiplus::PointF g_mouse(-1, -1);        // 逻辑坐标
 static float g_scale = 1.0f;                   // DPI / 96
 static bool g_topmost = false;
+// 项目版本（发布包“记牌器V2.x”）；侧栏底部显示。发布新版本时改这里和 README 顶部
+static const wchar_t* APP_VERSION = L"V2.4";
 static bool g_overlay_on = true;              // 游戏内叠加层开关（主窗口按钮 / Ctrl+Shift+K）
 
 static void round_rect_path(Gdiplus::GraphicsPath& p, Gdiplus::RectF r, float rad) {
@@ -2813,7 +2815,7 @@ static void draw(HDC hdc, RECT& rc) {
                                          L"不抢游戏焦点；仅在游戏处于前台时显示\n快捷键 Ctrl+Shift+K"});
     }
     add_button(gfx, Gdiplus::RectF(32, H - 92, 156, 34), g_topmost ? L"已置顶" : L"窗口置顶", BTN_TOPMOST, g_topmost);
-    text(gfx, L"V5 · 250 ms 实时刷新", Gdiplus::RectF(18, H - 52, 184, 20), 10, ui::SMALL, false, 1);
+    text(gfx, std::wstring(APP_VERSION) + L" · 250 ms 实时刷新", Gdiplus::RectF(18, H - 52, 184, 20), 10, ui::SMALL, false, 1);
 
     // ---- 标题区 ----
     text(gfx, g_page == PAGE_OVERLAY ? L"悬浮窗" : L"实时记牌", Gdiplus::RectF(cx0, 32, 400, 40), 26, ui::TITLE, true);
