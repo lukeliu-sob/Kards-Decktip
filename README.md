@@ -13,6 +13,7 @@ start.cmd                          启动记牌器（exe 不存在时自动用 M
 app_cpp\bin\KardsReplica.exe       直接运行（不经过 cmd，没有命令行窗口闪一下）
 app_cpp\bin\KardsReplica.exe --demo   用合成数据预览界面，不连接游戏（叠加层铺在主显示器上）
 app_cpp\bin\KardsReplica.exe --no-overlay   启动时关闭游戏内叠加层
+app_cpp\bin\KardsReplica.exe --no-record    不写对局记录（live/matches/）
 ```
 
 - 程序是 GUI 子系统，启动时不弹控制台窗口。
@@ -61,6 +62,7 @@ Kards-Decktip/
     assets/db/              cards.db 卡牌库（网站 id、中英文名与描述），仅供离线提取数据，说明见其 README
     bin/KardsReplica.exe    构建产物
     live/snapshot.json      运行时输出
+    live/matches/*.jsonl    对局记录（每局一个文件）
 ```
 
 ## 记牌器功能
@@ -132,6 +134,64 @@ Kards-Decktip/
     显示；游戏最小化、未连接时隐藏；不在对局时只显示一个小状态条，不显示任何牌。
   - 内容与主窗口同源（`opp_deck_summary` / `opp_hand_slots`，只读已过滤的视图），不增加任何可见信息。
     以 1920×1080 为基准等比缩放。游戏须为窗口化 / 无边框全屏（独占全屏下 Windows 不允许其他窗口覆盖）。
+- **对局记录**（默认开启，`--no-record` 关闭）：每局写一个 `live/matches/<开始时间>.jsonl`，
+  每行一个 JSON 事件，逐帧 flush（程序或游戏崩溃也只丢最后一帧）。由 `MatchRecorder` 逐帧比较**已过滤**的视图生成，
+  信息范围与界面相同：
+  - `header`：客户端、我方左 / 右、接入回合（中途接入 > 1）、先手方 `first`、双方国家 `me_faction` / `opp_faction`
+    （主国 + 盟国）、双方总部、我方手牌与牌库（按卡名汇总）、对方张数与公开区。
+  - `turn`：回合变化，`active`（me / opp，取自 `IsLocalClientTurn`），附双方手牌 / 牌库张数。
+    `turn` 按双方各自的回合计数（第 1 回合是先手方的）。回合号变化那一帧里的动作记到上一回合。
+  - `move`：卡牌换区，`side`（me / opp）、`action`、`id`、`card` / `zh`、`from` / `to`、`slot`（总部 / 前线）、
+    `atk` / `def`（进场时的攻防）、`target_id` / `target_card`（打出时选的目标，如部署效果 / 指令，只给公开目标）、
+    `origin`（deck / generated）、`gen_turn`（生成回合；`turn` 是这次移动发生的回合）。`action`：draw / play（单位进场；
+    指令 / 反制进弃牌堆）/ discard / discard_from_deck / advance / retreat / destroyed / to_hand / to_deck / from_deck /
+    created / removed /
+    mulligan_return / mulligan_draw（调度换牌：退回与换上可能相差一帧，按张数配对）。
+  - `attack`：单位攻击（`attackCountThisTurn` 增加）。闪击单位打出当帧就攻击时带 `just_played: true`，
+    排在它的打出事件之后。`target`：hq / unit / null。`by` 说明目标怎么得到：
+    current_target（我方攻击时游戏的 `CurrentTarget`）、hq_damage（同帧对方总部受伤）、destroyed（同帧唯一被摧毁的
+    敌方公开牌）。对方攻击一个没被摧毁的单位时目标为 null（游戏不给对方攻击的 `CurrentTarget`，当前血量也读不到）。
+  - `hq_damage`：总部受到伤害，`side` 为受伤的一方，`amount`、`turn_total`、`match_total`、`hq_left_est`
+    （总部卡 `maxDefense` 减累计伤害，不扣维修，所以只是估算）；同帧有攻击认领时带 `by_attack`。
+  - `hp`：单位 / 总部血量变化（取自场上卡牌显示层的伤害队列），`kind`：damage（受伤）/ gain（加血、防御增益）/
+    set（防御被设为某值）；`amount`、`change`（带符号的变化，set 为 null）、`hp`（变化后的当前血量，精确值）、
+    `by_id` / `by_card`（造成变化的卡牌，玩家看得到时才给）、总部带 `hq: true`。
+    对方攻击未摧毁的单位时，`attack` 的目标为 null，但被打的单位会有一条 `by_id` 指向攻击者的 `hp`。
+  - 反击推断：攻击动画期间读数常不稳定被跳过，回合结束又把攻击计数清零，回合末的攻击可能漏掉。
+    行动方的单位受到非行动方单位的伤害（= 它攻击后吃了反击）且本回合没记过它的攻击时，补一条
+    `attack`（`by: counter_damage`、`inferred: true`）。要求双方上一帧都在场上、伤害来自单位（指令伤害、
+    弃牌堆里的效果不算），回合开始 3 秒内不推断（上回合的伤害动画会延续过来）；真实攻击计数随后到达且目标相同时
+    不重复记。攻击后不吃反击的情况（如炮兵）补不出来。
+    同一批排队的几条变化，`hp` 写的都是整批结算后的值。
+  - `gap`：读取层短暂断开后重连回同一局，`seconds` 为断开时长；断开期间的变化在之后作为普通事件补出。
+    断开超过 60 秒或回来已是另一局才写 `footer`（`reason: disconnected`）。
+  - `kredits`：费用变化（我方 / 对方各自），`est` 为剩余费用、`slots` 为估算的费用槽、`ui` 为游戏界面显示的值。
+    界面值是真值（含加费效果），但回合开始时有 2~4 秒的补满动画（界面停在 0 或上回合剩下的费用上），
+    所以 `est` 用规则推算补上这段延迟；界面值离开切换时的数值（或 10 秒后）且连续两帧不变，再用它校正 `est`。
+    调度阶段双方界面都是 0，不校正。推算规则：己方第 n 个回合开始时费用槽 =
+    min(n, 12) − `KreditSlotsLost`，费用回满；自己回合内从手牌打出扣卡牌费用（我方取手牌里的 `kredits`，
+    对方取卡牌数据的基础费用；`move` 上的 `cost` 是实际扣的数）、单位行动扣 `OperationKreditsSpentThisTurn` 的增量、
+    我方放下反制扣反制费用。对方手牌减少多于公开出牌时（多半放了反制）带 `uncertain: true`，直到界面值校正。
+    实测（第 1~26 回合）：每次出牌 / 行动的扣费与界面完全一致，偏差只来自加费效果，界面值校正后消除。
+  - `fatigue`：受到疲劳伤害（牌库抽空，或卡牌效果让自己受疲劳），`damage` 为这次的伤害，`next_damage` 为下一次。
+  - `stats`：场上单位攻防变化（`maxAttack` / `maxDefense`，即卡面攻防上限，随增益 / 减益变化；受伤不会改变它）。
+  - `reveal`：对方明牌（情报 / 揭示），`where` 为 hand / deck。
+  - `opp_hidden`：对方手牌 / 牌库张数变化（对方抽牌、洗回只体现在这里）。
+  - `opp_generated`：对方局内生成、进入隐藏区的牌及来源归因（与 snapshot.json 的 `opponent_generated` 同源），
+    归因变化时以 `update: true` 再记一次。
+  - `footer`：`reason`（finished / left_match / next_match / disconnected / app_exit）、最后回合、
+    `result`（win / loss，取自 `winnerSide`；未分胜负时为 null）、`winner`、`hq_damage_taken`（双方总部本局累计受到的伤害，
+    不扣维修）、`hq_left_est`、`hq_hp`（总部精确血量，来自 `damage`；没受过伤为 null）、`end`（hq_destroyed：
+    败方总部血量归零；other：投降 / 超时等）、对方已出牌汇总。`hq_hp` 来自 `hp` 事件；判断 `end` 时以精确血量为准
+    （扣掉“总部已受伤、血量条目还没到”的部分），没有精确值才用累计伤害估算（估算不算回血，会偏低）。
+
+  同一帧内的事件按因果排序：场上单位的攻击 → 调度退回 → 从手牌打出 → 闪击攻击 / 指令造成的总部伤害 / 攻防变化 /
+  疲劳 → 其余移动（生成、摧毁、回手等）。`hq_left_est` 最低为 0（溢出伤害不计成负数）。
+
+  对方隐藏区里的牌不输出 id 和卡名（明牌、曾公开后回到隐藏区的牌除外）；不记录对方牌库顺序，我方牌库也只记进出。
+  限制：250ms 采样，同一帧内多个事件的先后无法区分，“打出后立即结算”这类中间态会合并成一步；
+  单卡连续缺失约 1s 才记 `removed`（去抖）；读数不稳定的帧跳过。血量只在受伤 / 治疗时更新
+  （来自显示层，比逻辑层晚一点，随动画出现）。
 - **不在对局**（LocalPlayerSide=NotAvailable）时不显示任何牌（菜单里残留大量 BaseCardObject）。
 - **界面**：无边框圆角窗口（1180×820，Per-Monitor DPI）、暗色主题（深紫灰底 + 玫瑰粉强调色）、左侧栏
   （标志 / 导航 / 连接状态卡 / 游戏内叠加 / 窗口置顶）、标题区 + 重新连接、圆角卡片、带卡图图标砖的圆角列表行。
@@ -164,7 +224,7 @@ start /wait /b app_cpp\bin\KardsReplica.exe --filter-selftest
 
 | 参数 | 用途 |
 | --- | --- |
-| `--filter-selftest` | 不需要游戏，65 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组） |
+| `--filter-selftest` | 不需要游戏，122 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、对局记录） |
 | `--attach-test` | 连接游戏并打印一次快照摘要 |
 | `--diag-cards` | 只输出牌的分组计数 |
 | `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |
@@ -178,6 +238,9 @@ start /wait /b app_cpp\bin\KardsReplica.exe --filter-selftest
 | `--diag-props <类名>` | 列出类的反射属性 |
 | `--diag-scan [游戏exe]` | 带路径：离线扫描 EXE 的特征码；不带：强制对运行中的游戏做自动定位 |
 | `--diag-layout` | 反射偏移与内置常量对比 |
+| `--diag-classes <子串>` | 列出名字含子串的类及当前实例数（找新字段所在的类） |
+| `--diag-find-prop <子串>` | 在所有类 / 结构体（含蓝图、控件蓝图）自身声明的属性里按名字搜索，输出类、偏移、类型 |
+| `--diag-battle [秒]` | 打印 Logic / GameState / 场上卡牌的对局字段候选值；带秒数时每 250ms 只打印变化（只读全局字段与总部区 / 前线的牌） |
 
 ## 游戏更新后
 

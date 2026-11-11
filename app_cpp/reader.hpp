@@ -15,6 +15,7 @@
 #include <vector>
 #include <unordered_map>
 #include <map>
+#include <set>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -209,13 +210,34 @@ struct Card {
     int32_t     spawner = -1;       // 生成者 cardID（反射到生成者字段时才有；-1 = 无 / 不支持）
     uint32_t    spawn_sig = 0;      // spawnCardChosen 的哈希（0 = 空）。只用于检测“刚完成开发 / 选择”的时机，
                                     // 不保留文字：选中的是哪张牌属于隐藏信息
+    // 战斗数值（仅反射，-1 = 不支持）。实测：maxAttack / maxDefense 随增益变化，是卡面显示的攻防上限；
+    // attack / defense 是卡牌基础值，受伤不会改变它们（当前血量的字段尚未找到）
+    int32_t     max_attack = -1, max_defense = -1;
+    int32_t     attack_count = -1;  // attackCountThisTurn：本回合已攻击次数（回合开始清零）
+    int32_t     target = -1;        // CurrentTarget → 卡牌 id（我方瞄准 / 攻击时才有；对方攻击时实测为空）
+    int32_t     cost = -1, cost_buff = -1;   // kredits / kreditsBuff：手牌里的费用（实测进场后 kredits 变 0）
 };
 
 // spawner：生成这张牌的卡牌实例 id（BaseCardObject 上的生成者字段，反射得到；-1 = 无 / 不支持）
 // spawn_sig：spawnCardChosen 的哈希（0 = 空），见 Card
 struct ZoneCard { int32_t id; std::string name; int slot; bool seen; bool revealed = false; int32_t spawner = -1;
-                  uint32_t spawn_sig = 0; };
+                  uint32_t spawn_sig = 0;
+                  int32_t max_attack = -1, max_defense = -1, attack_count = -1, target = -1;
+                  int32_t cost = -1, cost_buff = -1; };
 using Zone = std::vector<ZoneCard>;
+
+// 场上卡牌显示对象（BP_BoardCard_C）伤害队列里的一条（damageQueueStruct）：受伤 / 治疗动画排队用，
+// 约 5 秒后清空。NewValue 是结算后的防御（当前血量），attackerID 是造成伤害的卡牌
+struct DamageEntry {
+    int32_t id = -1;          // 受伤的卡牌（总部卡也有显示对象）
+    int amount = 0;
+    bool heal = false;        // bPositive
+    int new_value = -1;       // NewValue
+    int32_t attacker = -1;    // attackerID（0 / -1 = 无）
+    std::string kind;         // type（FString）
+    bool shock = false;       // wasShock
+    double time = 0;          // damageTime：同一条的唯一键
+};
 
 // ---- 游戏枚举（运行时从 UEnum 对象读出，--diag-enums 可复核）--------------
 // ESideEnum:         0 NotAvailable, 1 left, 2 right
@@ -258,6 +280,21 @@ struct Snapshot {
     bool revealed_supported = false;   // isRevealed 反射成功（否则明牌功能不可用）
     std::string spawner_prop;          // 反射到的生成者字段名（空 = 不支持，衍生牌按时间窗口归因）
     bool spawn_chosen_supported = false;   // spawnCardChosen 反射成功（开发 / 选择时机可用）
+    // ---- 对局状态（仅反射；-1 = 不支持 / 未读到）。side 值同 ESideEnum：1 left 2 right ----
+    int winner_side = -1;          // BP_Logic_C.winnerSide：0 未分胜负
+    int pregame_state = -1;        // BP_Logic_C.PreGameState：实测 2 开场、3 调度、4 对战
+    int local_turn = -1;           // GS.IsLocalClientTurn：1 = 本地玩家的回合
+    int starting_side = -1;        // GS.startingSide：先手方
+    int main_faction[2] = {-1, -1}, ally_faction[2] = {-1, -1};   // [left,right]，EFactionEnum
+    int hq_damaged_turn[2] = {-1, -1};   // GS.HQ_DamagedThisTurn_*：本回合该方总部累计受到的伤害
+    int fatigue[2] = {-1, -1};           // GS.FatigueDamage*：下一次疲劳伤害
+    std::vector<int32_t> destroyed[2];   // GS.DestroyedCardsIDs_*：本局被摧毁的卡牌 id（按归属方）
+    bool destroyed_supported = false;
+    int op_kredits_spent = -1;           // GS.OperationKreditsSpentThisTurn：本回合行动方在单位行动上花的费用
+    int slots_lost[2] = {0, 0};          // GS.KreditSlotsLost_*（实测出现过 -1：负数 = 多得费用槽；不支持时为 0）
+    int ui_kredits_mine = -1, ui_kredits_enemy = -1;   // BP_Widget_Battle_HUD_C.my/enemyLastKreditVisuals（界面显示的费用）
+    std::vector<DamageEntry> damage;     // 场上卡牌显示层当前排队的伤害 / 治疗（含隐藏信息过滤前的全部场上牌）
+    bool damage_supported = false;
     std::string error;         // 空 = 成功
 };
 
@@ -279,6 +316,9 @@ public:
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
         fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
+        hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
+        bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
+        last_bc_scan_ = last_bc_resolve_ = -1000;
         std::vector<uint32_t> pids = find_game_pids();
         if (pids.empty()) throw ReaderError(MSG_NOT_RUNNING);
         if (want_pid) {
@@ -348,7 +388,8 @@ public:
         for (const Card& c : cards_) {
             int owner, zone;
             if (!map_card_zone(c.side, c.location, owner, zone)) continue;
-            s.zones[owner][zone].push_back({c.card_id, c.name, c.slot, c.seen, c.revealed, c.spawner, c.spawn_sig});
+            s.zones[owner][zone].push_back({c.card_id, c.name, c.slot, c.seen, c.revealed, c.spawner, c.spawn_sig,
+                                            c.max_attack, c.max_defense, c.attack_count, c.target, c.cost, c.cost_buff});
             s.total_cards++;
         }
         // 权威牌库：DeckCardIDs_Left/Right（TArray<int32>）
@@ -372,11 +413,137 @@ public:
             };
             read_deck(layout_.gs_deck_l, s.deck_ids_left);
             read_deck(layout_.gs_deck_r, s.deck_ids_right);
+            read_battle_state(s);
         }
         for (auto& side : s.zones)
             for (auto& z : side)
                 std::sort(z.begin(), z.end(), [](const ZoneCard& a, const ZoneCard& b){ return a.slot < b.slot; });
         return s;
+    }
+
+    // 对局状态字段（反射到才读；任何一项失败只留 -1，不影响卡牌读数）
+    void read_battle_state(Snapshot& s) {
+        const Layout& L = layout_;
+        auto rd8 = [&](uint64_t obj, int32_t off) { int v = -1; if (obj && off >= 0) try { v = u8(obj + off); } catch (...) {} return v; };
+        auto rd32 = [&](uint64_t obj, int32_t off) { int v = -1; if (obj && off >= 0) try { v = i32(obj + off); } catch (...) {} return v; };
+        s.winner_side = rd8(logic_, L.lg_winner);
+        s.pregame_state = rd8(logic_, L.lg_pregame);
+        if (L.gs_local_turn >= 0) { int b = rd8(gs_, L.gs_local_turn); s.local_turn = b < 0 ? -1 : (b & L.gs_local_turn_mask) ? 1 : 0; }
+        s.starting_side = rd8(gs_, L.gs_start_side);
+        s.main_faction[0] = rd8(gs_, L.gs_fac_main_l); s.main_faction[1] = rd8(gs_, L.gs_fac_main_r);
+        s.ally_faction[0] = rd8(gs_, L.gs_fac_ally_l); s.ally_faction[1] = rd8(gs_, L.gs_fac_ally_r);
+        s.hq_damaged_turn[0] = rd32(gs_, L.gs_hq_dmg_l); s.hq_damaged_turn[1] = rd32(gs_, L.gs_hq_dmg_r);
+        s.fatigue[0] = rd32(gs_, L.gs_fatigue_l); s.fatigue[1] = rd32(gs_, L.gs_fatigue_r);
+        s.destroyed_supported = L.gs_destroyed_l >= 0 && L.gs_destroyed_r >= 0;
+        auto rd_arr = [&](int32_t off, std::vector<int32_t>& out) {
+            if (off < 0) return;
+            try {
+                uint64_t data = u64(gs_ + off);
+                int32_t n = i32(gs_ + off + 8);
+                if (!data || n <= 0 || n > 400) return;
+                out.resize((size_t)n);
+                if (!read(data, out.data(), out.size() * 4)) out.clear();
+            } catch (...) { out.clear(); }
+        };
+        rd_arr(L.gs_destroyed_l, s.destroyed[0]);
+        rd_arr(L.gs_destroyed_r, s.destroyed[1]);
+        s.op_kredits_spent = rd32(gs_, L.gs_op_spent);
+        if (L.gs_slots_lost_l >= 0) s.slots_lost[0] = rd32(gs_, L.gs_slots_lost_l);
+        if (L.gs_slots_lost_r >= 0) s.slots_lost[1] = rd32(gs_, L.gs_slots_lost_r);
+        read_board_damage(s);
+        if (hud_cls_ && !huds_.empty()) {
+            const HudCand* best = nullptr;
+            for (auto& h : huds_) {
+                if (!is_instance_of(h.ptr, hud_cls_, "BP_Widget_Battle_HUD_C")) { h.alive = false; continue; }
+                h.alive = true;
+                int a = rd32(h.ptr, hud_my_off_), b = rd32(h.ptr, hud_enemy_off_);
+                if (a != h.my || b != h.enemy) { if (h.my != -2) h.changed = frame_; h.my = a; h.enemy = b; }
+                if (!best || h.changed >= best->changed) best = &h;
+            }
+            if (best) { s.ui_kredits_mine = best->my; s.ui_kredits_enemy = best->enemy; }
+        }
+    }
+
+    // ---- 场上卡牌显示对象：伤害队列 ----------------------------------------------------
+    // BP_BoardCard_C 与卡牌 id 之间没有映射，只能扫对象表找实例（约 0.25s）：场上出现没见过的卡牌 id 时重扫
+    // （最多每 2 秒一次），平时每帧只读缓存的十几个对象。类和结构体只在进入对局后加载，找不到就每 5 秒再试
+    void resolve_board_layout() {
+        if (bc_cls_ || frame_ - last_bc_resolve_ < LOGIC_RESCAN_FRAMES) return;
+        last_bc_resolve_ = frame_;
+        uint64_t cls = find_class("BP_BoardCard_C");
+        uint64_t st = find_class("damageQueueStruct");
+        if (!cls || !st) return;
+        PropInfo id = find_property(cls, "CardID"), q = find_property(cls, "damage queue");
+        if (id.offset < 0 || q.offset < 0) return;
+        DQ d;
+        try { d.size = i32(st + 0x58); } catch (...) { return; }
+        for_each_property(st, [&](const std::string& nm, const PropInfo& p) {
+            auto is = [&](const char* pre) { return nm.rfind(pre, 0) == 0; };
+            if (is("Amount_")) d.amount = p.offset;
+            else if (is("bPositive_")) { d.pos = p.offset; try { uint8_t bo = u8(p.field + 0x71), fm = u8(p.field + 0x73); if (fm) { d.pos += bo; d.pos_mask = fm; } } catch (...) {} }
+            else if (is("NewValue_")) d.newv = p.offset;
+            else if (is("attackerID_")) d.attacker = p.offset;
+            else if (is("type_")) d.type = p.offset;
+            else if (is("damageTime_")) d.time = p.offset;
+            else if (is("wasShock_")) { d.shock = p.offset; try { uint8_t bo = u8(p.field + 0x71), fm = u8(p.field + 0x73); if (fm) { d.shock += bo; d.shock_mask = fm; } } catch (...) {} }
+            return false;
+        });
+        if (d.size <= 0 || d.size > 256 || d.amount < 0 || d.newv < 0 || d.time < 0) return;
+        bc_cls_ = cls; bc_id_off_ = id.offset; bc_q_off_ = q.offset; dq_ = d;
+    }
+    void scan_board_cards() {
+        last_bc_scan_ = frame_;
+        board_cards_.clear(); bc_ids_.clear();
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            if (u.cls != bc_cls_ && class_name_cached(u.cls).find("BoardCard") == std::string::npos) return;
+            if (!is_instance_of(ptr, bc_cls_, "BP_BoardCard_C")) return;
+            std::string on;
+            try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0) return;
+            board_cards_.push_back(ptr);
+            try { bc_ids_.insert(i32(ptr + bc_id_off_)); } catch (...) {}
+        });
+    }
+    void read_board_damage(Snapshot& s) {
+        resolve_board_layout();
+        if (!bc_cls_) return;
+        s.damage_supported = true;
+        bool unseen = false;
+        for (const Card& c : cards_) if (c.location >= 5 && c.location <= 7 && !bc_ids_.count(c.card_id)) unseen = true;
+        if ((unseen && frame_ - last_bc_scan_ >= 8) || frame_ - last_bc_scan_ >= 4 * LOGIC_RESCAN_FRAMES) scan_board_cards();
+        const DQ& d = dq_;
+        for (uint64_t bc : board_cards_) {
+            UObjectHead u;
+            if (!uobject(bc, u) || !u.cls) continue;
+            int32_t id; uint64_t data; int32_t n;
+            if (!read(bc + bc_id_off_, &id, 4) || !read(bc + bc_q_off_, &data, 8) || !read(bc + bc_q_off_ + 8, &n, 4)) continue;
+            if (!data || n <= 0 || n > 32) continue;
+            std::vector<uint8_t> buf((size_t)n * d.size);
+            if (!read(data, buf.data(), buf.size())) continue;
+            for (int k = 0; k < n; ++k) {
+                const uint8_t* e = buf.data() + (size_t)k * d.size;
+                DamageEntry de;
+                de.id = id;
+                memcpy(&de.amount, e + d.amount, 4);
+                memcpy(&de.new_value, e + d.newv, 4);
+                memcpy(&de.time, e + d.time, 8);
+                if (d.pos >= 0) de.heal = (e[d.pos] & d.pos_mask) != 0;
+                if (d.shock >= 0) de.shock = (e[d.shock] & d.shock_mask) != 0;
+                if (d.attacker >= 0) memcpy(&de.attacker, e + d.attacker, 4);
+                if (d.type >= 0) {
+                    uint64_t sp; int32_t sn;
+                    memcpy(&sp, e + d.type, 8); memcpy(&sn, e + d.type + 8, 4);
+                    if (sp && sn > 1 && sn <= 64) {
+                        wchar_t w[64];
+                        if (read(sp, w, (size_t)sn * 2))
+                            for (int j = 0; j < sn - 1 && w[j]; ++j) de.kind += (w[j] < 128) ? (char)w[j] : '?';
+                    }
+                }
+                s.damage.push_back(std::move(de));
+            }
+        }
     }
 
     // 布局诊断：反射得到的偏移与内置常量的对照
@@ -401,7 +568,8 @@ public:
             UObjectHead u;
             if (!uobject(ptr, u) || !u.cls) return;
             const std::string& cn = class_name_cached(u.cls);
-            if (cn != "Class" && cn != "BlueprintGeneratedClass") return;
+            if (cn != "Class" && cn != "BlueprintGeneratedClass" && cn != "WidgetBlueprintGeneratedClass"
+                && cn != "UserDefinedStruct" && cn != "ScriptStruct") return;   // 结构体也有 ChildProperties，可同样列字段
             try { if (fname(u.name_idx, u.name_num) == name) found = ptr; } catch (...) {}
         });
         return found;
@@ -491,6 +659,153 @@ public:
             } catch (...) { line += " (read error)"; }
             out.push_back(line);
         });
+        return out;
+    }
+
+    // 诊断（第二阶段字段探查）：按名字反射读取 Logic / GameState / 场上卡牌的候选字段，返回 key → 值。
+    // 只读公开信息：卡牌只取总部区 / 前线（location 5/6/7）上的，外加双方总部卡；手牌 / 牌库一律不读。
+    std::map<std::string, std::string> diag_battle_values() {
+        std::map<std::string, std::string> out;
+        take_snapshot();
+        auto val = [&](uint64_t obj, uint64_t cls, const std::string& prop) -> std::string {
+            if (!obj || !cls) return "?";
+            PropInfo p = find_property(cls, prop);
+            if (p.offset < 0) return "n/a";
+            try {
+                if (p.type == "IntProperty") return std::to_string(i32(obj + p.offset));
+                if (p.type == "EnumProperty" || p.type == "ByteProperty") return std::to_string(u8(obj + p.offset));
+                if (p.type == "BoolProperty") {
+                    int32_t off = p.offset; uint8_t mask = 0xFF;
+                    try { uint8_t bo = u8(p.field + 0x71), fm = u8(p.field + 0x73); if (fm) { off += bo; mask = fm; } } catch (...) {}
+                    return (u8(obj + off) & mask) ? "1" : "0";
+                }
+                if (p.type == "ObjectProperty") {
+                    uint64_t o = u64(obj + p.offset);
+                    if (!o) return "null";
+                    for (const Card& c : cards_) if (c.ptr == o) return "card#" + std::to_string(c.card_id);
+                    return "obj:" + class_of(o);
+                }
+                if (p.type == "ArrayProperty") return "len=" + std::to_string(i32(obj + p.offset + 8));
+                if (p.type == "MapProperty" || p.type == "SetProperty") return "num=" + std::to_string(i32(obj + p.offset + 8));
+            } catch (...) { return "err"; }
+            return p.type;
+        };
+        static const char* LOGIC[] = {"winnerSide", "activeSide", "mySide", "enemySide", "PlayState", "PreGameState",
+                                      "kreditsValidate_Left", "kreditsValidate_Right", "MaxKreditsConst",
+                                      "numberOfMulligansDone", "myTurnHasStarted", "cardBeingPlayedFromHand",
+                                      "myLocationCardID", "enemyLocationCardID", "OpponentIdleTurns", "LocalPlayerSide"};
+        static const char* GS[] = {"IsLocalClientTurn", "startingSide", "ReconnectHiddenEnemyKreditsByTurnNumber", "CurrentTurnNumberInBattle", "MatchFinished",
+                                   "FrontlineOwner", "LeftMainFaction", "LeftAllyFaction", "RightMainFaction", "RightAllyFaction",
+                                   "HQ_DamagedThisTurn_Left", "HQ_DamagedThisTurn_Right", "KreditSlotsLost_Left",
+                                   "KreditSlotsLost_Right", "FatigueDamageLeft", "FatigueDamageRight",
+                                   "OperationKreditsSpentThisTurn", "Left_HQ_CardID", "Rgith_HQ_CardID",
+                                   "Left_HQ_Card_Ref", "Right_HQ_Card_Ref", "DestroyedCardsIDs_Left", "DestroyedCardsIDs_Right",
+                                   "DestroyedCardIDsByTurnNumber", "cardsPlayedTurnMapped", "ElapsedTime", "UnitDestroyedThisTurn"};
+        static const char* CARD[] = {"attack", "defense", "maxAttack", "maxDefense", "kredits", "operationCost",
+                                     "attackLeft", "attackCountThisTurn", "hasAttackedThisTurn", "hasBeenAttackedThisTurn",
+                                     "pinnedTurns", "enterPlayOnTurn", "CurrentTarget", "targetOverride"};
+        for (const char* k : LOGIC) out[std::string("logic.") + k] = val(logic_, layout_.logic_cls, k);
+        for (const char* k : GS) out[std::string("gs.") + k] = val(gs_, layout_.gs_cls, k);
+        {   // 界面层：费用控件 / 场上卡牌显示对象（BP_BoardCard_C 只为场上的公开牌创建）
+            static const char* KCLS[] = {"BP_Widget_Battle_HUD_C", "W_BattleKredit_C", "BP_BoardCard_C"};
+            uint64_t kc[3] = {0, 0, 0};
+            for_each_object([&](int32_t, uint64_t ptr) {
+                UObjectHead u;
+                if (!uobject(ptr, u) || !u.cls) return;
+                const std::string& cn = class_name_cached(u.cls);
+                if (cn != "BlueprintGeneratedClass" && cn != "WidgetBlueprintGeneratedClass") return;
+                std::string nm;
+                try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                for (int k = 0; k < 3; ++k) if (nm == KCLS[k]) kc[k] = ptr;
+            });
+            static const char* P_HUD[] = {"myLastKreditVisuals", "enemyLastKreditVisuals"};
+            static const char* P_KR[] = {"KreditsValue", "maxKreditsValue", "tmpNewKredit", "tmpNewMaxKredit", "kreditGap"};
+            static const char* P_BC[] = {"CardID", "tmpBeforeDefense", "tmpDefenseChanged", "damage queue", "oldTotalOperationCost"};
+            int n_kr = 0;
+            for_each_object([&](int32_t idx, uint64_t ptr) {
+                UObjectHead u;
+                if (!uobject(ptr, u) || !u.cls) return;
+                int k = -1;
+                for (int j = 0; j < 3; ++j) if (kc[j] && is_instance_of(ptr, kc[j], KCLS[j])) k = j;
+                if (k < 0) return;
+                std::string on;
+                try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                if (on.rfind("Default__", 0) == 0) return;
+                if (k == 0) for (const char* pn : P_HUD) out[std::string("hud.") + pn] = val(ptr, kc[0], pn);
+                if (k == 1) { std::string pre = "kredit_widget" + std::to_string(n_kr++) + "(#" + std::to_string(idx) + ").";
+                              for (const char* pn : P_KR) out[pre + pn] = val(ptr, kc[1], pn); }
+                if (k == 2) {
+                    std::string id = val(ptr, kc[2], "CardID");
+                    for (const char* pn : P_BC) if (strcmp(pn, "CardID")) out["boardcard." + id + "." + pn] = val(ptr, kc[2], pn);
+                }
+            });
+        }
+        for (const Card& c : cards_) {
+            if (c.location < 5 || c.location > 7) continue;
+            std::string pre = "card." + std::to_string(c.card_id) + "(" + c.name + ",side" + std::to_string(c.side)
+                              + ",loc" + std::to_string(c.location) + ").";
+            for (const char* k : CARD) out[pre + k] = val(c.ptr, layout_.card_cls, k);
+        }
+        return out;
+    }
+
+    // 诊断：在所有类（含蓝图 / 控件蓝图类）自身声明的属性里按名字子串搜索，输出 “类.属性 offset type”
+    std::vector<std::string> diag_find_prop(const std::string& filter) {
+        std::string f = filter;
+        for (auto& ch : f) ch = (char)tolower((unsigned char)ch);
+        std::vector<std::string> out;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            const std::string& cn = class_name_cached(u.cls);
+            if (cn != "Class" && cn != "BlueprintGeneratedClass" && cn != "WidgetBlueprintGeneratedClass"
+                && cn != "AnimBlueprintGeneratedClass" && cn != "ScriptStruct" && cn != "UserDefinedStruct") return;
+            std::string cls_name;
+            try { cls_name = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            int guard = 0;
+            for (uint64_t fp = safe_u64(ptr + 0x50); fp && guard < 4096; fp = safe_u64(fp + 0x18), ++guard) {
+                try {
+                    std::string nm = fname(u32(fp + 0x20), u32(fp + 0x24));
+                    std::string lower = nm;
+                    for (auto& ch : lower) ch = (char)tolower((unsigned char)ch);
+                    if (lower.find(f) == std::string::npos) continue;
+                    uint64_t fc = safe_u64(fp + 0x08);
+                    std::string type = fc ? fname(u32(fc), u32(fc + 4)) : "?";
+                    out.push_back(cn.substr(0, 6) + " " + cls_name + "." + nm + " offset=" + std::to_string(i32(fp + 0x44)) + " " + type);
+                } catch (...) { continue; }
+            }
+        });
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+
+    // 诊断：列出名字含 filter 的类（Class / BlueprintGeneratedClass），以及每个类当前的实例数（排除 CDO）
+    std::vector<std::string> diag_classes(const std::string& filter) {
+        std::string f = filter;
+        for (auto& ch : f) ch = (char)tolower((unsigned char)ch);
+        std::map<uint64_t, std::pair<std::string, int>> cls;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            const std::string& cn = class_name_cached(u.cls);
+            if (cn != "Class" && cn != "BlueprintGeneratedClass") return;
+            std::string nm;
+            try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            std::string lower = nm;
+            for (auto& ch : lower) ch = (char)tolower((unsigned char)ch);
+            if (lower.find(f) != std::string::npos) cls[ptr] = {cn + " " + nm, 0};
+        });
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u)) return;
+            auto it = cls.find(u.cls);
+            if (it == cls.end()) return;
+            try { if (fname(u.name_idx, u.name_num).rfind("Default__", 0) == 0) return; } catch (...) { return; }
+            ++it->second.second;
+        });
+        std::vector<std::string> out;
+        for (auto& [p, v] : cls) out.push_back(v.first + " instances=" + std::to_string(v.second));
+        std::sort(out.begin(), out.end());
         return out;
     }
 
@@ -800,6 +1115,14 @@ private:
         int     c_spawner_kind = 0;     // 0 无 1 int 2 object
         std::string c_spawner_name;
         int32_t c_spawn_chosen = -1;    // spawnCardChosen（FString）：仅反射，读出后只取哈希
+        // 战斗数值 / 对局状态：均无内置常量，仅反射（--diag-battle 实测确认语义）
+        int32_t c_max_atk = -1, c_max_def = -1, c_atk_count = -1, c_target = -1;
+        int32_t gs_local_turn = -1, gs_start_side = -1, gs_fac_main_l = -1, gs_fac_main_r = -1,
+                gs_fac_ally_l = -1, gs_fac_ally_r = -1, gs_hq_dmg_l = -1, gs_hq_dmg_r = -1,
+                gs_fatigue_l = -1, gs_fatigue_r = -1, gs_destroyed_l = -1, gs_destroyed_r = -1;
+        uint8_t gs_local_turn_mask = 0xFF;
+        int32_t lg_winner = -1, lg_pregame = -1;
+        int32_t c_cost = -1, c_cost_buff = -1, gs_op_spent = -1, gs_slots_lost_l = -1, gs_slots_lost_r = -1;
         int32_t gs_map = -1, gs_deck_l = GS_DECK_LEFT, gs_deck_r = GS_DECK_RIGHT,
                 gs_turn = GS_TURN_NUMBER, gs_finished = GS_MATCH_FINISHED;
         uint8_t gs_finished_mask = 0xFF;
@@ -906,6 +1229,29 @@ private:
         take(L.gs_cls, "BP_GameState_Battle_C", "MatchFinished", L.gs_finished, "BoolProperty", &L.gs_finished_mask);
         take(L.logic_cls, "BP_Logic_C", "GameStateRef", L.lg_gsref, "ObjectProperty");
         take(L.logic_cls, "BP_Logic_C", "LocalPlayerSide", L.lg_side, "EnumProperty");
+        take(L.card_cls, "BaseCardObject", "maxAttack", L.c_max_atk, "IntProperty");
+        take(L.card_cls, "BaseCardObject", "maxDefense", L.c_max_def, "IntProperty");
+        take(L.card_cls, "BaseCardObject", "attackCountThisTurn", L.c_atk_count, "IntProperty");
+        take(L.card_cls, "BaseCardObject", "CurrentTarget", L.c_target, "ObjectProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "IsLocalClientTurn", L.gs_local_turn, "BoolProperty", &L.gs_local_turn_mask);
+        take(L.gs_cls, "BP_GameState_Battle_C", "startingSide", L.gs_start_side, "EnumProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "LeftMainFaction", L.gs_fac_main_l, "EnumProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "RightMainFaction", L.gs_fac_main_r, "EnumProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "LeftAllyFaction", L.gs_fac_ally_l, "EnumProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "RightAllyFaction", L.gs_fac_ally_r, "EnumProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "HQ_DamagedThisTurn_Left", L.gs_hq_dmg_l, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "HQ_DamagedThisTurn_Right", L.gs_hq_dmg_r, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "FatigueDamageLeft", L.gs_fatigue_l, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "FatigueDamageRight", L.gs_fatigue_r, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "DestroyedCardsIDs_Left", L.gs_destroyed_l, "ArrayProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "DestroyedCardsIDs_Right", L.gs_destroyed_r, "ArrayProperty");
+        take(L.logic_cls, "BP_Logic_C", "winnerSide", L.lg_winner, "EnumProperty");
+        take(L.logic_cls, "BP_Logic_C", "PreGameState", L.lg_pregame, "ByteProperty");
+        take(L.card_cls, "BaseCardObject", "kredits", L.c_cost, "IntProperty");
+        take(L.card_cls, "BaseCardObject", "kreditsBuff", L.c_cost_buff, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "OperationKreditsSpentThisTurn", L.gs_op_spent, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "KreditSlotsLost_Left", L.gs_slots_lost_l, "IntProperty");
+        take(L.gs_cls, "BP_GameState_Battle_C", "KreditSlotsLost_Right", L.gs_slots_lost_r, "IntProperty");
         L.resolved = true;
         layout_ = std::move(L);
         card_cls_ = layout_.card_cls;
@@ -943,12 +1289,32 @@ private:
         struct Cand { uint64_t logic, gs; int64_t score; };
         std::vector<Cand> cands;
         uint64_t gs_fallback = 0, newest_any = 0;
+        std::vector<uint64_t> hud_new;
         bool have_classes = false;
         for_each_object([&](int32_t idx, uint64_t ptr) {
             UObjectHead u;
             if (!uobject(ptr, u) || !u.cls) return;
             const std::string& cn = class_name_cached(u.cls);
             if (cn == "Class" || cn == "BlueprintGeneratedClass") { have_classes = true; return; }
+            if (cn == "WidgetBlueprintGeneratedClass") {
+                // 对局界面控件类：只在进入对局后才加载
+                if (!hud_cls_) {
+                    std::string nm;
+                    try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                    if (nm == "BP_Widget_Battle_HUD_C") {
+                        PropInfo a = find_property(ptr, "myLastKreditVisuals"), b = find_property(ptr, "enemyLastKreditVisuals");
+                        if (a.offset >= 0 && b.offset >= 0) { hud_cls_ = ptr; hud_my_off_ = a.offset; hud_enemy_off_ = b.offset; }
+                    }
+                }
+                return;
+            }
+            // HUD 实例（类名含 HUD 才做继承链判定，避免每个对象都走一遍）
+            if (hud_cls_ && cn.find("HUD") != std::string::npos && is_instance_of(ptr, hud_cls_, "BP_Widget_Battle_HUD_C")) {
+                std::string on;
+                try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                if (on.rfind("Default__", 0) != 0) hud_new.push_back(ptr);
+                return;
+            }
             bool is_logic = is_instance_of(ptr, layout_.logic_cls, "BP_Logic_C");
             bool is_gs = is_instance_of(ptr, layout_.gs_cls, "BP_GameState_Battle_C");
             if (!is_logic && !is_gs) return;
@@ -974,6 +1340,14 @@ private:
             if (c.score > pick.score) pick = c;
         logic_ = pick.logic ? pick.logic : newest_any;
         gs_scan_fallback_ = (layout_.lg_gsref < 0) ? gs_fallback : 0;
+        // 内存里可能还留着上一局的 HUD 实例（GC 之前），全部保留，每帧选数值最近变化过的那个
+        std::vector<HudCand> keep;
+        for (uint64_t h : hud_new) {
+            HudCand c; c.ptr = h;
+            for (const auto& o : huds_) if (o.ptr == h) c = o;
+            keep.push_back(c);
+        }
+        huds_ = std::move(keep);
     }
 
     // 读 TMap<int32, UObject*>（TSparseArray + TBitArray<inline 4>）→ 卡牌列表
@@ -1029,7 +1403,9 @@ private:
         uint8_t buf[0x400];
         int32_t hi = std::max({L.c_name + 8, L.c_id + 4, L.c_side + 1, L.c_loc + 1, L.c_locnum + 4, L.c_seen + 1,
                                L.c_revealed + 1, L.c_spawner >= 0 ? L.c_spawner + 8 : 0,
-                               L.c_spawn_chosen >= 0 ? L.c_spawn_chosen + 16 : 0});
+                               L.c_spawn_chosen >= 0 ? L.c_spawn_chosen + 16 : 0,
+                               L.c_max_atk + 4, L.c_max_def + 4, L.c_atk_count + 4, L.c_target >= 0 ? L.c_target + 8 : 0,
+                               L.c_cost + 4, L.c_cost_buff + 4});
         if (hi > (int32_t)sizeof(buf) || !read(ptr, buf, (size_t)hi)) return false;
         c.ptr = ptr;
         memcpy(&c.card_id, buf + L.c_id, 4);
@@ -1049,6 +1425,18 @@ private:
             uint64_t p; memcpy(&p, buf + L.c_spawner, 8);
             int32_t v = 0;
             if (p && p != ptr && read(p + L.c_id, &v, 4) && v > 0 && v != c.card_id) c.spawner = v;
+        }
+        auto i32_at = [&](int32_t off) { int32_t v = -1; if (off >= 0) memcpy(&v, buf + off, 4); return v; };
+        c.max_attack = i32_at(L.c_max_atk);
+        c.max_defense = i32_at(L.c_max_def);
+        c.attack_count = i32_at(L.c_atk_count);
+        c.cost = i32_at(L.c_cost);
+        c.cost_buff = i32_at(L.c_cost_buff);
+        c.target = -1;
+        if (L.c_target >= 0) {
+            uint64_t tp; memcpy(&tp, buf + L.c_target, 8);
+            int32_t v = 0;
+            if (tp && tp != ptr && read(tp + L.c_id, &v, 4) && v > 0) c.target = v;
         }
         c.spawn_sig = 0;
         if (L.c_spawn_chosen >= 0) {
@@ -1072,7 +1460,9 @@ private:
         for (size_t i = 0; i < a.size(); ++i)
             if (a[i].ptr != b[i].ptr || a[i].card_id != b[i].card_id || a[i].side != b[i].side ||
                 a[i].location != b[i].location || a[i].slot != b[i].slot || a[i].seen != b[i].seen ||
-                a[i].revealed != b[i].revealed || a[i].spawner != b[i].spawner || a[i].spawn_sig != b[i].spawn_sig)
+                a[i].revealed != b[i].revealed || a[i].spawner != b[i].spawner || a[i].spawn_sig != b[i].spawn_sig ||
+                a[i].max_attack != b[i].max_attack || a[i].max_defense != b[i].max_defense ||
+                a[i].attack_count != b[i].attack_count)
                 return false;
         return true;
     }
@@ -1129,6 +1519,18 @@ private:
     }
 
     uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
+    uint64_t hud_cls_ = 0;                     // 对局界面（费用显示），随 find_logic 的扫描一起找
+    struct HudCand { uint64_t ptr = 0; int my = -2, enemy = -2; int changed = -1; bool alive = true; };
+    std::vector<HudCand> huds_;
+    struct DQ { int32_t size = -1, amount = -1, pos = -1, newv = -1, attacker = -1, type = -1, time = -1, shock = -1;
+                uint8_t pos_mask = 0xFF, shock_mask = 0xFF; };
+    uint64_t bc_cls_ = 0;                      // BP_BoardCard_C（场上卡牌显示对象）
+    int32_t bc_id_off_ = -1, bc_q_off_ = -1;
+    DQ dq_;
+    std::vector<uint64_t> board_cards_;
+    std::set<int32_t> bc_ids_;
+    int last_bc_scan_ = -1000, last_bc_resolve_ = -1000;
+    int32_t hud_my_off_ = -1, hud_enemy_off_ = -1;
     int frame_ = 0, last_logic_scan_ = -1000;
     bool stable_ = true;
     std::string read_error_;

@@ -465,6 +465,20 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
         for (const auto& [id, pr] : watch->placed[v.opp])
             if (!pr.name.empty()) v.opp_placed_named.push_back({id, pr.name, -1});
     }
+    // 显示层伤害条目：只留玩家看得到的牌（双方公开区、我方的牌）；攻击者看不到时抹掉
+    {
+        std::set<int32_t> seen_ids;
+        for (int l = 0; l <= LOC_FRONT; ++l) for (const auto& c : raw.zones[v.mine][l]) seen_ids.insert(c.id);
+        for (const auto& c : my_ids) seen_ids.insert(c.id);
+        for (int l : {LOC_HQ, LOC_FRONT, LOC_GRAVE}) for (const auto& c : raw.zones[v.opp][l]) seen_ids.insert(c.id);
+        std::vector<DamageEntry> keep;
+        for (auto e : s.damage) {
+            if (!seen_ids.count(e.id)) continue;
+            if (e.attacker > 0 && !seen_ids.count(e.attacker)) e.attacker = -1;
+            keep.push_back(std::move(e));
+        }
+        s.damage = std::move(keep);
+    }
     // 对方手牌：只留张数
     v.opp_hand_count = s.zones[v.opp][LOC_HAND].size();
     s.zones[v.opp][LOC_HAND].clear();
@@ -677,6 +691,15 @@ struct MatchTracker {
         // 换局：GameState 对象变化，或回合数倒退
         if ((s.match_key && s.match_key != key) || (s.turn >= 0 && last_turn >= 0 && s.turn < last_turn))
             reset(s.match_key);
+        // 回合交界：回合号的变化常与上一回合最后的出牌落在同一帧（250ms 采样）。这一帧里首次公开的牌
+        // 记到上一回合；例外是 id 表明正是新回合生成的牌（回合开始时的效果）。回合开始时的出牌有动画延迟，
+        // 不会和回合号同帧。注意 id 里的生成回合只是“生成”的回合：早先生成、本回合才打出的牌按当前回合算。
+        const int prev_turn = last_turn;
+        const bool turn_edge = s.turn >= 0 && prev_turn >= 0 && s.turn > prev_turn;
+        auto act_turn = [&](int32_t id) {
+            if (!turn_edge || (id_generated(id) && id_gen_turn(id) == s.turn)) return s.turn;
+            return prev_turn;
+        };
         if (s.turn >= 0) last_turn = s.turn;
         ++frame;
         if (!v.in_match) { my_deck.clear(); my_deck_total = 0; known.clear(); return; }   // 保留上局记录直至新局
@@ -700,9 +723,9 @@ struct MatchTracker {
                 auto it = index.find(c.id);
                 if (it == index.end()) {
                     index[c.id] = opp_copies.size();
-                    opp_copies.push_back({c.id, c.name, s.turn, loc, origin_of(c.id), ++seq});
+                    opp_copies.push_back({c.id, c.name, act_turn(c.id), loc, origin_of(c.id), ++seq});
                     if (frame > 1) {                          // 接入第一帧已在场的不算“刚公开”
-                        recent_pub.push_back({frame, c.name, s.turn});
+                        recent_pub.push_back({frame, c.name, act_turn(c.id)});
                         new_pub.insert(c.id);
                     }
                 } else if (opp_copies[it->second].name.empty()) {
@@ -758,7 +781,7 @@ struct MatchTracker {
             for (int loc : {LOC_HQ, LOC_FRONT, LOC_GRAVE})
                 for (const auto& c : s.zones[side][loc]) {
                     if (is_hq_card(c.name) || !pub_seen_all.insert(c.id).second || frame <= 1) continue;
-                    plays.push_back({frame, s.turn, c.id, c.name});
+                    plays.push_back({frame, act_turn(c.id), c.id, c.name});
                 }
         {
             auto see = [&](int32_t id, const std::string& nm) {
@@ -1066,6 +1089,683 @@ static void write_snapshot() {
     f << out.str();
 }
 
+// ------------------------------------------------------------ match recorder
+// 对局自动记录：逐帧比较【已过滤】的 TrackerView，把卡牌在牌区间的流转写成 JSONL
+// （live/matches/<开始时间>.jsonl，每局一个文件，逐帧 flush）。只消费 TrackerView / MatchTracker，
+// 与界面同一条信息隔离边界：
+//   · 我方：全部牌区带卡名（自己的牌）；牌库只记进出，不记顺序 / 位置
+//   · 对方：公开区（总部 / 前线 / 弃牌）带 id 与卡名；隐藏区（手牌 / 牌库）只记张数。
+//     隐藏区里的牌不输出 id；例外是玩家看得到的：明牌、曾公开后回到隐藏区的牌，以及局内生成的
+//     衍生牌（MatchTracker.gen_hints，id 只编码生成回合，与 snapshot.json 一致）
+//   · 牌离开隐藏区进入公开区时记 from = hand / deck（出牌 / 从牌库召出，游戏里都有动画）
+// 250ms 采样：同一帧内的多个事件先后无法区分；中间态（打出 → 立即结算）会被合并。
+struct MatchRecorder {
+    struct St { int side; int loc; std::string name; int slot;            // side：0 我方 1 对方
+                int atk = -1, def = -1, atk_count = -1, target = -1;        // 战斗数值：只有公开区 / 我方的牌才填
+                int cost = -1; };                                           // 我方牌的当前费用（kredits）
+    std::wstring dir;                          // 输出目录；空 = 只写 capture（自检用）
+    std::vector<std::string>* capture = nullptr;
+    bool enabled = true;
+    // 当前对局
+    bool open = false, closed = false;         // closed：本局已写 footer，等换局
+    uint64_t key = 0;
+    int last_turn = -1, frames = 0;
+    long long start_ms = 0;
+    std::ofstream file;
+    std::map<int32_t, St> state;               // 上一帧每张牌的位置（对方隐藏牌 name 恒为空，除非玩家认得）
+    std::map<int32_t, int> missing;            // 连续缺失帧数（单卡读失败 / GC 抖动去抖）
+    std::set<int32_t> revealed_out, opp_named_hidden;
+    std::map<int32_t, std::string> gen_out;    // 已输出的衍生提示（id → src|name|exact）
+    int opp_hand = -1, opp_deck = -1;
+    int votes[2][2] = {};                      // [回合奇偶][side]：该奇偶回合里打出牌的次数 → 推断行动方
+    // 战斗（下标为 left=0 / right=1，与 Snapshot 一致）
+    int mine_lr = 0;
+    int prev_hq[2] = {-1, -1};                 // 上一帧 HQ_DamagedThisTurn_*
+    int hq_total[2] = {0, 0};                  // 本局累计（只算增量；总部维修不计）
+    std::set<int32_t> destroyed_seen[2];
+    int winner = 0, finish_wait = 0;           // winnerSide（1 left 2 right）；MatchFinished 后最多等 2s 读胜负
+    int hq_max[2] = {-1, -1};                  // 总部卡 maxDefense（开局 20）：估算剩余血量用
+    int prev_fatigue[2] = {-1, -1};
+    bool played_any = false;                   // 调度判定：出过牌之后不再有调度
+    std::set<int32_t> attacked_now;            // 本帧发起攻击的牌（打出事件就不再重复挂目标）
+    std::set<int32_t> attacked_turn;           // 本回合已记过攻击的牌（反击推断不重复）
+    std::map<int32_t, int32_t> inferred_turn;  // 本回合由反击推断出的攻击：攻击者 → 目标（真实计数随后到达时不重复记）
+    int hq_pending[2] = {0, 0};                // 总部已受伤（HQ_DamagedThisTurn 增量）但显示层血量条目还没到的部分
+    static bool is_unit_card(const std::string& name) {
+        if (const CardDetail* d = detail_of(name)) return d->type[0] && strcmp(d->type, "指令") && strcmp(d->type, "反制");
+        return name.rfind("card_unit_", 0) == 0;
+    }
+    // 费用估算（下标 0 我方 1 对方）。规则：己方第 n 个回合开始时费用槽 = min(n, 12) - KreditSlotsLost，费用回满；
+    // 自己回合内打出卡牌扣卡牌费用（我方取手牌里的 kredits，对方取卡牌数据的基础费用）、单位行动扣
+    // OperationKreditsSpentThisTurn 的增量、我方放下反制扣反制费用。对方手牌减少却没有公开出牌（多半是反制）
+    // 时费用未知，标 uncertain。加费 / 减费效果不建模；ui 为游戏界面显示的值（读得到时），用来核对
+    int first_side = -1;
+    int kr_est[2] = {-1, -1}, kr_slots[2] = {-1, -1}, kr_prev[2] = {-2, -2}, kr_ui_prev[2] = {-2, -2};
+    bool kr_unc[2] = {false, false}, kr_unc_prev[2] = {false, false};
+    int prev_op = -1, opp_from_hand = 0;
+    int ui_last[2] = {-2, -2}, ui_stable[2] = {0, 0}, frames_since_edge = 0;
+    int ui_at_edge[2] = {-2, -2};             // 回合切换那一刻的界面值：界面还停在它上面 = 补满动画没结束
+    // 显示层伤害：NewValue 是结算后的血量。键 = (卡牌 id, damageTime)
+    std::set<std::pair<int32_t, int64_t>> dmg_seen;
+    std::map<int32_t, int> hp_now;             // 最近一次受伤 / 治疗后的血量
+    int hq_hp[2] = {-1, -1};                   // 总部精确血量（下标 left / right；有伤害条目后才有）
+    int active_side(int t) const {
+        if (first_side < 0 || t < 1) return -1;
+        return (t % 2 == 1) ? first_side : 1 - first_side;
+    }
+    int slots_for(int side, int t, const TrackerView& v) const {
+        if (first_side < 0 || t < 1) return -1;
+        int n = side == first_side ? (t + 1) / 2 : t / 2;
+        int lost = v.s.slots_lost[side == 0 ? v.mine : v.opp];
+        return std::max(0, std::min(12, std::min(n, 12) - lost));
+    }
+    // 打出（从手牌）时扣费，返回用到的费用（-1 = 未知 / 不扣）
+    int spend_play(int side, int32_t id, const std::string& name, int t) {
+        if (active_side(t) != side) return -1;           // 对方回合触发的反制：费用在放下时已付
+        int cost = -1;
+        if (side == 0) { auto pv = state.find(id); if (pv != state.end()) cost = pv->second.cost; }
+        if (cost < 0) { const CardDetail* d = detail_of(name); if (d && d->cost >= 0) cost = d->cost; }
+        if (cost < 0) { kr_unc[side] = true; return -1; }
+        if (kr_est[side] >= 0) kr_est[side] = std::max(0, kr_est[side] - cost);
+        return cost;
+    }
+    void kredit_lines(const TrackerView& v, int t) {
+        ++frames_since_edge;
+        for (int side = 0; side < 2; ++side) {
+            int ui = side == 0 ? v.s.ui_kredits_mine : v.s.ui_kredits_enemy;
+            // 界面值是真值（含加费效果），但回合开始时有 2~4 秒的补满动画：界面值连续两帧不变、
+            // 不在补满动画中（行动方回合开始后界面还停在切换时的值，最多 10 秒）、也不在调度阶段时，用它校正估算
+            if (ui >= 0 && ui == ui_last[side]) ++ui_stable[side]; else ui_stable[side] = 0;
+            ui_last[side] = ui;
+            // 实测回合开始时界面可能停在 0，也可能停在上回合剩下的费用上，2~4 秒后才跳到满费
+            bool refilling = active_side(t) == side && frames_since_edge < 40 && ui == ui_at_edge[side];
+            bool mulligan = v.s.pregame_state >= 0 && v.s.pregame_state < 4;   // 调度阶段界面双方都是 0
+            if (ui >= 0 && ui_stable[side] >= 1 && !refilling && !mulligan && kr_est[side] != ui) { kr_est[side] = ui; kr_unc[side] = false; }
+            if (kr_est[side] == kr_prev[side] && ui == kr_ui_prev[side] && kr_unc[side] == kr_unc_prev[side]) continue;
+            kr_prev[side] = kr_est[side]; kr_ui_prev[side] = ui; kr_unc_prev[side] = kr_unc[side];
+            if (kr_est[side] < 0 && ui < 0) continue;
+            emit(head("kredits", t) + ",\"side\":\"" + (side ? "opp" : "me") + "\",\"est\":"
+                 + (kr_est[side] >= 0 ? std::to_string(kr_est[side]) : "null") + ",\"slots\":"
+                 + (kr_slots[side] >= 0 ? std::to_string(kr_slots[side]) : "null") + ",\"ui\":"
+                 + (ui >= 0 ? std::to_string(ui) : "null") + (kr_unc[side] ? ",\"uncertain\":true" : "") + "}");
+        }
+    }
+    int mulligan_pending = 0;
+    // 回合 t 的行动方（双方交替行动，按奇偶投票）；票数不足 / 持平时为空
+    std::string active_of(int t) const {
+        if (t < 0) return "";
+        const int* a = votes[t & 1]; const int* b = votes[(t & 1) ^ 1];
+        int me = a[0] + b[1], opp = a[1] + b[0];   // 另一奇偶的票反向计入
+        return me > opp ? "me" : opp > me ? "opp" : "";
+    }
+    static const int MISSING_FRAMES = 4;       // ≈1s 后才认定“移出对局”
+
+    static std::string esc(const std::string& s) {
+        std::string o;
+        for (char c : s) {
+            if (c == '"' || c == '\\') { o += '\\'; o += c; }
+            else if ((unsigned char)c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
+            else o += c;
+        }
+        return o;
+    }
+    static std::string qs(const std::string& s) { return s.empty() ? "null" : "\"" + esc(s) + "\""; }
+    static const char* faction_key(int f) {        // EFactionEnum（--diag-enums faction）
+        static const char* K[] = {"", "germany", "britain", "japan", "soviet", "usa", "france", "italy",
+                                  "poland", "finland", "anzac", "allies", "neutral"};
+        return f >= 1 && f <= 12 ? K[f] : "";
+    }
+    static const char* loc_name(int l) { return l < 0 ? nullptr : LOC_NAMES[l]; }
+    static bool is_public(int l) { return l == LOC_HQ || l == LOC_FRONT || l == LOC_GRAVE; }
+    static const char* action_of(int from, int to, const std::string& name) {
+        if (from < 0) return "created";
+        if (to < 0) return "removed";
+        if (from == LOC_DECK && to == LOC_HAND) return "draw";
+        if (from == LOC_HAND && (to == LOC_HQ || to == LOC_FRONT)) return "play";
+        if (from == LOC_HAND && to == LOC_GRAVE) {
+            const CardDetail* d = detail_of(name);
+            return d && (!strcmp(d->type, "指令") || !strcmp(d->type, "反制")) ? "play" : "discard";
+        }
+        if (from == LOC_HQ && to == LOC_FRONT) return "advance";
+        if (from == LOC_FRONT && to == LOC_HQ) return "retreat";
+        if ((from == LOC_HQ || from == LOC_FRONT) && to == LOC_GRAVE) return "destroyed";
+        if (to == LOC_HAND) return "to_hand";
+        if (to == LOC_DECK) return "to_deck";
+        if (from == LOC_DECK && to == LOC_GRAVE) return "discard_from_deck";
+        if (from == LOC_DECK) return "from_deck";
+        return "move";
+    }
+
+    void emit(const std::string& line) {
+        if (capture) capture->push_back(line);
+        if (file.is_open()) file << line << "\n";
+    }
+    std::string t_now() const {
+        char b[32]; snprintf(b, sizeof b, "%.2f", (unix_ms() - start_ms) / 1000.0); return b;
+    }
+    std::string head(const char* type, int turn) const {
+        return std::string("{\"type\":\"") + type + "\",\"t\":" + t_now() + ",\"turn\":" + std::to_string(turn);
+    }
+
+    // 当前帧玩家可见的位置表
+    std::map<int32_t, St> visible(const TrackerView& v) const {
+        std::map<int32_t, St> m;
+        const Snapshot& s = v.s;
+        for (int l = 0; l <= LOC_FRONT; ++l)
+            for (const auto& c : s.zones[v.mine][l])
+                m[c.id] = {0, l, c.name, l == LOC_HQ || l == LOC_FRONT ? c.slot : -1, c.max_attack, c.max_defense,
+                           c.attack_count, c.target, c.cost};
+        for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right))
+            if (!m.count(c.id)) m[c.id] = {0, LOC_DECK, c.name, -1};
+        for (int l : {LOC_HQ, LOC_FRONT, LOC_GRAVE})
+            for (const auto& c : s.zones[v.opp][l])
+                m[c.id] = {1, l, c.name, l == LOC_GRAVE ? -1 : c.slot, c.max_attack, c.max_defense, c.attack_count, c.target};
+        // 对方隐藏区：只用于判断 from / 是否仍在对局，name 只填玩家认得的
+        for (int32_t id : v.opp_hand_ids) if (!m.count(id)) m[id] = {1, LOC_HAND, "", -1};
+        for (int32_t id : v.opp_deck_ids_top_first) if (!m.count(id)) m[id] = {1, LOC_DECK, "", -1};
+        for (const auto& kc : v.opp_hand_revealed) { auto it = m.find(kc.id); if (it != m.end()) it->second.name = kc.name; }
+        for (const auto& kc : v.opp_deck_revealed) { auto it = m.find(kc.id); if (it != m.end()) it->second.name = kc.name; }
+        return m;
+    }
+
+    std::string origin_of(const MatchTracker& tr, int side, int32_t id) const {
+        if (side == 1) return ORIGIN_NAMES[tr.origin_of(id)];
+        return id_generated(id) ? "generated" : "deck";
+    }
+
+    void begin(const TrackerView& v, const MatchTracker& tr) {
+        const Snapshot& s = v.s;
+        open = true; closed = false; key = s.match_key; frames = 0;
+        start_ms = unix_ms(); last_turn = s.turn;
+        state.clear(); missing.clear(); revealed_out.clear(); opp_named_hidden.clear(); gen_out.clear();
+        memset(votes, 0, sizeof votes);
+        mine_lr = v.mine; winner = 0; finish_wait = 0; played_any = false; mulligan_pending = 0;
+        first_side = s.starting_side == v.mine + 1 ? 0 : s.starting_side == v.opp + 1 ? 1 : -1;
+        for (int k = 0; k < 2; ++k) { kr_est[k] = kr_slots[k] = -1; kr_prev[k] = kr_ui_prev[k] = -2; kr_unc[k] = kr_unc_prev[k] = false; }
+        prev_op = s.op_kredits_spent;
+        for (int k = 0; k < 2; ++k) { ui_last[k] = -2; ui_stable[k] = 0; hq_hp[k] = -1; ui_at_edge[k] = -2; }
+        frames_since_edge = 0; hp_now.clear(); dmg_seen.clear(); inferred_turn.clear(); attacked_turn.clear();
+        hq_pending[0] = hq_pending[1] = 0;
+        for (const auto& e : s.damage) { int64_t tb; memcpy(&tb, &e.time, 8); dmg_seen.insert({e.id, tb}); }   // 接入前的不补记
+        if (s.turn >= 1) {
+            for (int k = 0; k < 2; ++k) kr_slots[k] = slots_for(k, s.turn, v);
+            if (s.turn == 1 && first_side >= 0) kr_est[first_side] = kr_slots[first_side];   // 从开局接入才知道剩余费用
+        }
+        for (int k = 0; k < 2; ++k) {
+            prev_hq[k] = s.hq_damaged_turn[k]; hq_total[k] = 0; prev_fatigue[k] = s.fatigue[k]; hq_max[k] = -1;
+            destroyed_seen[k] = std::set<int32_t>(s.destroyed[k].begin(), s.destroyed[k].end());
+        }
+        opp_hand = (int)v.opp_hand_count; opp_deck = v.opp_deck_count;
+        SYSTEMTIME st; GetLocalTime(&st);
+        char stamp[32], iso[32];
+        snprintf(stamp, sizeof stamp, "%04d%02d%02d-%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        snprintf(iso, sizeof iso, "%04d-%02d-%02dT%02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        if (!dir.empty()) {
+            CreateDirectoryW(dir.c_str(), nullptr);
+            file.open(narrow(dir) + "\\" + stamp + ".jsonl", std::ios::binary | std::ios::app);
+        }
+        state = visible(v);
+        std::ostringstream o;
+        o << "{\"type\":\"header\",\"schema\":1,\"client\":" << qs(s.client) << ",\"start\":\"" << iso
+          << "\",\"start_unix_ms\":" << start_ms << ",\"local_side\":\"" << (v.mine == 0 ? "left" : "right")
+          << "\",\"joined_turn\":" << s.turn
+          << ",\"first\":" << qs(s.starting_side == v.mine + 1 ? "me" : s.starting_side == v.opp + 1 ? "opp" : "")
+          << ",\"me_faction\":{\"main\":" << qs(faction_key(s.main_faction[v.mine])) << ",\"ally\":"
+          << qs(faction_key(s.ally_faction[v.mine])) << "},\"opp_faction\":{\"main\":" << qs(faction_key(s.main_faction[v.opp]))
+          << ",\"ally\":" << qs(faction_key(s.ally_faction[v.opp])) << "}"
+          << ",\"origin_baseline\":\""
+          << (!tr.baseline_set ? "none" : tr.baseline_exact ? "exact" : "approx") << "\"";
+        // 双方总部（location 卡）与开局可见状态
+        auto emit_list = [&](int side, int loc) {
+            o << "[";
+            bool f = true;
+            for (const auto& [id, st2] : state) {
+                if (st2.side != side || st2.loc != loc) continue;
+                if (side == 1 && !is_public(loc) && st2.name.empty()) continue;
+                o << (f ? "" : ",") << "{\"id\":" << id << ",\"card\":" << qs(st2.name) << ",\"zh\":" << qs(zh_of(st2.name)) << "}";
+                f = false;
+            }
+            o << "]";
+        };
+        o << ",\"me\":{\"hand\":"; emit_list(0, LOC_HAND);
+        o << ",\"hq\":"; emit_list(0, LOC_HQ);
+        o << ",\"frontline\":"; emit_list(0, LOC_FRONT);
+        o << ",\"discard\":"; emit_list(0, LOC_GRAVE);
+        o << ",\"deck\":[";
+        {   // 我方牌库按卡名汇总（不暴露顺序）
+            std::map<std::string, int> cnt;
+            for (const auto& [id, st2] : state) if (st2.side == 0 && st2.loc == LOC_DECK) ++cnt[st2.name];
+            bool f = true;
+            for (const auto& [nm, n] : cnt) {
+                o << (f ? "" : ",") << "{\"card\":" << qs(nm) << ",\"zh\":" << qs(zh_of(nm)) << ",\"count\":" << n << "}";
+                f = false;
+            }
+        }
+        o << "]},\"opp\":{\"hand_count\":" << v.opp_hand_count << ",\"deck_count\":" << v.opp_deck_count
+          << ",\"hq\":"; emit_list(1, LOC_HQ);
+        o << ",\"frontline\":"; emit_list(1, LOC_FRONT);
+        o << ",\"discard\":"; emit_list(1, LOC_GRAVE);
+        o << ",\"hand_known\":"; emit_list(1, LOC_HAND);
+        o << "}}";
+        emit(o.str());
+        for (const auto& kc : v.opp_hand_revealed) revealed_out.insert(kc.id);
+        for (const auto& kc : v.opp_deck_revealed) revealed_out.insert(kc.id);
+        for (const auto& [id, st2] : state) if (st2.side == 1 && !st2.name.empty()) opp_named_hidden.insert(id);
+        kredit_lines(v, s.turn);              // 表头之后：开局时的费用
+        if (file.is_open()) file.flush();
+    }
+
+    // 结束方式：败方总部估算血量 ≤ 0 → hq_destroyed；否则 other（投降 / 超时 / 维修使估算偏低等）
+    std::string end_kind() const {
+        if (winner <= 0) return "";
+        int loser = winner == 1 ? 1 : 0;
+        if (hq_hp[loser] >= 0) return hq_hp[loser] - hq_pending[loser] <= 0 ? "hq_destroyed" : "other";   // 精确血量优先
+        if (hq_max[loser] > 0 && hq_total[loser] >= hq_max[loser]) return "hq_destroyed";
+        return "other";
+    }
+
+    void finish(const char* reason, const MatchTracker* tr) {
+        if (!open) return;
+        std::ostringstream o;
+        o << "{\"type\":\"footer\",\"t\":" << t_now() << ",\"reason\":\"" << reason << "\",\"last_turn\":" << last_turn
+          << ",\"frames\":" << frames
+          << ",\"result\":" << qs(winner <= 0 ? "" : winner == mine_lr + 1 ? "win" : "loss")
+          << ",\"winner\":" << qs(winner <= 0 ? "" : winner == mine_lr + 1 ? "me" : "opp")
+          << ",\"hq_damage_taken\":{\"me\":" << hq_total[mine_lr] << ",\"opp\":" << hq_total[1 - mine_lr] << "}"
+          << ",\"hq_left_est\":{\"me\":" << hq_left(mine_lr) << ",\"opp\":" << hq_left(1 - mine_lr) << "}"
+          << ",\"hq_hp\":{\"me\":" << hq_exact(mine_lr) << ",\"opp\":" << hq_exact(1 - mine_lr) << "}"
+          << ",\"end\":" << qs(end_kind())
+          << ",\"odd_turns\":" << qs(active_of(1)) << ",\"even_turns\":" << qs(active_of(2));
+        if (tr) {
+            o << ",\"opp_played\":[";
+            for (size_t i = 0; i < tr->opp_groups.size(); ++i) {
+                const auto& gp = tr->opp_groups[i];
+                o << (i ? "," : "") << "{\"card\":" << qs(gp.name) << ",\"zh\":" << qs(zh_of(gp.name))
+                  << ",\"copies\":" << gp.copies << ",\"from_deck\":" << gp.from_deck << ",\"generated\":" << gp.generated
+                  << ",\"first_turn\":" << gp.first_turn << "}";
+            }
+            o << "]";
+        }
+        o << "}";
+        emit(o.str());
+        if (file.is_open()) file.close();
+        open = false; closed = true; disc_ms = 0;
+    }
+
+    // 攻击 / 总部伤害 / 攻防变化。只看玩家看得到的：双方公开区（总部区 / 前线 / 弃牌）与我方的牌。
+    //  · 攻击：attackCountThisTurn 增加。目标依次取 CurrentTarget（只有我方攻击时有值）、同帧对方总部伤害增加、
+    //    同帧被摧毁的唯一一张敌方公开牌；都没有则 target 为 null（对方攻击未摧毁的单位时就是这样）
+    //  · 总部伤害：HQ_DamagedThisTurn_* 的增量（回合开始清零），by_attack 为同帧认领它的攻击者
+    //  · 攻防：maxAttack / maxDefense（卡面攻防上限，随增益变化；受伤后的当前血量读不到）
+    // 目标 id → 卡名，只认玩家看得到的牌（公开区 / 我方 / 曾公开的对方牌）；否则返回空
+    std::string visible_target(const std::map<int32_t, St>& cur, int32_t tid) const {
+        if (tid <= 0) return "";
+        auto a = cur.find(tid);
+        const St* ts = a != cur.end() ? &a->second : nullptr;
+        if (!ts) { auto b = state.find(tid); if (b != state.end()) ts = &b->second; }
+        if (!ts || ts->name.empty()) return "";
+        if (ts->side == 1 && !is_public(ts->loc) && !opp_named_hidden.count(tid)) return "";
+        return ts->name;
+    }
+    std::string hq_left(int lr) const {
+        return hq_max[lr] > 0 ? std::to_string(std::max(0, hq_max[lr] - hq_total[lr])) : "null";   // 溢出伤害不计成负数
+    }
+    std::string hq_exact(int lr) const { return hq_hp[lr] >= 0 ? std::to_string(hq_hp[lr]) : "null"; }
+
+    // pre：场上单位的攻击（及其认领的总部伤害），排在本帧卡牌移动之前；
+    // post：刚打出的单位的攻击（闪击）、未被攻击认领的总部伤害（多半来自指令）、攻防变化、疲劳，排在出牌之后
+    void battle_events(const TrackerView& v, const std::map<int32_t, St>& cur, int ev_turn,
+                       std::vector<std::string>& pre, std::vector<std::string>& post) {
+        const Snapshot& s = v.s;
+        attacked_now.clear();
+        for (const auto& [id, c] : cur)       // 总部卡（card_location_*）的 maxDefense = 总部满血
+            if (is_hq_card(c.name) && c.def > 0 && (c.loc == LOC_HQ)) {
+                int lr = c.side == 0 ? v.mine : v.opp;
+                if (c.def > hq_max[lr]) hq_max[lr] = c.def;
+            }
+        int hq_delta[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            int now = s.hq_damaged_turn[k];
+            if (now >= 0 && prev_hq[k] >= 0 && now > prev_hq[k]) hq_delta[k] = now - prev_hq[k];
+            if (now >= 0) prev_hq[k] = now;
+        }
+        std::set<int32_t> newly_destroyed[2];
+        for (int k = 0; k < 2; ++k)
+            for (int32_t id : s.destroyed[k]) if (destroyed_seen[k].insert(id).second) newly_destroyed[k].insert(id);
+        auto lr_of = [&](int side) { return side == 0 ? v.mine : v.opp; };
+        auto st_of = [&](int32_t id) -> const St* {
+            auto a = cur.find(id); if (a != cur.end()) return &a->second;
+            auto b = state.find(id); if (b != state.end()) return &b->second;
+            return nullptr;
+        };
+        int32_t hq_by[2] = {-1, -1};
+        bool hq_by_post[2] = {false, false};
+        for (const auto& [id, c] : cur) {
+            if (!is_public(c.loc) && c.side == 1) continue;
+            if (is_hq_card(c.name)) continue;
+            auto it = state.find(id);
+            if (it == state.end() || c.atk_count < 0 || it->second.atk_count < 0 || c.atk_count <= it->second.atk_count) continue;
+            // 上一帧不在场上 = 本帧刚打出就攻击（闪击）：排在出牌之后
+            const bool just_played = it->second.loc != LOC_HQ && it->second.loc != LOC_FRONT;
+            attacked_now.insert(id);
+            attacked_turn.insert(id);
+            const int enemy_lr = lr_of(1 - c.side);
+            int32_t tid = -1; std::string how; bool hq = false;
+            if (c.target > 0) { tid = c.target; how = "current_target"; }
+            else if (hq_delta[enemy_lr] > 0 && hq_by[enemy_lr] < 0) { hq = true; how = "hq_damage"; }
+            else if (newly_destroyed[enemy_lr].size() == 1) { tid = *newly_destroyed[enemy_lr].begin(); how = "destroyed"; }
+            {
+                auto inf = inferred_turn.find(id);
+                if (inf != inferred_turn.end() && (tid <= 0 || tid == inf->second)) { inferred_turn.erase(inf); continue; }
+            }
+            std::string tname;
+            if (tid > 0) {
+                const St* ts = st_of(tid);
+                // 目标必须是玩家看得到的牌（公开区 / 我方）；否则只记“有攻击”，不给目标
+                if (!ts || (ts->side == 1 && !is_public(ts->loc) && !opp_named_hidden.count(tid))) { tid = -1; how.clear(); }
+                else { tname = ts->name; if (is_hq_card(tname)) hq = true; }
+            }
+            if (hq) { hq_by[enemy_lr] = id; hq_by_post[enemy_lr] = just_played; }
+            std::ostringstream o;
+            o << head("attack", ev_turn) << ",\"side\":\"" << (c.side ? "opp" : "me") << "\",\"id\":" << id
+              << ",\"card\":" << qs(c.name) << ",\"zh\":" << qs(zh_of(c.name));
+            if (c.atk >= 0) o << ",\"atk\":" << c.atk;
+            o << ",\"target\":" << qs(hq ? "hq" : tid > 0 ? "unit" : "");
+            if (tid > 0 && !hq) o << ",\"target_id\":" << tid << ",\"target_card\":" << qs(tname) << ",\"target_zh\":" << qs(zh_of(tname));
+            o << ",\"by\":" << qs(how);
+            if (just_played) o << ",\"just_played\":true";
+            o << "}";
+            (just_played ? post : pre).push_back(o.str());
+        }
+        for (int side = 0; side < 2; ++side) {
+            int k = lr_of(side);
+            if (hq_delta[k] <= 0) continue;
+            hq_total[k] += hq_delta[k];
+            hq_pending[k] += hq_delta[k];
+            std::ostringstream o;
+            o << head("hq_damage", ev_turn) << ",\"side\":\"" << (side ? "opp" : "me") << "\",\"amount\":" << hq_delta[k]
+              << ",\"turn_total\":" << s.hq_damaged_turn[k] << ",\"match_total\":" << hq_total[k]
+              << ",\"hq_left_est\":" << hq_left(k);
+            if (hq_by[k] > 0) o << ",\"by_attack\":" << hq_by[k];
+            o << "}";
+            (hq_by[k] > 0 && !hq_by_post[k] ? pre : post).push_back(o.str());
+        }
+        // 显示层伤害条目（已过滤为玩家看得到的牌）：受伤 / 治疗后的精确血量，以及造成伤害的卡牌
+        for (const auto& e : s.damage) {
+            int64_t tb; memcpy(&tb, &e.time, 8);
+            if (!dmg_seen.insert({e.id, tb}).second) continue;
+            if (e.kind.empty() && e.amount == 0) continue;          // 读到正在写入的队列元素（全 0），丢弃
+            const St* ts = st_of(e.id);
+            if (!ts) continue;
+            const bool hqc = is_hq_card(ts->name);
+            hp_now[e.id] = e.new_value;
+            if (hqc) {
+                int k = lr_of(ts->side);
+                hq_hp[k] = std::max(0, e.new_value);
+                if (e.kind == "damage") hq_pending[k] = std::max(0, hq_pending[k] - e.amount);
+            }
+            std::string by = visible_target(cur, e.attacker);
+            // kind 实测：damage 受伤 / gain 加血或防御增益 / set 防御被设为某值（bPositive 不可靠，不用）
+            const bool dmg = e.kind == "damage" || (e.kind.empty() && !e.heal);
+            std::string change = dmg ? std::to_string(-e.amount) : e.kind == "set" ? "null" : std::to_string(e.amount);
+            // 反击推断：行动方的牌受到非行动方单位的伤害 = 它攻击了那个单位、吃了反击。
+            // 攻击动画期间读数常不稳定被跳过，回合结束又把 attackCountThisTurn 清零，这样的攻击只能从这里补出来
+            // 条件：伤害来自对方单位（指令伤害不算）、受伤的牌上一帧还在场上（上回合被打死、条目晚到的不算）、
+            // 不在回合刚开始的 3 秒内（上回合的伤害动画可能延续到这里）
+            auto prev = state.find(e.id);
+            const bool was_on_board = prev != state.end() && (prev->second.loc == LOC_HQ || prev->second.loc == LOC_FRONT);
+            if (dmg && !hqc && e.attacker > 0 && !by.empty() && active_side(ev_turn) == ts->side && !attacked_turn.count(e.id)
+                && was_on_board && frames_since_edge > 12) {
+                const St* as = st_of(e.attacker);
+                auto aprev = state.find(e.attacker);            // 反击方也得上一帧在场上（亡语等弃牌堆里的效果不算）
+                const bool att_on_board = aprev != state.end() && (aprev->second.loc == LOC_HQ || aprev->second.loc == LOC_FRONT);
+                if (as && as->side != ts->side && !is_hq_card(as->name) && is_unit_card(as->name) && att_on_board) {
+                    attacked_turn.insert(e.id);
+                    inferred_turn[e.id] = e.attacker;
+                    std::ostringstream a;
+                    a << head("attack", ev_turn) << ",\"side\":\"" << (ts->side ? "opp" : "me") << "\",\"id\":" << e.id
+                      << ",\"card\":" << qs(ts->name) << ",\"zh\":" << qs(zh_of(ts->name)) << ",\"target\":\"unit\""
+                      << ",\"target_id\":" << e.attacker << ",\"target_card\":" << qs(by) << ",\"target_zh\":" << qs(zh_of(by))
+                      << ",\"by\":\"counter_damage\",\"inferred\":true}";
+                    post.push_back(a.str());
+                }
+            }
+            std::ostringstream o;
+            o << head("hp", ev_turn) << ",\"side\":\"" << (ts->side ? "opp" : "me") << "\",\"id\":" << e.id
+              << ",\"card\":" << qs(ts->name) << ",\"zh\":" << qs(zh_of(ts->name));
+            if (hqc) o << ",\"hq\":true";
+            o << ",\"kind\":" << qs(e.kind) << ",\"amount\":" << e.amount << ",\"change\":" << change << ",\"hp\":" << e.new_value;
+            if (!by.empty()) o << ",\"by_id\":" << e.attacker << ",\"by_card\":" << qs(by) << ",\"by_zh\":" << qs(zh_of(by));
+            if (e.shock) o << ",\"shock\":true";
+            o << "}";
+            post.push_back(o.str());
+        }
+        // 疲劳：FatigueDamage* 是下一次疲劳伤害；增加 = 刚受到一次疲劳（牌库抽空，或卡牌效果让自己受疲劳伤害）
+        for (int side = 0; side < 2; ++side) {
+            int k = lr_of(side), now = s.fatigue[k];
+            if (now >= 0 && prev_fatigue[k] >= 0 && now > prev_fatigue[k])
+                post.push_back(head("fatigue", ev_turn) + ",\"side\":\"" + (side ? "opp" : "me") + "\",\"damage\":"
+                     + std::to_string(prev_fatigue[k]) + ",\"next_damage\":" + std::to_string(now) + "}");
+            if (now >= 0) prev_fatigue[k] = now;
+        }
+        for (const auto& [id, c] : cur) {
+            if ((c.loc != LOC_HQ && c.loc != LOC_FRONT) || is_hq_card(c.name) || c.atk < 0) continue;
+            auto it = state.find(id);
+            if (it == state.end() || (it->second.loc != LOC_HQ && it->second.loc != LOC_FRONT)) continue;   // 进场的在 move 里带数值
+            if (it->second.atk == c.atk && it->second.def == c.def) continue;
+            std::ostringstream o;
+            o << head("stats", ev_turn) << ",\"side\":\"" << (c.side ? "opp" : "me") << "\",\"id\":" << id
+              << ",\"card\":" << qs(c.name) << ",\"zh\":" << qs(zh_of(c.name)) << ",\"atk\":" << c.atk << ",\"def\":" << c.def
+              << ",\"prev_atk\":" << it->second.atk << ",\"prev_def\":" << it->second.def << "}";
+            post.push_back(o.str());
+        }
+    }
+
+    // 读取层出错（连接断开 / 重连）：不立刻结束本局——实测一次短暂断开会把同一局拆成两个文件。
+    // 断开超过 60 秒才写 footer；期间重连回到同一局（match_key 不变）就接着记，并写一条 gap
+    long long disc_ms = 0;
+    static const long long DISCONNECT_GRACE_MS = 60000;
+    void on_disconnect(const MatchTracker* tr) {
+        if (!enabled || !open) return;
+        long long now = unix_ms();
+        if (!disc_ms) disc_ms = now;
+        else if (now - disc_ms > DISCONNECT_GRACE_MS) { finish("disconnected", tr); closed = false; key = 0; }
+    }
+
+    void update(const TrackerView& v, const MatchTracker& tr) {
+        if (!enabled) return;
+        const Snapshot& s = v.s;
+        if (!s.error.empty()) return;
+        if (disc_ms && open) {
+            if (!v.in_match && unix_ms() - disc_ms < DISCONNECT_GRACE_MS) return;   // 重连后的过渡帧
+            if (v.in_match && s.match_key == key) {
+                char b[32]; snprintf(b, sizeof b, "%.2f", (unix_ms() - disc_ms) / 1000.0);
+                emit(head("gap", s.turn) + ",\"seconds\":" + b + "}");   // 断开期间的变化会在下一帧作为普通事件补出
+                disc_ms = 0;
+            } else { finish("disconnected", &tr); closed = false; key = 0; }
+        }
+        if (!v.in_match) { finish("left_match", &tr); closed = false; key = 0; return; }
+        if (!s.stable) return;                                     // 读数不一致的帧不记
+        bool new_key = s.match_key && s.match_key != key;
+        bool turn_back = open && s.turn >= 0 && last_turn >= 0 && s.turn < last_turn;
+        if (new_key || turn_back) { finish("next_match", &tr); closed = false; }
+        if (closed) return;
+        if (!open) { if (s.finished) { closed = true; key = s.match_key; return; } begin(v, tr); return; }
+        ++frames;
+        // 回合交界（与 MatchTracker 同规则）：回合号变化那一帧里的事件多半是上一回合最后的动作，
+        // 记到上一回合，turn 事件放在本帧所有事件之后；例外是 id 表明正是新回合生成的牌
+        const int turn = s.turn;
+        const bool turn_edge = turn >= 0 && turn != last_turn;
+        const int ev_turn = turn_edge && last_turn >= 0 ? last_turn : turn;
+        auto turn_of = [&](int32_t id) { return turn_edge && id_generated(id) && id_gen_turn(id) == turn ? turn : ev_turn; };
+        std::map<int32_t, St> cur = visible(v);
+        // 调度（换牌）：第 1 回合、还没有出过牌时，我方手牌 → 牌库是退回的牌；之后（实测可能晚一帧）
+        // 同样张数的牌库 → 手牌是换上来的牌
+        const bool mulligan_window = turn <= 1 && !played_any && (s.pregame_state < 0 || s.pregame_state <= 4);
+        auto move_line = [&](int32_t id, int side, const std::string& name, int from, int to, int slot) {
+            // 对方隐藏区 ↔ 隐藏区、且玩家不认得这张牌：不输出（只体现在张数里）
+            bool from_hidden = from < 0 || !is_public(from), to_hidden = to < 0 || !is_public(to);
+            if (side == 1 && from_hidden && to_hidden && name.empty()) return;
+            const char* act = action_of(from, to, name);
+            if (mulligan_window && side == 0 && from == LOC_HAND && to == LOC_DECK) { act = "mulligan_return"; ++mulligan_pending; }
+            else if (mulligan_pending > 0 && side == 0 && from == LOC_DECK && to == LOC_HAND) { act = "mulligan_draw"; --mulligan_pending; }
+            if (!strcmp(act, "play")) { played_any = true; mulligan_pending = 0; }
+            int t = turn_of(id);
+            if (side == 1 && from == LOC_HAND) ++opp_from_hand;
+            int pay = (from == LOC_HAND && to >= 0 && is_public(to)) ? spend_play(side, id, name, t) : -1;
+            // 行动方投票：从手牌打出单位 / 指令（反制在对方回合触发，不计）
+            if (!strcmp(act, "play") && t >= 0) {
+                const CardDetail* d = detail_of(name);
+                if (!(d && !strcmp(d->type, "反制"))) ++votes[t & 1][side];
+            }
+            std::ostringstream o;
+            o << head("move", t) << ",\"side\":\"" << (side ? "opp" : "me") << "\",\"action\":\""
+              << act << "\",\"id\":" << id << ",\"card\":" << qs(name)
+              << ",\"zh\":" << qs(zh_of(name)) << ",\"from\":" << qs(from < 0 ? "" : loc_name(from))
+              << ",\"to\":" << qs(to < 0 ? "" : loc_name(to));
+            if (slot >= 0 && (to == LOC_HQ || to == LOC_FRONT)) o << ",\"slot\":" << slot;
+            if (to == LOC_HQ || to == LOC_FRONT) {
+                auto ci = cur.find(id);
+                if (ci != cur.end() && ci->second.atk >= 0) o << ",\"atk\":" << ci->second.atk << ",\"def\":" << ci->second.def;
+            }
+            if (from == LOC_HAND && to >= 0 && is_public(to) && !attacked_now.count(id)) {   // 打出时选的目标（部署效果 / 指令），只给公开目标
+                auto ci = cur.find(id);
+                int32_t tg = ci != cur.end() ? ci->second.target : -1;
+                std::string tn = visible_target(cur, tg);
+                if (!tn.empty()) o << ",\"target_id\":" << tg << ",\"target_card\":" << qs(tn) << ",\"target_zh\":" << qs(zh_of(tn));
+            }
+            o << ",\"origin\":\"" << origin_of(tr, side, id) << "\"";
+            if (id_generated(id)) o << ",\"gen_turn\":" << id_gen_turn(id);
+            if (pay >= 0) o << ",\"cost\":" << pay;
+            o << "}";
+            emit(o.str());
+        };
+        if (first_side < 0) first_side = s.starting_side == v.mine + 1 ? 0 : s.starting_side == v.opp + 1 ? 1 : -1;
+        opp_from_hand = 0;
+        if (s.op_kredits_spent >= 0) {                     // 单位行动费用（回合开始清零）
+            int a = active_side(ev_turn);
+            if (prev_op >= 0 && s.op_kredits_spent > prev_op && a >= 0 && kr_est[a] >= 0)
+                kr_est[a] = std::max(0, kr_est[a] - (s.op_kredits_spent - prev_op));
+            prev_op = s.op_kredits_spent;
+        }
+        std::vector<std::string> pre, post;
+        battle_events(v, cur, ev_turn, pre, post);
+        for (const auto& l : pre) emit(l);
+        // 同一帧内按因果排序：0 我方手牌 → 牌库（调度退回先于换上）· 1 从手牌打出 · [post 战斗事件] · 2 其余
+        // （打出造成的生成 / 摧毁 / 回手排在出牌之后）。每档内我方先、对方后，按 id
+        auto tier_of = [&](int32_t id, const St& c) {
+            auto pv = state.find(id);
+            if (pv == state.end()) return 2;
+            if (c.side == 0 && c.loc == LOC_DECK && pv->second.loc == LOC_HAND) return 0;
+            if (pv->second.loc == LOC_HAND && is_public(c.loc)) return 1;
+            return 2;
+        };
+        for (int tier = 0; tier < 3; ++tier) {
+          if (tier == 2) for (const auto& l : post) emit(l);
+          for (int side = 0; side < 2; ++side) {
+            for (const auto& [id, c] : cur) {
+                if (c.side != side || tier_of(id, c) != tier) continue;
+                if (is_hq_card(c.name)) continue;
+                auto it = state.find(id);
+                missing.erase(id);
+                std::string name = c.name;
+                if (side == 1 && name.empty() && opp_named_hidden.count(id) && it != state.end()) name = it->second.name;
+                if (it == state.end()) move_line(id, side, name, -1, c.loc, c.slot);
+                else if (it->second.loc != c.loc) move_line(id, side, name, it->second.loc, c.loc, c.slot);
+                if (side == 1 && !name.empty()) opp_named_hidden.insert(id);
+            }
+          }
+        }
+        // 缺失去抖：连续 MISSING_FRAMES 帧不见才记“移出”
+        for (auto it = state.begin(); it != state.end();) {
+            if (cur.count(it->first)) { ++it; continue; }
+            int n = ++missing[it->first];
+            if (n < MISSING_FRAMES) { cur[it->first] = it->second; ++it; continue; }   // 暂时保留旧位置
+            const St& o = it->second;
+            if (o.side == 0 && o.loc == LOC_HAND && active_side(ev_turn) == 0) {   // 我方放下反制：离开手牌、不进公开区
+                const CardDetail* d = detail_of(o.name);
+                if (d && !strcmp(d->type, "反制")) {
+                    int c = o.cost >= 0 ? o.cost : d->cost;
+                    if (kr_est[0] >= 0 && c >= 0) kr_est[0] = std::max(0, kr_est[0] - c);
+                }
+            }
+            if (!is_hq_card(o.name)) move_line(it->first, o.side, o.side == 1 && !opp_named_hidden.count(it->first) ? "" : o.name,
+                                               o.loc, -1, -1);
+            missing.erase(it->first);
+            it = state.erase(it);
+        }
+        // 保留隐藏牌的已知卡名（公开后回到隐藏区仍认得）
+        for (auto& [id, c] : cur)
+            if (c.side == 1 && c.name.empty() && opp_named_hidden.count(id)) {
+                auto it = state.find(id);
+                if (it != state.end()) c.name = it->second.name;
+            }
+        state = std::move(cur);
+        // 对方明牌（情报 / 揭示）
+        auto reveal = [&](const std::vector<KnownCard>& ks, int loc) {
+            for (const auto& kc : ks) {
+                if (!revealed_out.insert(kc.id).second) continue;
+                opp_named_hidden.insert(kc.id);
+                std::ostringstream o;
+                o << head("reveal", ev_turn) << ",\"side\":\"opp\",\"id\":" << kc.id << ",\"card\":" << qs(kc.name)
+                  << ",\"zh\":" << qs(zh_of(kc.name)) << ",\"where\":\"" << LOC_NAMES[loc] << "\"";
+                if (kc.pos > 0) o << ",\"pos_from_top\":" << kc.pos;
+                o << "}";
+                emit(o.str());
+            }
+        };
+        reveal(v.opp_hand_revealed, LOC_HAND);
+        reveal(v.opp_deck_revealed, LOC_DECK);
+        // 对方隐藏区张数；自己回合里手牌减少多于公开打出的张数 → 可能放了反制，费用未知
+        if (opp_hand >= 0 && (int)v.opp_hand_count < opp_hand && opp_hand - (int)v.opp_hand_count > opp_from_hand
+            && active_side(ev_turn) == 1)
+            kr_unc[1] = true;
+        if ((int)v.opp_hand_count != opp_hand || v.opp_deck_count != opp_deck) {
+            emit(head("opp_hidden", ev_turn) + ",\"hand\":" + std::to_string(v.opp_hand_count) + ",\"deck\":"
+                 + std::to_string(v.opp_deck_count) + ",\"hand_delta\":" + std::to_string((int)v.opp_hand_count - opp_hand)
+                 + ",\"deck_delta\":" + std::to_string(v.opp_deck_count - opp_deck) + "}");
+            opp_hand = (int)v.opp_hand_count; opp_deck = v.opp_deck_count;
+        }
+        // 对方衍生牌（进入隐藏区）：首次出现与归因变化时输出
+        for (const auto& h : tr.gen_hints) {
+            std::string sig = h.src + "|" + h.name + "|" + (h.exact ? "1" : "0") + "|" + std::to_string(h.wx);
+            auto it = gen_out.find(h.id);
+            if (it != gen_out.end() && it->second == sig) continue;
+            bool upd = it != gen_out.end();
+            gen_out[h.id] = sig;
+            static const char* HOW[4] = {"time_window", "play_order", "spawner_field", "spawn_timing"};
+            std::ostringstream o;
+            o << head("opp_generated", h.turn) << ",\"update\":" << (upd ? "true" : "false") << ",\"id\":" << h.id
+              << ",\"gen_turn\":" << h.turn << ",\"where\":\"" << LOC_NAMES[h.where] << "\",\"source\":" << qs(h.src)
+              << ",\"source_zh\":" << qs(zh_of(h.src)) << ",\"source_exact\":" << (h.exact ? "true" : "false")
+              << ",\"source_by\":\"" << HOW[h.how] << "\",\"card\":" << qs(h.name) << ",\"zh\":" << qs(zh_of(h.name));
+            if (h.wx) o << ",\"weather\":\"" << WX_KEYS[h.wx] << "\"";
+            o << "}";
+            emit(o.str());
+        }
+        if (turn_edge) {
+            size_t mh = s.zones[v.mine][LOC_HAND].size();
+            size_t md = (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right).size();
+            std::string act = s.local_turn >= 0 ? (s.local_turn ? "me" : "opp") : active_of(turn);
+            emit(head("turn", turn) + ",\"active\":" + qs(act) + ",\"me\":{\"hand\":" + std::to_string(mh)
+                 + ",\"deck\":" + std::to_string(md) + "},\"opp\":{\"hand\":" + std::to_string(v.opp_hand_count)
+                 + ",\"deck\":" + std::to_string(v.opp_deck_count) + "}}");
+            last_turn = turn;
+            for (int k = 0; k < 2; ++k) kr_slots[k] = slots_for(k, turn, v);
+            int a = active_side(turn);
+            if (a >= 0) { kr_est[a] = kr_slots[a]; kr_unc[a] = false; ui_at_edge[a] = a == 0 ? s.ui_kredits_mine : s.ui_kredits_enemy; }
+            frames_since_edge = 0;
+            attacked_turn.clear();
+            inferred_turn.clear();
+        }
+        kredit_lines(v, turn);
+        if (s.winner_side > 0) winner = s.winner_side;
+        if (s.finished && (winner > 0 || s.winner_side < 0 || ++finish_wait >= 8)) finish("finished", &tr);
+        else if (file.is_open()) file.flush();
+    }
+};
+static MatchRecorder g_rec;   // 只在轮询线程（持 g.mtx）里使用
+
 // --demo：布局预览（原版“示例布局”同义）——用合成对局数据填充界面，不连接游戏
 static void fill_demo() {
     auto deck_of = [](int from, int n, const char* nm) { Zone z; for (int k = 0; k < n; ++k) z.push_back({from + k, nm, k, false}); return z; };
@@ -1154,6 +1854,7 @@ static void poll_loop() {
                 std::lock_guard<std::mutex> lk(g.mtx);
                 g.view = std::move(v);
                 g.tracker.update(g.view);
+                g_rec.update(g.view, g.tracker);
                 g.status = std::wstring(L"已连接 · ") + widen(s.client) + L" 客户端 · PID "
                            + std::to_wstring(s.pid);
                 g.status_kind = 1;
@@ -1169,6 +1870,7 @@ static void poll_loop() {
             attached = false;
             std::string msg = e.what();
             std::lock_guard<std::mutex> lk(g.mtx);
+            g_rec.on_disconnect(&g.tracker);
             g.view = TrackerView();
             g.view.s.error = msg;
             if (msg == MSG_NOT_RUNNING) {
@@ -1191,6 +1893,7 @@ static void poll_loop() {
         InvalidateRect(g_hwnd, nullptr, FALSE);
         for (int i = 0; i < POLL_MS / 50 && !g.stop.load(); ++i) Sleep(50);
     }
+    { std::lock_guard<std::mutex> lk(g.mtx); g_rec.finish("app_exit", &g.tracker); }
     reader.detach();
 }
 
@@ -3088,7 +3791,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 int wmain(int argc, wchar_t** argv) {
     // GUI 子系统构建：默认不弹控制台；带诊断参数（--demo 除外）时挂到父进程控制台输出
     for (int i = 1; i < argc; ++i) {
-        if (wcscmp(argv[i], L"--demo") == 0 || wcscmp(argv[i], L"--no-overlay") == 0) continue;
+        if (wcscmp(argv[i], L"--demo") == 0 || wcscmp(argv[i], L"--no-overlay") == 0
+            || wcscmp(argv[i], L"--no-record") == 0) continue;
         HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
         bool redirected = out && out != INVALID_HANDLE_VALUE;   // 已重定向到文件/管道则保持
         if (!redirected && AttachConsole(ATTACH_PARENT_PROCESS)) {
@@ -3427,6 +4131,7 @@ int wmain(int argc, wchar_t** argv) {
                 upd();
                 // 第 6 回合：同一帧先后打出激怒、美国气象局，各生成 1 张进手牌（6001、6002）
                 q.turn = 6;
+                upd();   // 回合号先推进（真实对局里回合号变化那一帧的动作属于上一回合）
                 q.zones[1][LOC_GRAVE] = {{60, "card_event_retribution", 0, true}, {61, "card_event_us_weather_bureau", 1, true}};
                 q.zones[1][LOC_HAND] = {{6001, "card_event_retribution1", 0, false}, {6002, "card_event_rain1_mist", 1, false}};
                 upd();
@@ -3439,6 +4144,7 @@ int wmain(int argc, wchar_t** argv) {
                       "play order: same-frame sources matched to id sequence");
                 // 第 8 回合：先有一张来自未记录效果的公开衍生牌 8001（锚点：不在任何候选里，不占位）
                 q.turn = 8;
+                upd();   // 回合号先推进（真实对局里回合号变化那一帧的动作属于上一回合）
                 q.zones[1][LOC_GRAVE].push_back({62, "card_event_us_weather_bureau", 2, true});
                 q.zones[1][LOC_GRAVE].push_back({63, "card_event_retribution", 3, true});
                 q.zones[1][LOC_FRONT] = {{8001, "card_unit_some_token", 0, true}};
@@ -3454,6 +4160,7 @@ int wmain(int argc, wchar_t** argv) {
                       "play order: visible untracked generated card does not shift alignment");
                 // 第 9 回合：对方打出巨人计算机，把我方 3 张指令的复制洗入其卡组（游戏明示）→ 卡名可见、注明来源
                 q.turn = 9;
+                upd();   // 回合号先推进（真实对局里回合号变化那一帧的动作属于上一回合）
                 q.zones[1][LOC_GRAVE].push_back({64, "card_event_colossus", 4, true});
                 Zone& od = q.deck_ids_right;
                 od.insert(od.begin() + 2, ZoneCard{9001, "card_event_blackout", 0, false});
@@ -3502,6 +4209,7 @@ int wmain(int argc, wchar_t** argv) {
                 upd();
                 // 第 4 回合：对方打出阴天（平衡版，数据里只登记了本体）并预报；第 6 回合开始时天气牌入手
                 q.turn = 4;
+                upd();   // 回合号先推进（真实对局里回合号变化那一帧的动作属于上一回合）
                 q.zones[1][LOC_GRAVE] = {{40, "card_event_overcast_bal", 0, true}};
                 upd();
                 for (int k = 0; k < 30; ++k) upd();                 // 过了时间窗口
@@ -3571,6 +4279,356 @@ int wmain(int argc, wchar_t** argv) {
                 check(s1 && s2 && std::string(s1->title) == "出动" && std::string(s2->title) == "Ki-21 九七重爆",
                       "card data: same-stem unit / order kept apart");
                 check(!detail_of("card_unit_no_such_card_xyz"), "card data: unknown name stays unknown");
+            }
+            {   // 回合交界：来源卡与回合号变化同帧公开，衍生 id 为上一回合 → 仍归因到来源卡
+                Snapshot q; q.local_side = 0; q.match_key = 0xF;
+                MatchTracker te2;
+                Snapshot r = q; r.turn = 3;
+                r.deck_ids_right = deck_of(40, 12);
+                r.zones[1][LOC_HAND] = {{60, "card_unit_no_46_commando", 0, false}};
+                r.zones[1][LOC_HQ].clear();
+                te2.update(make_tracker_view(r, TOP_FRONT));
+                te2.update(make_tracker_view(r, TOP_FRONT));
+                r.turn = 4;
+                r.zones[1][LOC_HAND] = {{3001, "card_event_blast", 0, false}, {3002, "card_event_plan", 1, false}};
+                r.zones[1][LOC_HQ] = {{60, "card_unit_no_46_commando", 0, true}};
+                te2.update(make_tracker_view(r, TOP_FRONT));
+                int ok = 0;
+                for (const auto& h : te2.gen_hints) ok += h.src == "card_unit_no_46_commando";
+                check(ok == 2, "turn edge: source played in the frame the turn advanced still attributed");
+                bool ft = false;
+                for (const auto& p : te2.opp_copies) ft |= p.id == 60 && p.first_turn == 3;
+                check(ft, "turn edge: play recorded in the previous turn");
+                r.turn = 5; te2.update(make_tracker_view(r, TOP_FRONT));
+                r.turn = 6; te2.update(make_tracker_view(r, TOP_FRONT));
+                r.zones[1][LOC_HAND] = {{3002, "card_event_plan", 1, false}};           // 第 3 回合生成的 3001 第 6 回合才打出
+                r.zones[1][LOC_GRAVE] = {{3001, "card_event_blast", 0, true}};
+                te2.update(make_tracker_view(r, TOP_FRONT));
+                bool late = false;
+                for (const auto& p : te2.opp_copies) late |= p.id == 3001 && p.first_turn == 6;
+                check(late, "generated card made earlier, played later -> first_turn is the play turn");
+            }
+            // ---- 对局记录（MatchRecorder）：事件与信息隔离 ----
+            {
+                MatchTracker rt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 1; q.match_key = 0xE; q.turn = 1; q.deck_right = 2;
+                q.deck_ids_left = deck_of(100, 12);
+                q.zones[0][LOC_HQ] = {{99, "card_location_berlin", 0, true}};
+                q.zones[0][LOC_HAND] = {{600, "card_event_barrage", 0, false}, {101, "secret_hidden", 1, false}};
+                q.zones[1][LOC_HQ] = {{98, "card_location_london", 0, true}};
+                q.zones[1][LOC_HAND] = {{20, "card_a", 0, true}, {25, "card_e", 1, true}};
+                q.deck_ids_right = {{21, "card_b", 0, false}, {22, "card_c", 1, false}, {24, "card_d", 2, false}};
+                auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); rt.update(rv); rec.update(rv, rt); };
+                step();
+                q.zones[1][LOC_HAND] = {{20, "card_a", 0, true}};                            // 调度：先退回 25
+                q.deck_ids_right = {{21, "card_b", 0, false}, {22, "card_c", 1, false}, {24, "card_d", 2, false},
+                                    {25, "card_e", 3, false}};
+                step();
+                q.zones[1][LOC_HAND] = {{20, "card_a", 0, true}, {24, "card_d", 1, true}};   // 下一帧换上 24
+                q.deck_ids_right = {{21, "card_b", 0, false}, {22, "card_c", 1, false}, {25, "card_e", 2, false}};
+                step();
+                q.turn = 2;                                               // 我方抽 21、打出 20；对方从牌库召出 100
+                q.zones[1][LOC_HAND] = {{21, "card_b", 0, true}, {24, "card_d", 1, true}};
+                q.zones[1][LOC_FRONT] = {{20, "card_a", 0, true}};
+                q.deck_ids_right = {{22, "card_c", 0, false}, {25, "card_e", 1, false}};
+                q.deck_ids_left = deck_of(101 + 1, 10);
+                q.zones[0][LOC_HQ].push_back({100, "card_unit_x", 1, true});
+                step();
+                Snapshot keep = q;
+                q.zones[1][LOC_FRONT].clear(); q.stable = false; step();  // 不稳定帧：忽略
+                q = keep; q.zones[1][LOC_FRONT].clear(); step();          // 单帧缺失：去抖，不记移出
+                q = keep; step();
+                q.turn = 3;                                               // 对方打出指令 600、100 推进；我方 20 阵亡
+                q.zones[0][LOC_HAND] = {{101, "secret_hidden", 1, false}};
+                q.zones[0][LOC_GRAVE] = {{600, "card_event_barrage", 0, true}};
+                q.zones[0][LOC_HQ].pop_back();
+                q.zones[0][LOC_FRONT] = {{100, "card_unit_x", 0, true}};
+                q.zones[1][LOC_FRONT].clear();
+                q.zones[1][LOC_GRAVE] = {{20, "card_a", 0, true}};
+                step();
+                q.zones[0][LOC_FRONT].clear();                            // 100 被弹回对方手牌（玩家认得）
+                q.zones[0][LOC_HAND].push_back({100, "card_unit_x", 2, false});
+                step();
+                q.zones[0][LOC_HAND].pop_back();                          // 再从手牌打出
+                q.zones[0][LOC_HQ].push_back({100, "card_unit_x", 1, true});
+                step();
+                q.finished = true; step();
+                std::string all;
+                for (const auto& l : lines) all += l + "\n";                auto has = [&](const std::string& t) { return all.find(t) != std::string::npos; };
+                check(!lines.empty() && lines[0].find("\"type\":\"header\"") != std::string::npos
+                      && has("\"card\":\"card_b\",\"zh\":null,\"count\":1"), "recorder: header with my deck summary");
+                check(has("\"action\":\"draw\",\"id\":21,") && has("\"action\":\"play\",\"id\":20,"), "recorder: my draw / play");
+                check(has("\"side\":\"opp\",\"action\":\"from_deck\",\"id\":100,"), "recorder: opp card from deck");
+                check(has("\"action\":\"play\",\"id\":600,\"card\":\"card_event_barrage\"") && has("\"from\":\"hand\",\"to\":\"discard\""),
+                      "recorder: opp order played from hand");
+                check(has("\"action\":\"advance\",\"id\":100,") && has("\"action\":\"destroyed\",\"id\":20,"), "recorder: advance / destroyed");
+                check(has("\"action\":\"to_hand\",\"id\":100,\"card\":\"card_unit_x\""), "recorder: bounced card keeps name");
+                check(has("\"action\":\"play\",\"id\":100,\"card\":\"card_unit_x\",\"zh\":null,\"from\":\"hand\""),
+                      "recorder: remembered card replayed from hand");
+                check(!has("secret_hidden") && !has("\"id\":101,") && !has("\"id\":102,"), "recorder: opp hidden cards never named / identified");
+                check(!has("\"action\":\"removed\""), "recorder: unstable / one-frame-missing cards not logged as removed");
+                check(all.find("\"action\":\"play\",\"id\":600,") < all.find("\"action\":\"destroyed\",\"id\":20,")
+                      && all.find("\"action\":\"destroyed\",\"id\":20,") != std::string::npos,
+                      "recorder: same-frame events in causal order (play before what it destroys)");
+                check(has("\"type\":\"opp_hidden\"") && has("\"type\":\"turn\",\"t\":"), "recorder: turn + opp hidden counts");
+                check(lines.back().find("\"reason\":\"finished\"") != std::string::npos, "recorder: footer on finish");
+                check(has("\"action\":\"mulligan_return\",\"id\":25,") && has("\"action\":\"mulligan_draw\",\"id\":24,"),
+                      "recorder: mulligan swaps labeled (return and draw in different frames)");
+                check(has("\"turn\":1,\"side\":\"me\",\"action\":\"play\",\"id\":20,")
+                      && has("\"turn\":2,\"side\":\"opp\",\"action\":\"play\",\"id\":600,"),
+                      "recorder: turn-edge frame events go to the previous turn");
+                check(has("\"type\":\"turn\",\"t\":") && has("\"turn\":3,\"active\":\"me\"")
+                      && has("\"odd_turns\":\"me\",\"even_turns\":\"opp\""), "recorder: active side from play parity");
+                size_t n = lines.size(); step();
+                check(lines.size() == n, "recorder: nothing after finish until next match");
+            }
+            // ---- 对局记录第二阶段：攻击 / 总部伤害 / 攻防 / 胜负 / 国家 / 行动方 ----
+            {
+                MatchTracker bt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x10; q.turn = 3;
+                q.starting_side = 2; q.local_turn = 1; q.winner_side = 0; q.pregame_state = 4;
+                q.main_faction[0] = 5; q.ally_faction[0] = 4; q.main_faction[1] = 2; q.ally_faction[1] = 10;
+                q.hq_damaged_turn[0] = 0; q.hq_damaged_turn[1] = 0; q.destroyed_supported = true;
+                q.fatigue[0] = 1; q.fatigue[1] = 1;
+                q.deck_ids_left = deck_of(1, 10);
+                q.deck_ids_right = deck_of(100, 12);
+                auto unit = [](int32_t id, const char* nm, int slot, int a, int d, int cnt, int32_t tgt = -1) {
+                    ZoneCard z{id, nm, slot, true}; z.max_attack = a; z.max_defense = d; z.attack_count = cnt; z.target = tgt; return z;
+                };
+                q.zones[0][LOC_HQ] = {unit(98, "card_location_london", 0, 0, 20, 0)};
+                q.zones[0][LOC_FRONT] = {unit(10, "card_unit_mine", 0, 3, 3, 0)};
+                q.zones[1][LOC_HQ] = {unit(41, "card_location_berlin", 0, 0, 20, 0)};
+                q.zones[1][LOC_FRONT] = {unit(50, "card_unit_theirs", 1, 2, 2, 0)};
+                { ZoneCard h = unit(60, "secret_unit", 0, 9, 9, 0); h.seen = false; q.zones[1][LOC_HAND] = {h}; }
+                q.zones[0][LOC_HAND] = {unit(3005, "card_event_blast", 0, -1, -1, 0), unit(11, "card_unit_arty", 1, 2, 2, 0)};
+                auto step = [&] { TrackerView bv = make_tracker_view(q, TOP_FRONT); bt.update(bv); rec.update(bv, bt); };
+                step();
+                q.zones[0][LOC_FRONT] = {unit(10, "card_unit_mine", 0, 3, 3, 1, 50)};   // 我方攻击 50，50 被摧毁
+                q.zones[1][LOC_FRONT].clear();
+                q.zones[1][LOC_GRAVE] = {unit(50, "card_unit_theirs", 0, 2, 2, 0)};
+                q.destroyed[1] = {50};
+                step();
+                q.turn = 4; q.local_turn = 0;                                           // 对方回合
+                q.zones[0][LOC_FRONT] = {unit(10, "card_unit_mine", 0, 3, 3, 0)};
+                step();
+                q.zones[1][LOC_HQ].push_back(unit(51, "card_unit_bomber", 1, 4, 4, 0)); // 对方打出 51
+                step();
+                q.zones[1][LOC_HQ][1] = unit(51, "card_unit_bomber", 1, 4, 4, 1);       // 51 攻击我方总部（无 CurrentTarget）
+                q.hq_damaged_turn[0] = 4;
+                step();
+                {   // 显示层伤害条目：我方总部 20→16（攻击者 51）；对方隐藏手牌 60 的条目、隐藏攻击者都不能出现
+                    DamageEntry a; a.id = 98; a.amount = 4; a.new_value = 16; a.attacker = 51; a.kind = "damage"; a.time = 1.5;
+                    DamageEntry b; b.id = 60; b.amount = 1; b.new_value = 8; b.kind = "damage"; b.time = 1.6;
+                    DamageEntry c; c.id = 10; c.amount = 1; c.new_value = 4; c.attacker = 60; c.kind = "gain"; c.time = 1.7;
+                    q.damage = {a, b, c}; q.damage_supported = true;
+                }
+                step();
+                step();                                                                 // 同一条不重复记
+                q.damage.clear();
+                q.zones[1][LOC_HQ][1] = unit(51, "card_unit_bomber", 1, 5, 4, 1);       // 增益
+                step();
+                {   // 51 攻击我方 10 的那几帧被跳过、只看到 51 吃了 10 的反击伤害 → 推断 51 攻击了 10（51 本回合已记过攻击：不重复）
+                    DamageEntry r; r.id = 51; r.amount = 3; r.new_value = 1; r.attacker = 10; r.kind = "damage"; r.time = 2.5;
+                    q.damage = {r};
+                }
+                step();
+                q.damage.clear();
+                q.zones[0][LOC_HAND] = {unit(11, "card_unit_arty", 1, 2, 2, 0)};       // 第 3 回合生成的 3005 现在才打出
+                q.zones[0][LOC_GRAVE] = {unit(3005, "card_event_blast", 0, -1, -1, 0)};
+                step();
+                q.zones[0][LOC_HAND].clear();                                           // 打出 11（闪击）当帧攻击对方总部
+                q.zones[0][LOC_HQ].push_back(unit(11, "card_unit_arty", 1, 2, 2, 1, 41));
+                q.hq_damaged_turn[1] = 2;
+                step();
+                q.fatigue[0] = 2; step();                                               // 我方受到 1 点疲劳
+                q.zones[0][LOC_FRONT] = {unit(10, "card_unit_mine", 0, 3, 3, 0)};
+                q.zones[1][LOC_HQ][1] = unit(51, "card_unit_bomber", 1, 5, 4, 2);       // 再攻击：我方 10 被摧毁
+                q.zones[0][LOC_FRONT].clear();
+                q.zones[0][LOC_GRAVE] = {unit(3005, "card_event_blast", 0, -1, -1, 0), unit(10, "card_unit_mine", 1, 3, 3, 0)};
+                q.destroyed[0] = {10};
+                step();
+                q.finished = true; step();                                              // winnerSide 还没写
+                size_t before = lines.size();
+                q.winner_side = 1; step();
+                std::string all;
+                for (const auto& l : lines) all += l + "\n";
+                auto has = [&](const std::string& t) { return all.find(t) != std::string::npos; };
+                check(has("\"first\":\"opp\",\"me_faction\":{\"main\":\"usa\",\"ally\":\"soviet\"},\"opp_faction\":{\"main\":\"britain\",\"ally\":\"anzac\"}"),
+                      "battle: header has first player and factions");
+                check(has("\"type\":\"attack\",\"t\":") && has("\"side\":\"me\",\"id\":10,\"card\":\"card_unit_mine\",\"zh\":null,\"atk\":3,\"target\":\"unit\",\"target_id\":50,")
+                      && has("\"by\":\"current_target\""), "battle: my attack with CurrentTarget");
+                check(has("\"side\":\"opp\",\"id\":51,\"card\":\"card_unit_bomber\",\"zh\":null,\"atk\":4,\"target\":\"hq\",\"by\":\"hq_damage\""),
+                      "battle: opp attack on HQ inferred from HQ damage");
+                check(has("\"type\":\"hq_damage\"") && has("\"side\":\"me\",\"amount\":4,\"turn_total\":4,\"match_total\":4,\"hq_left_est\":16,\"by_attack\":51"),
+                      "battle: HQ damage attributed to the attack");
+                check(has("\"target\":\"unit\",\"target_id\":10,\"target_card\":\"card_unit_mine\",\"target_zh\":null,\"by\":\"destroyed\""),
+                      "battle: opp attack target inferred from destroyed unit");
+                check(has("\"type\":\"stats\"") && has("\"atk\":5,\"def\":4,\"prev_atk\":4,\"prev_def\":4"), "battle: stat change");
+                check(has("\"action\":\"created\",\"id\":51,\"card\":\"card_unit_bomber\",\"zh\":null,\"from\":null,\"to\":\"hq\",\"slot\":1,\"atk\":4,\"def\":4,"),
+                      "battle: board entry carries atk / def");                check(has("\"turn\":4,\"active\":\"opp\""), "battle: active side from IsLocalClientTurn");
+                check(lines.size() == before + 1 && lines.back().find("\"result\":\"win\",\"winner\":\"me\",\"hq_damage_taken\":{\"me\":4,\"opp\":2}") != std::string::npos,
+                      "battle: footer waits for winnerSide, result + HQ damage totals");
+                check(!has("secret_unit") && !has("\"atk\":9") && !has("\"id\":60,") && !has("\"by_id\":60"),
+                      "battle: opp hidden hand stats / damage / attacker never leak");
+                check(has("\"type\":\"hp\"") && has("\"id\":98,\"card\":\"card_location_london\",\"zh\":\"亚历山大港\",\"hq\":true,\"kind\":\"damage\",\"amount\":4,\"change\":-4,\"hp\":16,\"by_id\":51,\"by_card\":\"card_unit_bomber\"")
+                      && has("\"id\":10,\"card\":\"card_unit_mine\",\"zh\":null,\"kind\":\"gain\",\"amount\":1,\"change\":1,\"hp\":4}"),
+                      "battle: damage entries give exact HP and attacker (hidden attacker masked)");
+                {
+                    size_t n = 0, at = 0;
+                    while ((at = all.find("\"type\":\"hp\"", at)) != std::string::npos) { ++n; ++at; }
+                    check(n == 3, "battle: each damage entry logged once");
+                check(!has("\"by\":\"counter_damage\""), "battle: no inferred attack when the attack was already logged this turn");
+                }
+                check(has("\"turn\":4,\"side\":\"me\",\"action\":\"play\",\"id\":3005,"),
+                      "battle: generated card played later uses the current turn, not its generation turn");
+                {
+                    size_t pl = all.find("\"action\":\"play\",\"id\":11,");
+                    size_t at = all.find("\"side\":\"me\",\"id\":11,\"card\":\"card_unit_arty\",\"zh\":null,\"atk\":2,\"target\":\"hq\",\"by\":\"current_target\",\"just_played\":true");
+                    size_t hd = all.find("\"side\":\"opp\",\"amount\":2,");
+                    check(pl != std::string::npos && at != std::string::npos && hd != std::string::npos && pl < at && at < hd
+                          && all.find("\"target_id\":41") == std::string::npos,
+                          "battle: blitz attack in the deploy frame logged after the play, play carries no duplicate target");
+                }
+                check(has("\"type\":\"fatigue\"") && has("\"side\":\"me\",\"damage\":1,\"next_damage\":2"), "battle: fatigue event");
+                check(lines.back().find("\"hq_left_est\":{\"me\":16,\"opp\":18},\"hq_hp\":{\"me\":16,\"opp\":null},\"end\":\"other\"") != std::string::npos,
+                      "battle: footer HQ estimate, end kind");
+            }
+            // ---- 费用估算：费用槽增长 / 出牌 / 单位行动 / 对方疑似反制 / 界面值 ----
+            {
+                MatchTracker kt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x20; q.turn = 1; q.starting_side = 1; q.local_turn = 1;
+                q.winner_side = 0; q.op_kredits_spent = 0; q.hq_damaged_turn[0] = q.hq_damaged_turn[1] = 0;
+                q.deck_ids_left = deck_of(1, 10);
+                q.deck_ids_right = deck_of(100, 12);
+                ZoneCard mine{20, "card_unit_cheap", 0, true}; mine.cost = 1;
+                q.zones[0][LOC_HAND] = {mine};
+                q.zones[1][LOC_HAND] = {{150, "", 0, false}, {151, "", 1, false}, {152, "", 2, false}};
+                auto step = [&] { TrackerView kv = make_tracker_view(q, TOP_FRONT); kt.update(kv); rec.update(kv, kt); };
+                step();                                                      // 第 1 回合（我方先手）：1 费
+                q.zones[0][LOC_HAND].clear();
+                { ZoneCard b = mine; b.cost = 0; q.zones[0][LOC_HQ] = {b}; }   // 打出 1 费单位（进场后 kredits 为 0）
+                step();
+                q.turn = 2; q.local_turn = 0; step();                        // 对方第 1 个回合：1 费
+                q.zones[1][LOC_HAND] = {{151, "", 1, false}, {152, "", 2, false}};   // 手牌少一张、无公开出牌
+                step();
+                q.turn = 3; q.local_turn = 1; q.op_kredits_spent = 0; q.ui_kredits_mine = 2; step();   // 我方第 2 个回合：2 费
+                q.op_kredits_spent = 1; q.ui_kredits_mine = 1; step();      // 单位行动花 1
+                q.ui_kredits_mine = 4; step(); step();                       // 卡牌效果加 3 费：界面值稳定两帧后校正估算
+                q.turn = 4; q.local_turn = 0; q.op_kredits_spent = 0; q.ui_kredits_enemy = 1; step();   // 对方界面停在上回合剩下的 1
+                step(); step();
+                q.zones[1][LOC_HAND] = {{152, "", 2, false}};
+                q.zones[1][LOC_HQ] = {{151, "card_unit_panzergrenadier", 0, true}};    // 对方打出 2 费单位
+                step();
+                std::string all;
+                for (const auto& l : lines) all += l + "\n";
+                auto has = [&](const std::string& t) { return all.find(t) != std::string::npos; };
+                check(lines[0].find("\"type\":\"header\"") != std::string::npos && lines[1].find("\"type\":\"kredits\"") != std::string::npos
+                      && has("\"turn\":1,\"side\":\"me\",\"est\":1,\"slots\":1,")
+                      && has("\"turn\":1,\"side\":\"me\",\"est\":0,\"slots\":1,"), "kredits: first turn 1 slot, card cost spent");
+                check(has("\"action\":\"play\",\"id\":20,") && has("\"cost\":1"), "kredits: play event carries the cost used");
+                check(has("\"turn\":2,\"side\":\"opp\",\"est\":1,\"slots\":1,\"ui\":null}")
+                      && has("\"side\":\"opp\",\"est\":1,\"slots\":1,\"ui\":null,\"uncertain\":true"),
+                      "kredits: opponent turn; hidden hand decrease marks uncertain");
+                check(has("\"turn\":3,\"side\":\"me\",\"est\":2,\"slots\":2,\"ui\":2}") && has("\"turn\":3,\"side\":\"me\",\"est\":1,\"slots\":2,\"ui\":1}"),
+                      "kredits: second own turn 2 slots, operation cost spent, UI value alongside");
+                check(has("\"turn\":4,\"side\":\"opp\",\"est\":0,\"slots\":2,"), "kredits: opponent public play uses card data cost");
+                check(has("\"turn\":4,\"side\":\"opp\",\"est\":2,\"slots\":2,\"ui\":1") && !has("\"turn\":4,\"side\":\"opp\",\"est\":1,"),
+                      "kredits: UI still showing last turn's leftover at the turn start does not override the refill");
+                check(has("\"turn\":3,\"side\":\"me\",\"est\":1,\"slots\":2,\"ui\":4}") && has("\"turn\":3,\"side\":\"me\",\"est\":4,\"slots\":2,\"ui\":4}"),
+                      "kredits: kredit gain seen in UI corrects the estimate once stable");
+            }
+            // ---- 反击推断：攻击那几帧被跳过，只看到攻击者吃了反击 ----
+            {
+                MatchTracker ct; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x40; q.turn = 8; q.starting_side = 1; q.local_turn = 0;
+                q.deck_ids_left = deck_of(1, 10);
+                q.deck_ids_right = deck_of(100, 12);
+                ZoneCard mine{24, "card_unit_mine", 0, true}; mine.max_attack = 2; mine.max_defense = 3; mine.attack_count = 0;
+                ZoneCard theirs{61, "card_unit_theirs", 0, true}; theirs.max_attack = 3; theirs.max_defense = 4; theirs.attack_count = 0;
+                q.zones[0][LOC_FRONT] = {mine};
+                q.zones[1][LOC_HQ] = {theirs};
+                auto step = [&] { TrackerView cv = make_tracker_view(q, TOP_FRONT); ct.update(cv); rec.update(cv, ct); };
+                for (int k = 0; k < 16; ++k) step();                                 // 离开回合开始的 3 秒窗口
+                q.zones[0][LOC_FRONT].clear(); q.zones[0][LOC_GRAVE] = {mine};      // 第 8 回合（对方）：24 阵亡，61 吃 2 点反击
+                DamageEntry r; r.id = 61; r.amount = 2; r.new_value = 2; r.attacker = 24; r.kind = "damage"; r.time = 9.0;
+                q.damage = {r};
+                step();
+                std::string all;
+                for (const auto& l : lines) all += l + "\n";
+                check(all.find("\"type\":\"attack\",\"t\":") != std::string::npos
+                      && all.find("\"turn\":8,\"side\":\"opp\",\"id\":61,\"card\":\"card_unit_theirs\",\"zh\":null,\"target\":\"unit\",\"target_id\":24,\"target_card\":\"card_unit_mine\",\"target_zh\":null,\"by\":\"counter_damage\",\"inferred\":true") != std::string::npos,
+                      "recorder: missed attack inferred from counter damage on the active side's unit");
+            }
+            // ---- 反击推断的误判防护 / 半写入条目 / 结束方式按精确血量 ----
+            {
+                MatchTracker gt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x50; q.turn = 9; q.starting_side = 1; q.local_turn = 1; q.winner_side = 0;
+                q.hq_damaged_turn[0] = q.hq_damaged_turn[1] = 0;
+                q.deck_ids_left = deck_of(1, 10);
+                q.deck_ids_right = deck_of(100, 12);
+                auto mk = [](int32_t id, const char* nm, int a, int d) { ZoneCard z{id, nm, 0, true}; z.max_attack = a; z.max_defense = d; z.attack_count = 0; return z; };
+                q.zones[0][LOC_HQ] = {mk(1, "card_location_london", 0, 20)};
+                q.zones[1][LOC_HQ] = {mk(41, "card_location_berlin", 0, 20), mk(61, "card_unit_theirs", 3, 4)};
+                q.zones[0][LOC_FRONT] = {mk(24, "card_unit_mine", 2, 3)};
+                q.zones[1][LOC_GRAVE] = {mk(4001, "card_event_blast", -1, -1), mk(62, "card_unit_dead", 2, 2)};
+                auto step = [&] { TrackerView gv = make_tracker_view(q, TOP_FRONT); gt.update(gv); rec.update(gv, gt); };
+                for (int k = 0; k < 16; ++k) step();                                 // 离开回合开始的 3 秒窗口
+                DamageEntry a; a.id = 24; a.amount = 1; a.new_value = 2; a.attacker = 4001; a.kind = "damage"; a.time = 1.0;   // 对方指令伤害
+                DamageEntry b; b.id = 24; b.amount = 1; b.new_value = 1; b.attacker = 62; b.kind = "damage"; b.time = 1.1;     // 来自弃牌堆里的单位（亡语等）
+                DamageEntry z; z.id = 24; z.time = 1.2;                                                                        // 半写入（全 0）
+                q.damage = {a, b, z}; step(); q.damage.clear();
+                // 我方 24 打 61 吃了反击（推断），24 的真实攻击计数随后到达（同一目标 → 不重复）
+                DamageEntry c; c.id = 24; c.amount = 3; c.new_value = -1; c.attacker = 61; c.kind = "damage"; c.time = 1.3;
+                q.zones[1][LOC_HQ][1].max_defense = 4;
+                q.damage = {c}; step(); q.damage.clear();
+                q.zones[0][LOC_FRONT][0].attack_count = 1; q.zones[0][LOC_FRONT][0].target = 61; step();
+                // 对方总部：受伤 6 → 14，之后回 7 → 21，再受伤 9 → 12；对方投降（不是总部被摧毁）
+                q.hq_damaged_turn[1] = 6; step();
+                DamageEntry h1; h1.id = 41; h1.amount = 6; h1.new_value = 14; h1.kind = "damage"; h1.time = 2.0; q.damage = {h1}; step();
+                DamageEntry h2; h2.id = 41; h2.amount = 7; h2.new_value = 21; h2.kind = "gain"; h2.time = 2.1; q.damage = {h2}; step();
+                q.hq_damaged_turn[1] = 15; step();
+                DamageEntry h3; h3.id = 41; h3.amount = 9; h3.new_value = 12; h3.kind = "damage"; h3.time = 2.2; q.damage = {h3}; step();
+                q.damage.clear();
+                q.finished = true; q.winner_side = 1; step();
+                std::string all;
+                for (const auto& l : lines) all += l + "\n";
+                auto has = [&](const std::string& t) { return all.find(t) != std::string::npos; };
+                size_t n_att = 0, at = 0;
+                while ((at = all.find("\"type\":\"attack\"", at)) != std::string::npos) { ++n_att; ++at; }
+                check(!has("\"target_card\":\"card_event_blast\"") && !has("\"target_card\":\"card_unit_dead\""),
+                      "counter inference: order damage / effects from the discard pile are not counter damage");
+                check(!has("\"hp\":0}") && !has("\"kind\":null"), "hp: half-written all-zero queue entries dropped");
+                check(n_att == 1 && has("\"by\":\"counter_damage\""), "counter inference: later real attack count does not duplicate it");
+                check(lines.back().find("\"hq_hp\":{\"me\":null,\"opp\":12},\"end\":\"other\"") != std::string::npos,
+                      "end kind: exact HQ hp (with heals) wins over the damage-sum estimate");
+            }
+            // ---- 对局记录：短暂断开不拆分对局 ----
+            {
+                MatchTracker dt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x30; q.turn = 5;
+                q.deck_ids_left = deck_of(1, 10);
+                q.deck_ids_right = deck_of(100, 12);
+                q.zones[0][LOC_HAND] = {{20, "card_a", 0, true}};
+                auto step = [&] { TrackerView dv = make_tracker_view(q, TOP_FRONT); dt.update(dv); rec.update(dv, dt); };
+                step(); step();
+                rec.on_disconnect(&dt); rec.on_disconnect(&dt);            // 读取层出错两次
+                { Snapshot m; m.local_side = -1; TrackerView mv = make_tracker_view(m); rec.update(mv, dt); }   // 重连过渡帧：不在对局
+                q.zones[0][LOC_HAND].clear(); q.zones[0][LOC_HQ] = {{20, "card_a", 0, true}};   // 断开期间打出了 20
+                step();
+                std::string all;
+                for (const auto& l : lines) all += l + "\n";
+                auto has = [&](const std::string& t) { return all.find(t) != std::string::npos; };
+                check(has("\"type\":\"gap\"") && !has("\"type\":\"footer\"") && has("\"action\":\"play\",\"id\":20,")
+                      && all.find("\"type\":\"header\"") == all.rfind("\"type\":\"header\""),
+                      "recorder: brief disconnect -> same match continues with a gap event");
+                rec.on_disconnect(&dt);
+                q.match_key = 0x31; q.turn = 1;                             // 回来已是另一局
+                step();
+                std::string all2;
+                for (const auto& l : lines) all2 += l + "\n";
+                check(all2.find("\"reason\":\"disconnected\"") != std::string::npos
+                      && all2.find("\"type\":\"header\"") != all2.rfind("\"type\":\"header\""),
+                      "recorder: reconnect into another match -> footer disconnected, new header");
             }
             // ---- 不在对局 / 枚举 ----
             Snapshot m; m.local_side = -1;
@@ -3733,6 +4791,61 @@ int wmain(int argc, wchar_t** argv) {
             try {
                 r.attach();
                 for (auto& l : r.diag_enums(filter)) printf("%s\n", l.c_str());
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-battle") == 0) {
+            // 第二阶段字段探查：先打印全部候选值，之后每 250ms 只打印变化（带秒数）。只读公开区与全局字段
+            int secs = (i + 1 < argc) ? _wtoi(argv[i + 1]) : 0;
+            Reader r;
+            try {
+                r.attach();
+                auto prev = r.diag_battle_values();
+                for (const auto& [k, v] : prev) printf("%s = %s\n", k.c_str(), v.c_str());
+                fflush(stdout);
+                long long t0 = unix_ms();
+                while (secs > 0 && unix_ms() - t0 < secs * 1000LL) {
+                    Sleep(250);
+                    std::map<std::string, std::string> cur;
+                    try { cur = r.diag_battle_values(); } catch (const ReaderError&) { continue; }
+                    double t = (unix_ms() - t0) / 1000.0;
+                    for (const auto& [k, v] : cur) {
+                        auto it = prev.find(k);
+                        if (it == prev.end()) printf("[%7.2f] + %s = %s\n", t, k.c_str(), v.c_str());
+                        else if (it->second != v) printf("[%7.2f] %s: %s -> %s\n", t, k.c_str(), it->second.c_str(), v.c_str());
+                    }
+                    for (const auto& [k, v] : prev)
+                        if (!cur.count(k) && k.rfind("card.", 0) == 0) printf("[%7.2f] - %s\n", t, k.c_str());
+                    fflush(stdout);
+                    prev = std::move(cur);
+                }
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-find-prop") == 0) {
+            std::string filter = (i + 1 < argc) ? narrow(argv[i + 1]) : "kredit";
+            Reader r;
+            try {
+                r.attach();
+                for (auto& l : r.diag_find_prop(filter)) printf("%s\n", l.c_str());
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-classes") == 0) {
+            std::string filter = (i + 1 < argc) ? narrow(argv[i + 1]) : "player";
+            Reader r;
+            try {
+                r.attach();
+                for (auto& l : r.diag_classes(filter)) printf("%s\n", l.c_str());
                 return 0;
             } catch (const ReaderError& e) {
                 printf("ReaderError: %s\n", e.what());
@@ -4099,8 +5212,10 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 1; i < argc; ++i) {
         if (wcscmp(argv[i], L"--demo") == 0) demo = true;
         if (wcscmp(argv[i], L"--no-overlay") == 0) g_overlay_on = false;
+        if (wcscmp(argv[i], L"--no-record") == 0) g_rec.enabled = false;
     }
     g_demo = demo;
+    g_rec.dir = g_live_dir + L"\\matches";  // 对局记录（JSONL）
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     WNDCLASSW wc{};
