@@ -98,7 +98,7 @@ app_cpp/
 | `draw` | | 主窗口整帧绘制（持 `g.mtx`） |
 | `save_png` | | 离屏渲染输出 |
 | `// ---- 局内计数（悬浮窗用）` | `opp_ally_info`, `board_threat`, `mine_has` / `opp_played` / `opp_nation`, `UprisingInfo` / `uprising_info`, `active_lr`, `DrSummary` / `deathrattle_summary` | 盟国、场攻、起义、步兵第七十三联队的汇总 |
-| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_death` / `ov_death_measure`（亡计 / 起义窗）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
+| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_atk` / `ov_paint_fat`（场攻 / 疲劳）, `ov_small_head`, `ov_paint_uprising`, `ov_paint_d73` / `ov_d73_measure`（七十三联队）, `kOvCats` / `g_ov_cat` / `draw_overlay_page`（设置页分类栏）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
 | `// ---- wndproc` | `button_at`, `logical`, `wndproc` | 主窗口消息 |
 | `wmain` | | 命令行分支 → 初始化目录 / GDI+ → 窗口 + 线程 |
 

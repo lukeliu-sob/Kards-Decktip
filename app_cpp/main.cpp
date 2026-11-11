@@ -2272,8 +2272,8 @@ static const wchar_t* FONT = L"Microsoft YaHei UI";
 enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BTN_DETAIL_CLOSE, BTN_DETAIL_BACK,
                 BTN_OVERLAY, BTN_STAGE0 = 100 /* 详情层多段开发的分段按钮：BTN_STAGE0 + 段号 */, BTN_STAGE_END = 108,
                 BTN_PAGE0 = 120 /* 侧栏页面：BTN_PAGE0 + AppPage */,
-                BTN_OVW0 = 130 /* 悬浮窗页：开关 BTN_OVW0 + 窗号 */, BTN_OVMIN0 = 140 /* 最小化 / 还原 */,
-                BTN_OVRESET0 = 150 /* 复位位置 */ };
+                BTN_OVW0 = 130 /* 悬浮窗页：开关 BTN_OVW0 + 窗号 */, BTN_OVMIN0 = 150 /* 最小化 / 还原 */,
+                BTN_OVRESET0 = 170 /* 复位位置 */, BTN_OVCAT0 = 190 /* 悬浮窗页左侧分类：BTN_OVCAT0 + 分类号 */ };
 // 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）
 enum AppPage { PAGE_LIVE = 0, PAGE_OVERLAY, PAGE_COUNT };
 static int g_page = PAGE_LIVE;
@@ -3469,8 +3469,10 @@ static const float CNT_LINE = 22, CNT_PAD = 6, CNT_GAP = 6;        // 局内计�
 static const float DET_W = 340, DET_HEAD = 70, DET_MIN_H = 150;   // 卡牌详情窗：宽 / 头部高 / 最小高
 static const float MINI_W = 196, MINI_H = 32;                     // 最小化后的胶囊条
 static const float SLOTS_W = 250, SLOTS_HEAD = 34, SLOTS_LINE = 24; // 炸槽计数窗：宽 / 标题高 / 每行高
-static const float ATK_W = 210, ATK_H = 52;                       // 场攻 / 疲劳小窗（两行）
-static const float DEATH_W = 300, DEATH_HEAD = 34, DEATH_MAX = 0.6f; // 亡计 / 起义窗：宽 / 标题高 / 最高占画面比例
+static const float ATK_W = 150, ATK_H = 32;                       // 场攻胶囊
+static const float FAT_W = 220, FAT_H = 32;                       // 疲劳胶囊
+static const float UP_W = 300, UP_HEAD = 34, UP_BODY = 48;        // 起义窗：宽 / 标题高 / 内容高
+static const float D73_W = 300, D73_HEAD = 34, D73_MAX = 0.6f;    // 七十三联队窗：宽 / 标题高 / 最高占画面比例
 }
 
 struct OvRow {
@@ -3528,7 +3530,6 @@ struct OvData {
     UprisingInfo up;                       // 起义：被消灭的波兰单位
     DrSummary dr[2];                       // 步兵第七十三联队：0 我方 1 对方
     int turn = -1;
-    bool death_shown() const { return up.relevant || dr[0].relevant || dr[1].relevant; }
 };
 static float ov_counts_h(const std::vector<OvCount>& cs) {
     return cs.empty() ? 0.f : cs.size() * ov::CNT_LINE + 2 * ov::CNT_PAD + ov::CNT_GAP;
@@ -3689,10 +3690,13 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
 }
 
 // 炸槽计数（双方失去过的指挥点槽）、场攻 / 疲劳（我方 / 对方各一个“友方 / 敌方场攻：X”+“下一次疲劳伤害：X”）是独立的小窗，可单独开关
-// 亡计 / 起义计数（OVP_DEATH）：起义的被消灭波兰单位数、步兵第七十三联队会触发的亡计；只在相关时显示
-enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_DEATH, OVP_DETAIL, OVP_COUNT };
+// 疲劳（我方 / 对方各一个“下一次疲劳伤害：X”）、起义（被消灭的波兰单位数）、步兵第七十三联队（我方 / 对方各一个，
+// 会触发的亡计）也都是独立小窗；起义 / 七十三联队只在相关时显示
+enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP,
+                 OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
-static bool ov_minimizable(int id) { return id != OVP_ATK_MY && id != OVP_ATK_OPP; }   // 场攻 / 疲劳只有两行，不需要最小化
+static bool ov_pill(int id) { return id == OVP_ATK_MY || id == OVP_ATK_OPP || id == OVP_FAT_MY || id == OVP_FAT_OPP; }
+static bool ov_minimizable(int id) { return !ov_pill(id); }   // 场攻 / 疲劳只有一行，不需要最小化
 
 // 点击区（设计坐标，窗口内）：打开卡牌详情（card 或天气系别 wx），或详情窗的按钮
 enum OvBtn { OVB_NONE = 0, OVB_CLOSE, OVB_BACK, OVB_MIN /* 最小化 */, OVB_RESTORE /* 还原 */, OVB_STAGE0 = 10 /* 多段开发分段：OVB_STAGE0 + 段号 */, OVB_STAGE_END = 18 };
@@ -3736,7 +3740,7 @@ static int g_ov_det_from = OVP_HAND;
 static int g_ov_det_stage = 0;               // 多段开发：正在看第几段（详情栈变化时归零）
 static float g_ov_det_ax = 0, g_ov_det_ay = 0;   // 被点元素：中心 x / 上沿 y
 static float g_ov_det_content = 0;           // 详情内容总高（设计坐标；打开 / 切换时测量）
-static float g_ov_death_content = 0;         // 亡计 / 起义窗内容总高（每次采集后测量）
+static float g_ov_d73_content[2] = {0, 0};   // 七十三联队窗（0 我方 1 对方）内容总高（每次采集后测量）
 
 // 滚动条：轨道 + 滑块（拖动中高亮）。命中区比画出来的宽，便于抓取；内容放得下时清空
 static void ov_scrollbar(Gdiplus::Graphics& g, OvWin& p, const Gdiplus::RectF& view, float W) {
@@ -3786,10 +3790,11 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         title = L"炸槽";
         if (d.in_match) right = L"我 " + std::to_wstring(d.slots_lost[0]) + L" · 敌 " + std::to_wstring(d.slots_lost[1]);
     }
-    else if (id == OVP_DEATH) {
-        title = L"亡计 · 起义";
-        if (d.up.relevant) right = L"波兰阵亡 " + std::to_wstring(d.up.total);
-        else if (d.dr[0].relevant) right = std::to_wstring(d.dr[0].triggers) + L" 次亡计";
+    else if (id == OVP_UPRISING) { title = L"起义"; right = L"波兰阵亡 " + std::to_wstring(d.up.total); }
+    else if (id == OVP_D73_MY || id == OVP_D73_OPP) {
+        const int s = id == OVP_D73_OPP;
+        title = s ? L"七十三联队 · 对方" : L"七十三联队 · 我方";
+        right = std::to_wstring(d.dr[s].triggers) + L" 次亡计";
     }
     else {
         title = L"卡牌详情";
@@ -3839,22 +3844,31 @@ static void ov_paint_slots(Gdiplus::Graphics& g, OvWin& p, float W, float H, con
         text(g, val, r, 11.5f, lost > 0 ? ui::ACCENT_TXT : ui::LIGHT_TXT, lost > 0, 2);
     }
 }
-// 场攻 / 疲劳（每方一个小窗，两行）：“友方场攻：X”（够斩杀敌方总部时标红）+“友方下一次疲劳伤害：X”（牌库已空时强调）
+// 场攻：“友方场攻：X” / “敌方场攻：X”（够斩杀敌方总部时标红）
 static void ov_paint_atk(Gdiplus::Graphics& g, int id, OvWin& p, float W, float H, const OvData& d) {
     p.head = Gdiplus::RectF(0, 0, W, H);
     p.grip = p.sbar = p.thumb = Gdiplus::RectF();
     p.clicks.clear();
     const int k = id == OVP_ATK_OPP ? 1 : 0;
     const bool lethal = d.atk_lethal[k];
-    const std::wstring who = k ? L"敌方" : L"友方";
     Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, b, 14, ov::PANEL);
-    stroke_round(g, b, 14, lethal ? ui::ERR : ov::EDGE);
-    text(g, who + L"场攻：" + std::to_wstring(d.atk[k]), Gdiplus::RectF(10, 4, W - 20, H / 2 - 2), 13,
+    fill_round(g, b, H / 2, ov::PANEL);
+    stroke_round(g, b, H / 2, lethal ? ui::ERR : ov::EDGE);
+    text(g, (k ? L"敌方场攻：" : L"友方场攻：") + std::to_wstring(d.atk[k]), b, 13,
          lethal ? ui::ERR : d.atk[k] > 0 ? ui::TITLE : ui::LIGHT_TXT, true, 1);
+}
+// 疲劳：“友方下一次疲劳伤害：X” / “敌方……”（该方牌库已空时强调）
+static void ov_paint_fat(Gdiplus::Graphics& g, int id, OvWin& p, float W, float H, const OvData& d) {
+    p.head = Gdiplus::RectF(0, 0, W, H);
+    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
+    p.clicks.clear();
+    const int k = id == OVP_FAT_OPP ? 1 : 0;
     const bool empty = d.deck_left[k] == 0;
-    text(g, who + L"下一次疲劳伤害：" + (d.fatigue[k] >= 0 ? std::to_wstring(d.fatigue[k]) : std::wstring(L"—")),
-         Gdiplus::RectF(10, H / 2 - 1, W - 20, H / 2 - 3), 11.5f, empty ? ui::ACCENT_TXT : ui::LIGHT_TXT, empty, 1);
+    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
+    fill_round(g, b, H / 2, ov::PANEL);
+    stroke_round(g, b, H / 2, empty ? ui::ACCENT : ov::EDGE);
+    text(g, (k ? L"敌方下一次疲劳伤害：" : L"友方下一次疲劳伤害：") + (d.fatigue[k] >= 0 ? std::to_wstring(d.fatigue[k]) : std::wstring(L"—")),
+         b, 12, empty ? ui::ACCENT_TXT : ui::TITLE, true, 1);
 }
 
 static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k) {
@@ -4211,105 +4225,108 @@ static void ov_detail_measure() {
     p.content = g_ov_det_content;
 }
 
-// ---- 亡计 / 起义窗：起义（本局被消灭的波兰单位数）、步兵第七十三联队（窗口内被消灭的友方单位及其亡计）。
-// 每条亡计标出来源：卡面自带，或由哪张牌授予。measure = true 时只量内容高度，写 g_ov_death_content
-static void ov_paint_death(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k, bool measure) {
+// 独立小窗的标题栏：强调色竖条 + 标题 +（可选）右侧小字 + 最小化按钮
+static void ov_small_head(Gdiplus::Graphics& g, OvWin& p, float W, float head_h, const std::wstring& title, const std::wstring& right) {
+    p.head = Gdiplus::RectF(0, 0, W, head_h);
+    fill_round_grad(g, Gdiplus::RectF(12, 10, 3, 14), 1.5f, ui::ACCENT2, ui::ACCENT);
+    const float tw = text_width(g, title, 11.5f, true);
+    text(g, title, Gdiplus::RectF(21, 4, tw + 4, head_h - 6), 11.5f, ui::HEAD, true);
+    if (!right.empty()) text(g, right, Gdiplus::RectF(21 + tw + 8, 4, W - 36 - (21 + tw + 8), head_h - 6), 10, ui::SMALL, false, 2);
+    ov_min_button(g, p, Gdiplus::RectF(W - 28, 7, 20, 20));
+    hline(g, 10, W - 10, head_h - 0.5f, ui::HAIR);
+}
+// ---- 起义窗：本局双方被消灭的波兰单位数（= 现在打出起义的伤害）
+static void ov_paint_uprising(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d) {
     using namespace ov;
+    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
+    p.clicks.clear();
+    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
+    fill_round(g, b, 12, PANEL);
+    stroke_round(g, b, 12, EDGE);
+    ov_small_head(g, p, W, UP_HEAD, L"起义 · 被消灭的波兰单位", L"");
+    const float y = UP_HEAD + 4, h = UP_BODY - 8;
+    const std::wstring n = std::to_wstring(d.up.total);
+    text(g, n, Gdiplus::RectF(10, y, 56, h), 22, d.up.total ? ui::ACCENT_TXT : ui::LIGHT_TXT, true, 1);
+    text(g, L"我方 " + std::to_wstring(d.up.side[0]) + L" · 对方 " + std::to_wstring(d.up.side[1]),
+         Gdiplus::RectF(70, y + 1, W - 80, h / 2), 10.5f, ui::NAME);
+    text(g, L"现在打出起义：对所有单位造成 " + n + L" 点伤害", Gdiplus::RectF(70, y + h / 2, W - 80, h / 2), 10, ui::SMALL);
+}
+// ---- 七十三联队窗（s：0 我方 1 对方）：窗口内被消灭的友方单位及其亡计。每条亡计标出来源：卡面自带，或由哪张牌授予。
+// measure = true 时只量内容高度，写 g_ov_d73_content[s]
+static void ov_paint_d73(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, int s, float k, bool measure) {
+    using namespace ov;
+    const DrSummary& S = d.dr[s];
     if (!measure) {
-        p.head = Gdiplus::RectF(0, 0, W, DEATH_HEAD);
         p.grip = Gdiplus::RectF();
         p.clicks.clear();
         Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
         fill_round(g, b, 12, PANEL);
         stroke_round(g, b, 12, EDGE);
-        fill_round_grad(g, Gdiplus::RectF(12, 10, 3, 14), 1.5f, ui::ACCENT2, ui::ACCENT);
-        text(g, L"亡计 · 起义", Gdiplus::RectF(21, 4, W - 60, DEATH_HEAD - 6), 11.5f, ui::HEAD, true);
-        ov_min_button(g, p, Gdiplus::RectF(W - 28, 7, 20, 20));
-        hline(g, 10, W - 10, DEATH_HEAD - 0.5f, ui::HAIR);
+        ov_small_head(g, p, W, D73_HEAD, s ? L"七十三联队 · 对方若打出" : L"七十三联队 · 我方打出",
+                      L"第 " + std::to_wstring(S.from_turn) + L" 回合起");
     }
-    Gdiplus::RectF view(8, DEATH_HEAD + 4, W - 16, std::max(0.f, H - DEATH_HEAD - 10));
+    Gdiplus::RectF view(8, D73_HEAD + 4, W - 16, std::max(0.f, H - D73_HEAD - 10));
     Gdiplus::Region saved;
     if (!measure) { g.GetClip(&saved); g.SetClip(view, Gdiplus::CombineModeIntersect); }
     const bool scrollable = !measure && p.content > p.view + 0.5f;
     const float cw = view.Width - (scrollable ? 8 : 0);
     const float y0 = view.Y - (measure ? 0 : p.scroll);
     float y = y0;
-    auto section = [&](const std::wstring& t, const std::wstring& right) {
-        if (!measure) ov_row(g, ov_section(t, right), view.X, y, cw, k);
-        y += SEC_H;
-    };
-    auto para = [&](const std::wstring& s, float px, Gdiplus::Color c, float indent = 0) {
+    auto para = [&](const std::wstring& t, float px, Gdiplus::Color c, float indent = 0) {
         const float w = cw - 8 - indent;
-        const float h = text_height(g, s, w, px) + 2;
-        if (!measure) text(g, s, Gdiplus::RectF(view.X + 4 + indent, y, w, h), px, c, false, 0, true);
+        const float h = text_height(g, t, w, px) + 2;
+        if (!measure) text(g, t, Gdiplus::RectF(view.X + 4 + indent, y, w, h), px, c, false, 0, true);
         y += h + 2;
     };
-    if (d.up.relevant) {
-        section(L"起义 · 本局被消灭的波兰单位", L"");
-        const float h = 34;
-        if (!measure) {
-            std::wstring n = std::to_wstring(d.up.total);
-            text(g, n, Gdiplus::RectF(view.X + 4, y, 56, h), 22, d.up.total ? ui::ACCENT_TXT : ui::LIGHT_TXT, true, 1);
-            text(g, L"我方 " + std::to_wstring(d.up.side[0]) + L" · 对方 " + std::to_wstring(d.up.side[1]),
-                 Gdiplus::RectF(view.X + 64, y + 1, cw - 68, h / 2), 10.5f, ui::NAME);
-            text(g, L"现在打出起义：对所有单位造成 " + n + L" 点伤害", Gdiplus::RectF(view.X + 64, y + h / 2, cw - 68, h / 2),
-                 10, ui::SMALL);
+    for (const auto& e : S.rows) {
+        OvRow r;
+        r.badge = L"T" + std::to_wstring(e.turn);
+        r.card = e.name;
+        r.name = card_label(e.name, e.id);
+        r.right = std::to_wstring(e.lines.size()) + L" 条";
+        if (e.extra) r.sub = L"亡计额外触发 " + std::to_wstring(e.extra) + L" 次（义重如山）";
+        const float rh = r.height();
+        if (!measure && y + rh > view.Y && y < view.Y + view.Height) {
+            ov_row(g, r, view.X, y, cw, k);
+            Gdiplus::RectF hit;
+            if (Gdiplus::RectF::Intersect(hit, Gdiplus::RectF(view.X, y, cw, rh - ROW_GAP), view)) p.clicks.push_back({hit, {e.name}});
         }
-        y += h + 6;
+        y += rh;
+        for (const auto& ln : e.lines)
+            para(L"亡计：" + ln.text + (ln.src.empty() ? L"" : L"（来自 " + card_label(ln.src, 0) + L"）"), 10,
+                 ln.src.empty() ? ui::NAME : ui::ACCENT_TXT, 8);
+        y += 4;
     }
-    for (int s = 0; s < 2; ++s) {
-        const DrSummary& S = d.dr[s];
-        if (!S.relevant) continue;
-        section(s ? L"七十三联队 · 对方若打出" : L"七十三联队 · 我方打出", L"第 " + std::to_wstring(S.from_turn) + L" 回合起");
-        for (const auto& e : S.rows) {
-            OvRow r;
-            r.badge = L"T" + std::to_wstring(e.turn);
-            r.card = e.name;
-            r.name = card_label(e.name, e.id);
-            r.right = std::to_wstring(e.lines.size()) + L" 条";
-            if (e.extra) r.sub = L"亡计额外触发 " + std::to_wstring(e.extra) + L" 次（义重如山）";
-            const float rh = r.height();
-            if (!measure && y + rh > view.Y && y < view.Y + view.Height) {
-                ov_row(g, r, view.X, y, cw, k);
-                Gdiplus::RectF hit;
-                if (Gdiplus::RectF::Intersect(hit, Gdiplus::RectF(view.X, y, cw, rh - ROW_GAP), view)) p.clicks.push_back({hit, {e.name}});
-            }
-            y += rh;
-            for (const auto& ln : e.lines)
-                para(L"亡计：" + ln.text + (ln.src.empty() ? L"" : L"（来自 " + card_label(ln.src, 0) + L"）"), 10,
-                     ln.src.empty() ? ui::NAME : ui::ACCENT_TXT, 8);
-            y += 4;
-        }
-        if (S.rows.empty())
-            para(S.dead ? L"这段时间被消灭的 " + std::to_wstring(S.dead) + L" 个友方单位都没有亡计" : L"这段时间没有友方单位被消灭",
-                 10.5f, ui::SMALL);
-        else para(L"共触发 " + std::to_wstring(S.triggers) + L" 次亡计", 11, ui::HEAD);
-        if (S.doubled) para(L"步兵第百十四联队在场：友方亡计触发两次", 10, ui::ACCENT_TXT);
-        if (S.matsumoto) para(L"松本联队 ×" + std::to_wstring(S.matsumoto) + L"：每次亡计触发对敌方总部造成 1 点伤害", 10, ui::ACCENT_TXT);
-        if (S.oita) para(L"大分联队 ×" + std::to_wstring(S.oita) + L"：每次亡计触发获得 +1+1", 10, ui::ACCENT_TXT);
-        if (!S.unresolved.empty()) {
-            std::wstring srcs;
-            for (const auto& u : S.unresolved) srcs += (srcs.empty() ? L"" : L"、") + card_label(u, 0);
-            para(L"未识别目标的授予：" + srcs + L"（不知道给了哪个单位）", 10, ui::SMALL);
-        }
-        if (S.pre_attach) para(L"接入前被消灭的 " + std::to_wstring(S.pre_attach) + L" 个友方单位回合未知，未计入", 10, ui::SMALL);
-        y += 6;
+    if (S.rows.empty())
+        para(S.dead ? L"这段时间被消灭的 " + std::to_wstring(S.dead) + L" 个友方单位都没有亡计" : L"这段时间没有友方单位被消灭",
+             10.5f, ui::SMALL);
+    else para(L"共触发 " + std::to_wstring(S.triggers) + L" 次亡计", 11, ui::HEAD);
+    if (S.doubled) para(L"步兵第百十四联队在场：友方亡计触发两次", 10, ui::ACCENT_TXT);
+    if (S.matsumoto) para(L"松本联队 ×" + std::to_wstring(S.matsumoto) + L"：每次亡计触发对敌方总部造成 1 点伤害", 10, ui::ACCENT_TXT);
+    if (S.oita) para(L"大分联队 ×" + std::to_wstring(S.oita) + L"：每次亡计触发获得 +1+1", 10, ui::ACCENT_TXT);
+    if (!S.unresolved.empty()) {
+        std::wstring srcs;
+        for (const auto& u : S.unresolved) srcs += (srcs.empty() ? L"" : L"、") + card_label(u, 0);
+        para(L"未识别目标的授予：" + srcs + L"（不知道给了哪个单位）", 10, ui::SMALL);
     }
-    const float content = y - y0 + 2;
-    if (measure) { g_ov_death_content = content; return; }
+    if (S.pre_attach) para(L"接入前被消灭的 " + std::to_wstring(S.pre_attach) + L" 个友方单位回合未知，未计入", 10, ui::SMALL);
+    const float content = y - y0 + 4;
+    if (measure) { g_ov_d73_content[s] = content; return; }
     g.SetClip(&saved, Gdiplus::CombineModeReplace);
     p.view = view.Height;
     p.content = content;
     p.scroll = std::max(0.f, std::min(p.scroll, std::max(0.f, p.content - p.view)));
     ov_scrollbar(g, p, view, W);
 }
-// 采集后重新量亡计窗的内容高度（布局按它定窗高）
-static void ov_death_measure() {
+// 采集后重新量两个七十三联队窗的内容高度（布局按它定窗高）
+static void ov_d73_measure() {
     static Gdiplus::Bitmap* bmp = new Gdiplus::Bitmap(4, 4, PixelFormat32bppPARGB);
     Gdiplus::Graphics mg(bmp);
     mg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-    OvWin tmp;
-    ov_paint_death(mg, tmp, ov::DEATH_W, 100000, g_ov_data, 1, true);
+    for (int s = 0; s < 2; ++s) {
+        OvWin tmp;
+        ov_paint_d73(mg, tmp, ov::D73_W, 100000, g_ov_data, s, 1, true);
+    }
 }
 
 // ---- 布局：根据游戏客户区 G（屏幕坐标）与内容，算出各窗的屏幕矩形
@@ -4383,12 +4400,40 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         } else { x = mine ? SIDE_MARGIN : Wd - ATK_W - SIDE_MARGIN; y = SIDE_Y; }
         place(id, x, y, ATK_W, ATK_H);
     }
-    // 亡计 / 起义：只在相关时显示（手里 / 牌库有起义或七十三联队、对方是波兰 / 日本等），默认在我方牌库窗右侧
-    if (g_ov[OVP_DEATH].enabled && d.death_shown()) {
-        const OvWin& p = g_ov[OVP_DEATH];
-        const float w = p.minimized ? MINI_W : DEATH_W,
-                    h = p.minimized ? MINI_H : std::max(80.f, std::min(DEATH_HEAD + 10 + g_ov_death_content, DEATH_MAX * Hd));
-        place(OVP_DEATH, p.fx < 0 ? SIDE_MARGIN + SIDE_W + 12 : p.fx * Wd, p.fy < 0 ? SIDE_Y : p.fy * Hd, w, h);
+    // 疲劳：默认贴在该方场攻胶囊下方（场攻关掉时贴在牌库窗下方）
+    for (int id : {OVP_FAT_MY, OVP_FAT_OPP}) {
+        const OvWin& p = g_ov[id];
+        if (!p.enabled) continue;
+        const bool mine = id == OVP_FAT_MY;
+        const int atk = mine ? OVP_ATK_MY : OVP_ATK_OPP, deck = mine ? OVP_MY : OVP_OPP;
+        const int above = L.show[atk] ? atk : deck;
+        float x, y;
+        if (p.fx >= 0) { x = p.fx * Wd; y = p.fy * Hd; }
+        else if (L.show[above]) {
+            const RECT& r = L.rc[above];
+            x = mine ? (r.left - G.left) / k : (r.right - G.left) / k - FAT_W;
+            y = (r.bottom - G.top) / k + 6;
+        } else { x = mine ? SIDE_MARGIN : Wd - FAT_W - SIDE_MARGIN; y = SIDE_Y; }
+        place(id, x, y, FAT_W, FAT_H);
+    }
+    // 起义 / 七十三联队：只在相关时显示（手里 / 牌库有这张牌、对方是波兰 / 日本等）。
+    // 默认：起义与我方七十三联队在我方牌库窗右侧（上下排），对方七十三联队在对方牌库窗左侧
+    const float col_my = SIDE_MARGIN + SIDE_W + 12;
+    float next_y = SIDE_Y;
+    if (g_ov[OVP_UPRISING].enabled && d.up.relevant) {
+        const OvWin& p = g_ov[OVP_UPRISING];
+        const float w = p.minimized ? MINI_W : UP_W, h = p.minimized ? MINI_H : UP_HEAD + UP_BODY;
+        place(OVP_UPRISING, p.fx < 0 ? col_my : p.fx * Wd, p.fy < 0 ? next_y : p.fy * Hd, w, h);
+        if (p.fx < 0 && p.fy < 0) next_y = (L.rc[OVP_UPRISING].bottom - G.top) / k + 8;
+    }
+    for (int s = 0; s < 2; ++s) {
+        const int id = s ? OVP_D73_OPP : OVP_D73_MY;
+        const OvWin& p = g_ov[id];
+        if (!p.enabled || !d.dr[s].relevant) continue;
+        const float w = p.minimized ? MINI_W : D73_W,
+                    h = p.minimized ? MINI_H : std::max(80.f, std::min(D73_HEAD + 10 + g_ov_d73_content[s], D73_MAX * Hd));
+        const float dx = s ? Wd - SIDE_MARGIN - SIDE_W - 12 - w : col_my, dy = s ? SIDE_Y : next_y;
+        place(id, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? dy : p.fy * Hd, w, h);
     }
     // 卡牌详情窗：贴在被点元素旁边——手牌条下方 / 我方牌库右侧 / 对方牌库左侧（放不下时翻到另一侧）
     if (!g_ov_detail.empty() && g_ov[OVP_DETAIL].enabled) {
@@ -4446,7 +4491,9 @@ static void ov_paint(int id) {
     else if (id == OVP_HAND) ov_paint_hand(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_SLOTS) ov_paint_slots(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_ATK_MY || id == OVP_ATK_OPP) ov_paint_atk(gfx, id, p, w / k, h / k, g_ov_data);
-    else if (id == OVP_DEATH) ov_paint_death(gfx, p, w / k, h / k, g_ov_data, k, false);
+    else if (id == OVP_FAT_MY || id == OVP_FAT_OPP) ov_paint_fat(gfx, id, p, w / k, h / k, g_ov_data);
+    else if (id == OVP_UPRISING) ov_paint_uprising(gfx, p, w / k, h / k, g_ov_data);
+    else if (id == OVP_D73_MY || id == OVP_D73_OPP) ov_paint_d73(gfx, p, w / k, h / k, g_ov_data, id == OVP_D73_OPP, k, false);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
 }
@@ -4470,7 +4517,8 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 
 // ---- 持久化（live/overlay.ini）
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
-static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"death", L"detail"};
+static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"fat_my", L"fat_opp",
+                                          L"uprising", L"d73_my", L"d73_opp", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
@@ -4566,7 +4614,7 @@ static void overlay_tick(bool redraw) {
     if (redraw) {
         g_ov_data = ov_collect();
         if (!g_ov_data.in_match) g_ov_detail.clear();        // 离开对局：关掉详情
-        ov_death_measure();
+        ov_d73_measure();
     }
     float k = std::max(0.5f, std::min((G.right - G.left) / ov::BASE_W, (G.bottom - G.top) / ov::BASE_H)) * ov::ZOOM;
     bool rescale = k != g_ov_k;
@@ -4676,6 +4724,16 @@ static void draw_switch(Gdiplus::Graphics& g, Gdiplus::RectF r, bool on, int id)
     g.FillEllipse(&kb, on ? r.X + r.Width - 3 - d : r.X + 3, r.Y + 3, d, d);
     g_buttons.push_back({r, id});
 }
+// 悬浮窗页左侧的分类栏：每类列出哪些窗（-1 = 空位）
+struct OvCat { const wchar_t* name; int ids[4]; };
+static const OvCat kOvCats[] = {
+    {L"牌库与手牌", {OVP_HAND, OVP_MY, OVP_OPP, -1}},
+    {L"场攻与疲劳", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP}},
+    {L"卡牌计数", {OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP}},
+    {L"卡牌详情", {OVP_DETAIL, -1, -1, -1}},
+};
+static const int OV_CAT_COUNT = (int)(sizeof(kOvCats) / sizeof(kOvCats[0]));
+static int g_ov_cat = 0;                     // 悬浮窗页当前选中的分类
 static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gdiplus::RectF rWins) {
     // 总开关
     {
@@ -4685,26 +4743,52 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
              Gdiplus::RectF(in.X + 8, in.Y + 28, in.Width - 100, 36), 11.5f, ui::SUB, false, 0, true);
         draw_switch(gfx, Gdiplus::RectF(in.X + in.Width - 62, in.Y + 14, 52, 28), g_overlay_on, BTN_OVERLAY);
     }
-    // 各悬浮窗
-    Gdiplus::RectF in = panel(gfx, rWins, L"各个悬浮窗", std::to_wstring(OVP_COUNT) + L" 个");
+    // 各悬浮窗：左侧分类栏（点击切换），右侧是该分类下各窗的开关 / 最小化 / 复位
+    int on_total = 0;
+    for (const auto& w : g_ov) on_total += w.enabled ? 1 : 0;
+    Gdiplus::RectF in = panel(gfx, rWins, L"各个悬浮窗",
+                              std::to_wstring(OVP_COUNT) + L" 个 · 已开 " + std::to_wstring(on_total));
     struct Item { const wchar_t* name; const wchar_t* desc; };
     static const Item items[OVP_COUNT] = {
-        {L"对方手牌条", L"游戏画面上方：对方手牌张数，已知 / 衍生的卡位带卡图"},
+        {L"对方手牌条", L"画面上方：对方手牌张数，已知 / 衍生卡位带卡图"},
         {L"我方牌库", L"默认在左侧：牌库顶顺序、剩余卡牌"},
-        {L"对方牌库", L"默认在右侧：未知 / 已知张数、牌库顶、已知在库、衍生入库、盟国"},
-        {L"炸槽计数", L"双方因卡牌效果失去过的指挥点槽；只在炸槽对局有用，默认关闭"},
-        {L"我方场攻 · 疲劳", L"“友方场攻：X”（够斩杀时标红）+“友方下一次疲劳伤害：X”"},
-        {L"对方场攻 · 疲劳", L"“敌方场攻：X”（够斩杀时标红）+“敌方下一次疲劳伤害：X”"},
-        {L"亡计 / 起义", L"起义：被消灭的波兰单位数；七十三联队：会触发的亡计（含其他牌授予的）。相关时才出现"},
-        {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后点击卡牌不再弹出"},
+        {L"对方牌库", L"默认在右侧：牌库顶、已知在库、衍生入库、盟国"},
+        {L"炸槽计数", L"双方失去过的指挥点槽；只在炸槽对局有用，默认关闭"},
+        {L"我方场攻", L"“友方场攻：X”，够斩杀敌方总部时标红"},
+        {L"对方场攻", L"“敌方场攻：X”，够斩杀我方总部时标红"},
+        {L"我方疲劳", L"“友方下一次疲劳伤害：X”，牌库空时强调"},
+        {L"对方疲劳", L"“敌方下一次疲劳伤害：X”，牌库空时强调"},
+        {L"起义", L"本局被消灭的波兰单位数；有起义或对方是波兰时出现"},
+        {L"七十三联队 · 我方", L"会触发的亡计（含授予的）；手牌 / 牌库有它时出现"},
+        {L"七十三联队 · 对方", L"对方打出它会触发的亡计；对方是日本时出现"},
+        {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后不再弹出"},
     };
-    const float RH = 54;
-    for (int i = 0; i < OVP_COUNT; ++i) {
+    const int cat = std::max(0, std::min(g_ov_cat, OV_CAT_COUNT - 1));
+    // 左侧分类栏
+    const float SW = 168, CH = 56;
+    for (int c = 0; c < OV_CAT_COUNT; ++c) {
+        Gdiplus::RectF r(in.X, in.Y + c * (CH + 6), SW, CH);
+        const bool act = c == cat;
+        int n = 0, on = 0;
+        for (int id : kOvCats[c].ids) if (id >= 0) { ++n; on += g_ov[id].enabled ? 1 : 0; }
+        if (act) {
+            fill_round(gfx, r, 14, ui::ACCENT_SOFT);
+            fill_round_grad(gfx, Gdiplus::RectF(r.X + 7, r.Y + 14, 3, CH - 28), 1.5f, ui::ACCENT2, ui::ACCENT);
+        } else fill_round(gfx, r, 14, hovered(r) ? ui::SURFACE : with_alpha(ui::SURFACE, 0x60));
+        text(gfx, kOvCats[c].name, Gdiplus::RectF(r.X + 18, r.Y + 7, SW - 24, 22), 13.5f, act ? ui::ACCENT_TXT : ui::HEAD, true);
+        text(gfx, L"开启 " + std::to_wstring(on) + L" / " + std::to_wstring(n), Gdiplus::RectF(r.X + 18, r.Y + 30, SW - 24, 18),
+             11, ui::SUB);
+        if (!act) g_buttons.push_back({r, BTN_OVCAT0 + c});
+    }
+    // 右侧：当前分类的各窗
+    const float RX = in.X + SW + 14, RW = in.Width - SW - 14, RH = 54;
+    int row = 0;
+    for (int i : kOvCats[cat].ids) {
+        if (i < 0) continue;
         const OvWin& p = g_ov[i];
-        Gdiplus::RectF r(in.X, in.Y + i * (RH + 6), in.Width, RH);
+        Gdiplus::RectF r(RX, in.Y + row++ * (RH + 6), RW, RH);
         fill_round(gfx, r, 14, hovered(r) ? ui::SURFACE : with_alpha(ui::SURFACE, 0x80));
         stroke_round(gfx, r, 14, ui::HAIR);
-        // 状态
         const bool mini = p.minimized && ov_minimizable(i) && i != OVP_DETAIL;
         std::wstring st = !p.enabled ? L"已关闭" : mini ? L"已最小化" : L"显示";
         Gdiplus::Color sc = !p.enabled ? ui::SMALL : mini ? ui::WAIT : ui::OK;
@@ -4715,24 +4799,25 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
             gfx.FillEllipse(&db, r.X + 26 + nw, r.Y + 14, 6.f, 6.f);
             text(gfx, st, Gdiplus::RectF(r.X + 36 + nw, r.Y + 6, 120, 22), 11, sc, true);
         }
-        text(gfx, items[i].desc, Gdiplus::RectF(r.X + 16, r.Y + 29, r.Width - 290, 20), 11, ui::SUB);
         // 右侧：开关；左边是“最小化 / 还原”与“复位位置”（详情窗随点击弹出，没有这两项）
         const float sx = r.X + r.Width - 66;
+        float bx = sx - 12;
         draw_switch(gfx, Gdiplus::RectF(sx, r.Y + RH / 2 - 14, 52, 28), p.enabled, BTN_OVW0 + i);
         if (i != OVP_DETAIL && p.enabled) {
-            float bx = sx - 12;
             if (ov_minimizable(i)) {
                 bx -= 80;
                 add_button(gfx, Gdiplus::RectF(bx, r.Y + RH / 2 - 15, 80, 30), p.minimized ? L"还原" : L"最小化",
                            BTN_OVMIN0 + i, false);
                 bx -= 8;
             }
-            add_button(gfx, Gdiplus::RectF(bx - 84, r.Y + RH / 2 - 15, 84, 30), L"复位位置", BTN_OVRESET0 + i, false);
+            bx -= 84;
+            add_button(gfx, Gdiplus::RectF(bx, r.Y + RH / 2 - 15, 84, 30), L"复位位置", BTN_OVRESET0 + i, false);
         }
+        text(gfx, items[i].desc, Gdiplus::RectF(r.X + 16, r.Y + 29, bx - r.X - 24, 20), 11, ui::SUB);
     }
     if (!g_overlay_on)
-        text(gfx, L"总开关已关闭：以上设置会保留，打开总开关后生效", Gdiplus::RectF(in.X + 4, in.Y + OVP_COUNT * (RH + 6),
-             in.Width - 8, 22), 11, ui::WAIT);
+        text(gfx, L"总开关已关闭：以上设置会保留，打开总开关后生效", Gdiplus::RectF(RX + 4, in.Y + row * (RH + 6), RW - 8, 22),
+             11, ui::WAIT);
 }
 // 悬浮窗页的按钮：开关 / 最小化 / 复位（主窗口 UI 线程）
 static bool overlay_page_button(int btn) {
@@ -4747,6 +4832,9 @@ static bool overlay_page_button(int btn) {
         p.scroll = 0;
     } else if (btn >= BTN_OVRESET0 && btn < BTN_OVRESET0 + OVP_COUNT) {
         ov_reset(btn - BTN_OVRESET0);
+        return true;
+    } else if (btn >= BTN_OVCAT0 && btn < BTN_OVCAT0 + OV_CAT_COUNT) {
+        g_ov_cat = btn - BTN_OVCAT0;           // 只切换右侧列表，不改悬浮窗
         return true;
     } else return false;
     ov_save();
@@ -4861,8 +4949,10 @@ static void overlay_create(HINSTANCE inst) {
     wc.lpszClassName = L"KardsOverlayWindow";
     RegisterClassW(&wc);
     const wchar_t* names[OVP_COUNT] = {L"KARDS 记牌器 · 对方手牌", L"KARDS 记牌器 · 我方牌库", L"KARDS 记牌器 · 对方牌库",
-                                       L"KARDS 记牌器 · 炸槽计数", L"KARDS 记牌器 · 我方场攻与疲劳", L"KARDS 记牌器 · 对方场攻与疲劳",
-                                       L"KARDS 记牌器 · 亡计与起义", L"KARDS 记牌器 · 卡牌详情"};
+                                       L"KARDS 记牌器 · 炸槽计数", L"KARDS 记牌器 · 我方场攻", L"KARDS 记牌器 · 对方场攻",
+                                       L"KARDS 记牌器 · 我方疲劳", L"KARDS 记牌器 · 对方疲劳", L"KARDS 记牌器 · 起义",
+                                       L"KARDS 记牌器 · 七十三联队（我方）", L"KARDS 记牌器 · 七十三联队（对方）",
+                                       L"KARDS 记牌器 · 卡牌详情"};
     for (int i = 0; i < OVP_COUNT; ++i)
         g_ov[i].hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                                        wc.lpszClassName, names[i], WS_POPUP, 0, 0, 1, 1,
@@ -6649,7 +6739,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             RECT G{0, 0, pw, ph};
             g_ov_data = ov_collect();
-            ov_death_measure();
+            ov_d73_measure();
             g_ov_game = G;
             g_ov_k = std::max(0.5f, std::min(pw / ov::BASE_W, ph / ov::BASE_H)) * ov::ZOOM;
             OvLayout L = ov_layout(G, g_ov_k, g_ov_data);
@@ -6733,6 +6823,11 @@ int wmain(int argc, wchar_t** argv) {
             bool styles = true;
             for (int w = 0; w < OVP_SAVED; ++w) {
                 const OvWin& p = g_ov[w];
+                if ((w == OVP_UPRISING && !g_ov_data.up.relevant) || (w == OVP_D73_MY && !g_ov_data.dr[0].relevant)
+                    || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant)) {   // 只在相关时显示的窗
+                    styles = styles && !IsWindowVisible(p.hwnd);
+                    continue;
+                }
                 LONG_PTR ex = GetWindowLongPtrW(p.hwnd, GWL_EXSTYLE);
                 styles = styles && IsWindowVisible(p.hwnd) && (ex & WS_EX_LAYERED) && (ex & WS_EX_NOACTIVATE) &&
                          (ex & WS_EX_TOPMOST) && !(ex & WS_EX_TRANSPARENT);
@@ -6746,6 +6841,13 @@ int wmain(int argc, wchar_t** argv) {
                 check(am.rc.left == md.rc.left && am.rc.top >= md.rc.bottom && ao.rc.right == od.rc.right && ao.rc.top >= od.rc.bottom,
                       "board attack: own windows under each deck window");
                 check(g_ov_data.my_counts.empty() && g_ov_data.opp_counts.size() == 1, "deck windows keep only the ally count");
+                const OvWin& fm = g_ov[OVP_FAT_MY]; const OvWin& fo = g_ov[OVP_FAT_OPP];
+                check(fm.rc.left == am.rc.left && fm.rc.top >= am.rc.bottom && fo.rc.right == ao.rc.right && fo.rc.top >= ao.rc.bottom,
+                      "fatigue: own windows under each board-attack pill");
+                const OvWin& up = g_ov[OVP_UPRISING]; const OvWin& d7 = g_ov[OVP_D73_MY];
+                check(g_ov_data.up.relevant && g_ov_data.dr[0].relevant && !g_ov_data.dr[1].relevant
+                      && up.rc.left >= md.rc.right && d7.rc.left == up.rc.left && d7.rc.top >= up.rc.bottom,
+                      "uprising / 73rd: own windows right of my deck, stacked; opp 73rd hidden when not relevant");
             }
             const LONG margin = lround(ov::SIDE_MARGIN * k);
             check(std::abs(my.rc.left - G.left - margin) <= 1 && H(my.rc) < H(G), "my deck: floating window, default at left");

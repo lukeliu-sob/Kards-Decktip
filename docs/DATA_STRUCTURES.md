@@ -184,7 +184,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `HandSlot`（`opp_hand_slots`，按对方手牌顺序）：`{id, name, why, gen, src, turn, wx}`；`name` 空 = 未知。
 - `HandGroup`（`group_hand`）：`kind` = `HG_UNKNOWN` 未知卡牌 ×N · `HG_NAMED` 明置的卡牌（同名合并）· `HG_DERIVED` 由来源卡 A 衍生（按来源 + 天气系别合并）。
 - `OvData`（`ov_collect`）：`in_match`、`hand`、`hand_groups`、`my_rows` / `opp_rows`（`OvRow`：`SECTION` / `CARD` / `NOTE`，带 `badge` / `card` / `name` / `sub` / `right` / `count`）、
-  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 · 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）。
+  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 / 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）。
 - `UprisingInfo{relevant, total, side[2]}`：本局被消灭的波兰单位（双方）。`DrSummary`：步兵第七十三联队的窗口（`from_turn`）、
   `rows`（`DrEntry{id, name, turn, lines(DrLine{text, src}), extra}`，`src` 空 = 卡面自带）、`triggers`、`doubled` / `matsumoto` / `oita`、`unresolved`、`pre_attach`。
 - `OvWin`：持久 `fx` / `fy` / `fh`（游戏客户区比例，<0 = 默认）+ 运行时滚动、屏幕矩形、DIB、拖动区。
