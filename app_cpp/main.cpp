@@ -621,6 +621,87 @@ struct GenHint { int32_t id; std::string src; int turn; int where; int frame; st
 
 static bool is_hq_card(const std::string& name) { return name.rfind("card_location_", 0) == 0; }
 
+// ---- 亡计：卡面文字解析 + 授予亡计的牌（步兵第七十三联队提示用）
+// 本单位卡面自带的亡计（“亡计：……”这一段，不含引号里授予其他单位的）；没有时返回空。
+// 一段亡计到下一个能力（“部署：”“揭示：”这类 2~4 字 + 冒号开头的句子）为止。
+static std::wstring own_deathrattle(const std::string& name) {
+    static std::mutex mu;
+    static std::map<std::string, std::wstring> cache;
+    std::lock_guard<std::mutex> lk(mu);
+    auto hit = cache.find(name);
+    if (hit != cache.end()) return hit->second;
+    const CardDetail* d = detail_of(name);
+    std::wstring t = d ? widen(d->text) : L"", out;
+    size_t nl = t.find(L'\n');
+    if (nl != std::wstring::npos) t.resize(nl);                // 之后是关键词说明
+    int depth = 0;
+    for (size_t i = 0; i < t.size(); ++i) {
+        if (t[i] == L'“') { ++depth; continue; }
+        if (t[i] == L'”') { depth = std::max(0, depth - 1); continue; }
+        if (depth || t.compare(i, 3, L"亡计：") != 0) continue;
+        size_t j = i + 3;
+        int dq = 0;
+        for (; j < t.size(); ++j) {
+            if (t[j] == L'“') ++dq;
+            else if (t[j] == L'”') dq = std::max(0, dq - 1);
+            else if (!dq && t[j] == L'。') {
+                size_t k = j + 1, n = 0;
+                while (k < t.size() && n < 5 && t[k] != L'：' && t[k] != L'。' && t[k] != L'，' && t[k] != L'“') { ++k; ++n; }
+                if (k < t.size() && t[k] == L'：' && n >= 2) { ++j; break; }
+            }
+        }
+        out = t.substr(i + 3, j - (i + 3));
+        break;
+    }
+    cache[name] = out;
+    return out;
+}
+// 授予亡计的牌给出的那段亡计：“亡计：……”引号里的内容；没有时返回空
+static std::wstring granted_deathrattle(const std::string& src) {
+    const CardDetail* d = detail_of(src);
+    std::wstring t = d ? widen(d->text) : L"";
+    size_t p = t.find(L"“亡计：");
+    if (p == std::wstring::npos) return L"";
+    p += 4;
+    size_t e = t.find(L'”', p);
+    return t.substr(p, e == std::wstring::npos ? std::wstring::npos : e - p);
+}
+// 让其他单位获得亡计 / 改变亡计的牌。目标由打出时的 CurrentTarget 给出（ZoneCard.target）。
+enum DrGrantKind {
+    DRG_BOARD,      // 所有友方场上单位获得亡计（远大目标、特攻）
+    DRG_TWICE,      // 所有友方场上单位：亡计额外触发一次（义重如山）
+    DRG_TARGET,     // 指定的 1 个单位获得亡计（丛林战、惩戒、波斯走廊）
+    DRG_SIDE_ALL,   // 手牌、卡组、场上所有友方 nation 单位（IJN 大和号）
+    DRG_DECK,       // 卡组中所有 nation 单位（胜利花园）
+    DRG_GEN_ZERO,   // 加入手牌的 A6M2 零战（7075 铝）
+    DRG_STRIP,      // 触发 1 个单位的亡计，敌方单位随后失去亡计（战争财）
+};
+struct DrGrantCard { const char* id; int kind; const char* nation; };
+static const DrGrantCard kDrGrantCards[] = {
+    {"card_event_7075_aluminium", DRG_GEN_ZERO, ""},
+    {"card_event_fortunes_of_war", DRG_STRIP, ""},
+    {"card_event_greater_purpose", DRG_BOARD, ""},
+    {"card_event_japan_duty", DRG_TWICE, ""},
+    {"card_event_jungle_warfare", DRG_TARGET, ""},
+    {"card_event_persian_corridor", DRG_TARGET, ""},
+    {"card_event_retribution7", DRG_TARGET, ""},
+    {"card_event_retribution_j", DRG_TARGET, ""},
+    {"card_event_special_attack", DRG_BOARD, ""},
+    {"card_event_victory_garden", DRG_DECK, "美国"},
+    {"card_event_yamato", DRG_SIDE_ALL, "日本"},
+};
+static const DrGrantCard* dr_grant_card(const std::string& name) {
+    if (name.empty()) return nullptr;
+    const std::string stem = strip_variant(name);
+    for (const auto& c : kDrGrantCards) if (name == c.id || stem == c.id) return &c;
+    return nullptr;
+}
+static bool is_unit_detail(const CardDetail* d) {
+    if (!d) return false;
+    for (const char* t : {"步兵", "坦克", "火炮", "战斗机", "轰炸机"}) if (!strcmp(d->type, t)) return true;
+    return false;
+}
+
 struct MatchTracker {
     uint64_t key = 0;
     int last_turn = -1;
@@ -655,6 +736,22 @@ struct MatchTracker {
     // 预备模式：我方卡组里出现过 reserved 的开局牌（id < 1000）。本局内一旦成立就保持
     bool reserve_mode = false;
     std::string reserve_evidence;                // 判定依据的那张牌
+    // 被消灭的单位（GS.DestroyedCardsIDs_*，起义 / 步兵第七十三联队用）与本局授予的亡计。
+    // 卡名只取玩家看得到的（seen_names）；对方隐藏区的牌只按 id 记授予，消灭后公开了才知道卡名 / 国家
+    struct DrGrant { std::string src; int turn; bool twice; std::string nation; };   // twice：义重如山（额外触发一次）
+    struct DeadUnit { int32_t id; int side; std::string name; int turn;              // side：左右下标；turn -1 = 接入前
+                      std::vector<DrGrant> grants; bool stripped = false; };          // 消灭时身上的授予 / 已失去亡计
+    std::vector<DeadUnit> dead;                  // 消灭顺序
+    std::set<int32_t> dead_ids[2];
+    int attach_turn = -1;                        // 接入第一帧的回合
+    std::map<int32_t, std::vector<DrGrant>> dr_grants;   // 单位 id → 获得过的亡计（离场回到手牌 / 牌库时重置）
+    std::set<int32_t> dr_stripped;               // 失去亡计的单位（战争财）
+    std::set<int32_t> dr_board_prev;             // 上一帧场上的 id
+    struct DrPending { int32_t src_id; std::string src; int side; int turn; int frame; };
+    std::vector<DrPending> dr_pending;           // 指定目标的授予：等打出的牌带出 CurrentTarget
+    struct DrLoose { std::string src; int side; int turn; };
+    std::vector<DrLoose> dr_unresolved;          // 目标没读到的授予（无法归到单位）
+    std::vector<DrLoose> dr_gen_zero;            // 7075 铝：该回合生成的 A6M2 零战带亡计
 
     void reset(uint64_t k) {
         key = k; last_turn = -1; opp_copies.clear(); index.clear(); known_name.clear(); known_why.clear();
@@ -664,6 +761,96 @@ struct MatchTracker {
         sig_prev.clear(); spawn_events.clear(); frame = 0;
         plays.clear(); pub_seen_all.clear(); gen_vis.clear(); order_src.clear();
         reserve_mode = false; reserve_evidence.clear(); g_reserve_mode.store(false);
+        dead.clear(); dead_ids[0].clear(); dead_ids[1].clear(); attach_turn = -1;
+        dr_grants.clear(); dr_stripped.clear(); dr_board_prev.clear(); dr_pending.clear();
+        dr_unresolved.clear(); dr_gen_zero.clear();
+    }
+
+    // 每帧：先处理离场重置，再登记本帧打出的授予亡计的牌、解析指定目标，最后记新被消灭的单位
+    void track_deaths(const TrackerView& v, const std::vector<std::pair<int, ZoneCard>>& fresh) {
+        const Snapshot& s = v.s;
+        if (frame == 1) attach_turn = s.turn;
+        const Zone& my_ids = v.mine == 0 ? s.deck_ids_left : s.deck_ids_right;
+        std::set<int32_t> board, hidden;
+        for (int side = 0; side < 2; ++side)
+            for (int loc : {LOC_HQ, LOC_FRONT}) for (const auto& c : s.zones[side][loc]) board.insert(c.id);
+        for (int l : {LOC_HAND, LOC_DECK}) for (const auto& c : s.zones[v.mine][l]) hidden.insert(c.id);
+        for (const auto& c : my_ids) hidden.insert(c.id);
+        hidden.insert(v.opp_hand_ids.begin(), v.opp_hand_ids.end());
+        hidden.insert(v.opp_deck_ids_top_first.begin(), v.opp_deck_ids_top_first.end());
+        // 从场上回到手牌 / 牌库：卡牌重置，获得的亡计、失去亡计都不再算
+        auto reset_now = [&](int32_t id) { return dr_board_prev.count(id) && hidden.count(id) && !board.count(id); };
+        for (auto it = dr_grants.begin(); it != dr_grants.end();) it = reset_now(it->first) ? dr_grants.erase(it) : std::next(it);
+        for (auto it = dr_stripped.begin(); it != dr_stripped.end();) it = reset_now(*it) ? dr_stripped.erase(it) : std::next(it);
+        dr_board_prev = board;
+
+        for (const auto& [side, c] : fresh) {
+            const DrGrantCard* gc = dr_grant_card(c.name);
+            if (!gc) continue;
+            const DrGrant gr{c.name, s.turn, gc->kind == DRG_TWICE, gc->nation};
+            std::vector<int32_t> ids;
+            auto add = [&](const Zone& z) { for (const auto& u : z) if (u.id != c.id && !is_hq_card(u.name)) ids.push_back(u.id); };
+            const bool mine = side == v.mine;
+            switch (gc->kind) {
+            case DRG_BOARD: case DRG_TWICE:
+                add(s.zones[side][LOC_HQ]); add(s.zones[side][LOC_FRONT]);
+                break;
+            case DRG_SIDE_ALL:
+                add(s.zones[side][LOC_HQ]); add(s.zones[side][LOC_FRONT]);
+                if (mine) add(s.zones[side][LOC_HAND]);
+                else ids.insert(ids.end(), v.opp_hand_ids.begin(), v.opp_hand_ids.end());
+                // fallthrough：卡组
+            case DRG_DECK:
+                if (mine) add(my_ids.empty() ? s.zones[side][LOC_DECK] : my_ids);
+                else ids.insert(ids.end(), v.opp_deck_ids_top_first.begin(), v.opp_deck_ids_top_first.end());
+                break;
+            case DRG_TARGET: case DRG_STRIP:
+                dr_pending.push_back({c.id, c.name, side, s.turn, frame});
+                break;
+            case DRG_GEN_ZERO:
+                dr_gen_zero.push_back({c.name, side, s.turn});
+                break;
+            }
+            for (int32_t id : ids) dr_grants[id].push_back(gr);
+        }
+        // 指定目标：打出的牌进入公开区后读它的 CurrentTarget；约 3 秒没读到就记为“目标未识别”
+        auto owner_of = [&](int32_t id) {
+            for (int side = 0; side < 2; ++side)
+                for (int loc : {LOC_HQ, LOC_FRONT, LOC_GRAVE}) for (const auto& c : s.zones[side][loc]) if (c.id == id) return side;
+            return -1;
+        };
+        for (auto it = dr_pending.begin(); it != dr_pending.end();) {
+            int32_t tgt = -1;
+            for (int loc : {LOC_GRAVE, LOC_HQ, LOC_FRONT})
+                for (const auto& c : s.zones[it->side][loc]) if (c.id == it->src_id && c.target > 0) tgt = c.target;
+            const DrGrantCard* gc = dr_grant_card(it->src);
+            if (tgt > 0 && gc) {
+                if (gc->kind == DRG_STRIP) {
+                    int o = owner_of(tgt);
+                    if (o >= 0 && o != it->side) { dr_stripped.insert(tgt); dr_grants.erase(tgt); }
+                } else {
+                    const DrGrant gr{it->src, it->turn, false, gc->nation};
+                    dr_grants[tgt].push_back(gr);
+                    for (auto& du : dead) if (du.id == tgt && du.turn >= it->turn) du.grants.push_back(gr);   // 目标读到之前已被消灭
+                }
+                it = dr_pending.erase(it);
+            } else if (frame - it->frame > 12) {
+                if (gc && gc->kind != DRG_STRIP) dr_unresolved.push_back({it->src, it->side, it->turn});
+                it = dr_pending.erase(it);
+            } else ++it;
+        }
+        // 新被消灭的单位：记下消灭回合与当时身上的亡计
+        for (int k = 0; k < 2; ++k)
+            for (int32_t id : s.destroyed[k]) {
+                if (!dead_ids[k].insert(id).second) continue;
+                DeadUnit du{id, k, "", frame <= 1 ? -1 : s.turn};
+                auto g = dr_grants.find(id);
+                if (g != dr_grants.end()) du.grants = g->second;
+                du.stripped = dr_stripped.count(id) > 0;
+                dead.push_back(std::move(du));
+            }
+        for (auto& du : dead)
+            if (du.name.empty()) { auto nm = seen_names.find(du.id); if (nm != seen_names.end()) du.name = nm->second; }
     }
 
     // 来源归因（无生成者字段时）：
@@ -878,12 +1065,16 @@ struct MatchTracker {
                   [](const PlayedGroup& a, const PlayedGroup& b) { return a.last_seq > b.last_seq; });
 
         // 出牌顺序：双方卡牌首次公开（接入第一帧已在场的不算）；衍生 id 及其可见卡名
+        std::vector<std::pair<int, ZoneCard>> fresh;         // 本帧首次公开（side 为左右下标），亡计授予用
         for (int side = 0; side < 2; ++side)
             for (int loc : {LOC_HQ, LOC_FRONT, LOC_GRAVE})
                 for (const auto& c : s.zones[side][loc]) {
                     if (is_hq_card(c.name) || !pub_seen_all.insert(c.id).second || frame <= 1) continue;
                     plays.push_back({frame, act_turn(c.id), c.id, c.name});
+                    fresh.push_back({side, c});
                 }
+        for (const auto& [id, nm] : v.visible_names) seen_names[id] = nm;
+        track_deaths(v, fresh);
         {
             auto see = [&](int32_t id, const std::string& nm) {
                 if (!id_generated(id)) return;
@@ -1941,6 +2132,7 @@ static void fill_demo() {
         f.zones[1][LOC_FRONT].push_back({904, "card_unit_panzer_ii_a", 2, true});
         f.zones[1][LOC_FRONT].push_back({905, "card_unit_panzer_ii_a", 3, true});
         f.slots_lost[1] = 1;                                   // 对方失去 1 个指挥点槽
+        f.fatigue[0] = 1; f.fatigue[1] = 2;                    // 下一次疲劳伤害：我方 1、对方 2（对方受过 1 次）
     }
     step();
     // 衍生：对方使用美国气象局（预报 → 天气牌进手）、警察辅助信使队（开发 → 进牌库）、激怒（开发“惩戒”进手）
@@ -1954,7 +2146,22 @@ static void fill_demo() {
     f.zones[1][LOC_GRAVE].push_back({984, "card_event_retribution", 7, true});
     f.zones[1][LOC_HAND].push_back({9003, "card_event_retribution1", 6, false});
     step();
-    g.status = L"已连接 · steam 客户端 · PID 4242"; g.status_kind = 1;
+    // 亡计 / 起义：我方打出远大目标（场上单位获得“亡计：抽 1 张牌”），之后两个单位被消灭（其一为波兰单位）；
+    // 我方手里有步兵第七十三联队和起义
+    f.turn = 10;
+    f.zones[0][LOC_HQ] = {{130, "card_unit_573rd_rifles", 0, true}, {131, "card_unit_12th_uan", 1, true}};
+    step();
+    f.zones[0][LOC_GRAVE] = {{132, "card_event_greater_purpose", 0, true}};
+    step();
+    f.turn = 11;
+    f.zones[0][LOC_HQ].clear();
+    f.zones[0][LOC_GRAVE].push_back({130, "card_unit_573rd_rifles", 1, true});
+    f.zones[0][LOC_GRAVE].push_back({131, "card_unit_12th_uan", 2, true});
+    f.destroyed[0] = {130, 131};
+    f.zones[0][LOC_HAND].push_back({133, "card_unit_73rd_infantry_regiment", 5, true});
+    f.zones[0][LOC_HAND].push_back({134, "card_event_uprising", 6, true});
+    step();
+    g.status =L"已连接 · steam 客户端 · PID 4242"; g.status_kind = 1;
 }
 
 // --------------------------------------------------------------- poll thread
@@ -2078,7 +2285,7 @@ static Gdiplus::PointF g_mouse(-1, -1);        // 逻辑坐标
 static float g_scale = 1.0f;                   // DPI / 96
 static bool g_topmost = false;
 // 项目版本（发布包“记牌器V2.x”）；侧栏底部显示。发布新版本时改这里和 README 顶部
-static const wchar_t* APP_VERSION = L"V2.4";
+static const wchar_t* APP_VERSION = L"V2.5";
 static bool g_overlay_on = true;              // 游戏内叠加层开关（主窗口按钮 / Ctrl+Shift+K）
 
 static void round_rect_path(Gdiplus::GraphicsPath& p, Gdiplus::RectF r, float rad) {
@@ -2709,7 +2916,7 @@ static void draw(HDC hdc, RECT& rc) {
     Gdiplus::RectF side(18, 18, 184, H - 36), logo(38, 44, 40, 40), nav(30, 148 + g_page * 48.f, 160, 42);
     // 悬浮窗页：总开关（上）+ 各悬浮窗（下）
     const float set_w = std::min(cx1 - cx0, 760.f);
-    Gdiplus::RectF rMaster(cx0, y0, set_w, 118), rWins(cx0, y0 + 118 + gap, set_w, std::min(y1 - y0 - 118 - gap, 512.f));
+    Gdiplus::RectF rMaster(cx0, y0, set_w, 118), rWins(cx0, y0 + 118 + gap, set_w, std::min(y1 - y0 - 118 - gap, 580.f));
 
     // ---- 背景 + 静态外观：渐变底、柔光、侧栏、各面板投影与白底（大面积抗锯齿 / 多层投影很贵：
     //      按窗口尺寸 + 面板布局缓存成位图，1:1 贴图）----
@@ -3126,6 +3333,118 @@ static BoardThreat board_threat(const TrackerView& v, int side) {
     return t;
 }
 
+// 我方手牌 / 牌库里有某张牌（按去掉变体后缀的内部名）
+static bool mine_has(const TrackerView& v, const char* stem) {
+    auto in = [&](const Zone& z) {
+        for (const auto& c : z) if (!c.name.empty() && strip_variant(c.name) == stem) return true;
+        return false;
+    };
+    return in(v.s.zones[v.mine][LOC_HAND]) || in(v.s.zones[v.mine][LOC_DECK])
+        || in(v.mine == 0 ? v.s.deck_ids_left : v.s.deck_ids_right);
+}
+static bool opp_played(const MatchTracker& tr, const char* stem) {
+    for (const auto& gp : tr.opp_groups) if (!gp.name.empty() && strip_variant(gp.name) == stem) return true;
+    return false;
+}
+// 对方主国 / 已公开的盟国是否为某国（盟国未公开时只看主国）
+static bool opp_nation(const TrackerView& v, const MatchTracker& tr, const char* nation) {
+    AllyInfo a = opp_ally_info(v, tr);
+    return a.main == nation || a.ally == nation;
+}
+
+// 起义：“对所有单位造成等同于本局对战此前被消灭的波兰单位数的伤害”——双方被消灭的波兰单位都算
+struct UprisingInfo {
+    bool relevant = false;       // 我方手牌 / 牌库有起义，或对方是波兰（主国 / 已公开盟国）或打出过起义
+    int total = 0, side[2] = {0, 0};   // 0 我方 1 对方
+};
+static UprisingInfo uprising_info(const TrackerView& v, const MatchTracker& tr) {
+    UprisingInfo u;
+    if (!v.in_match) return u;
+    for (const auto& du : tr.dead) {
+        const CardDetail* d = du.name.empty() ? nullptr : detail_of(du.name);
+        if (!is_unit_detail(d) || strcmp(d->nation, "波兰")) continue;
+        u.total++;
+        u.side[du.side == v.mine ? 0 : 1]++;
+    }
+    u.relevant = mine_has(v, "card_event_uprising") || opp_played(tr, "card_event_uprising") || opp_nation(v, tr, "波兰");
+    return u;
+}
+
+// 回合 turn 的行动方（左右下标）：先手方走奇数回合；没读到先手方时看 IsLocalClientTurn；都没有返回 -1
+static int active_lr(const Snapshot& s, int mine) {
+    if ((s.starting_side == 1 || s.starting_side == 2) && s.turn >= 1) {
+        int first = s.starting_side - 1;
+        return (s.turn & 1) ? first : 1 - first;
+    }
+    if (s.local_turn >= 0) return s.local_turn ? mine : 1 - mine;
+    return -1;
+}
+
+// 步兵第七十三联队：“部署：触发上个友方回合开始后所有被消灭的友方单位的亡计”。
+// 亡计包括卡面自带的，以及其他牌授予的（远大目标、惩戒、大和号……，见 kDrGrantCards）；战争财使敌方单位失去亡计。
+struct DrLine { std::wstring text; std::string src; };   // src 空 = 卡面自带
+struct DrEntry { int32_t id; std::string name; int turn; std::vector<DrLine> lines; int extra = 0; };   // extra：额外触发次数（义重如山）
+struct DrSummary {
+    bool relevant = false;       // 我方：手牌 / 牌库有七十三联队；对方：日本（主国 / 已公开盟国）或打出过
+    int side = -1;               // 左右下标
+    int from_turn = -1;          // 统计从这一回合开始（含）
+    int dead = 0;                // 窗口内被消灭的友方单位（含没有亡计的）
+    int pre_attach = 0;          // 接入前被消灭、回合未知的单位（窗口可能覆盖接入前）
+    std::vector<DrEntry> rows;   // 有亡计的，消灭顺序
+    int triggers = 0;            // 会触发的亡计次数（计入额外触发与步兵第百十四联队）
+    bool doubled = false;        // 场上有步兵第百十四联队：友方亡计触发两次
+    int matsumoto = 0, oita = 0; // 场上的松本联队 / 大分联队（亡计触发时的额外效果）
+    std::vector<std::string> unresolved;   // 目标没识别到的授予（来源卡）
+};
+static DrSummary deathrattle_summary(const TrackerView& v, const MatchTracker& tr, int side) {
+    DrSummary S;
+    S.side = side;
+    if (!v.in_match) return S;
+    const Snapshot& s = v.s;
+    const int act = active_lr(s, v.mine);
+    // 本方回合中打出：上个友方回合 = 两回合前；对方回合中看：下个友方回合打出时，上个友方回合 = 上一回合
+    S.from_turn = std::max(1, (act < 0 || act == side) ? s.turn - 2 : s.turn - 1);
+    for (const auto& du : tr.dead) {
+        if (du.side != side) continue;
+        if (du.turn < 0) { if (tr.attach_turn >= S.from_turn) S.pre_attach++; continue; }
+        if (du.turn < S.from_turn || du.name.empty()) continue;
+        const CardDetail* d = detail_of(du.name);
+        if (!is_unit_detail(d)) continue;
+        S.dead++;
+        DrEntry e{du.id, du.name, du.turn};
+        if (!du.stripped) {
+            std::wstring own = own_deathrattle(du.name);
+            if (!own.empty()) e.lines.push_back({own, ""});
+        }
+        for (const auto& gr : du.grants) {
+            if (gr.twice) { e.extra++; continue; }
+            if (!gr.nation.empty() && gr.nation != d->nation) continue;
+            std::wstring t = granted_deathrattle(gr.src);
+            if (!t.empty()) e.lines.push_back({t, gr.src});
+        }
+        for (const auto& z : tr.dr_gen_zero)
+            if (z.side == side && id_generated(du.id) && id_gen_turn(du.id) == z.turn && strip_variant(du.name) == "card_unit_zero") {
+                std::wstring t = granted_deathrattle(z.src);
+                if (!t.empty()) e.lines.push_back({t, z.src});
+            }
+        if (e.lines.empty()) continue;
+        S.rows.push_back(std::move(e));
+    }
+    for (int loc : {LOC_HQ, LOC_FRONT})
+        for (const auto& c : s.zones[side][loc]) {
+            const std::string st = strip_variant(c.name);
+            if (st == "card_unit_114th_infantry_regiment") S.doubled = true;
+            else if (st == "card_unit_matsumoto_regiment") S.matsumoto++;
+            else if (st == "card_unit_oita_regiment") S.oita++;
+        }
+    for (const auto& e : S.rows) S.triggers += (int)e.lines.size() * (1 + e.extra);
+    if (S.doubled) S.triggers *= 2;
+    for (const auto& u : tr.dr_unresolved) if (u.side == side) S.unresolved.push_back(u.src);
+    S.relevant = side == v.mine ? mine_has(v, "card_unit_73rd_infantry_regiment")
+                                : opp_played(tr, "card_unit_73rd_infantry_regiment") || opp_nation(v, tr, "日本");
+    return S;
+}
+
 // ================================================================ 游戏内悬浮窗
 // 三个独立的悬浮窗（分层窗口，按像素 alpha）：对方手牌条、我方牌库、对方牌库。
 // 另有第四个窗：点击卡牌弹出的卡牌详情（描述 + 衍生 / 开发的可能卡牌，可继续点开）。
@@ -3150,7 +3469,8 @@ static const float CNT_LINE = 22, CNT_PAD = 6, CNT_GAP = 6;        // 局内计�
 static const float DET_W = 340, DET_HEAD = 70, DET_MIN_H = 150;   // 卡牌详情窗：宽 / 头部高 / 最小高
 static const float MINI_W = 196, MINI_H = 32;                     // 最小化后的胶囊条
 static const float SLOTS_W = 250, SLOTS_HEAD = 34, SLOTS_LINE = 24; // 炸槽计数窗：宽 / 标题高 / 每行高
-static const float ATK_W = 120, ATK_H = 32;                       // 场攻胶囊
+static const float ATK_W = 210, ATK_H = 52;                       // 场攻 / 疲劳小窗（两行）
+static const float DEATH_W = 300, DEATH_HEAD = 34, DEATH_MAX = 0.6f; // 亡计 / 起义窗：宽 / 标题高 / 最高占画面比例
 }
 
 struct OvRow {
@@ -3198,11 +3518,17 @@ struct OvData {
     int slots_lost[2] = {0, 0}, slots_cur[2] = {-1, -1};   // 0 我方 1 对方：失去过的指挥点槽 / 当前槽数（估算，-1 未知）
     int atk[2] = {0, 0};                                  // 场攻：该方场上下回合能打到敌方总部的攻击力合计
     bool atk_lethal[2] = {false, false};                  // 场攻 ≥ 敌方总部剩余血量
+    int fatigue[2] = {-1, -1};                            // 该方下一次疲劳伤害（GS.FatigueDamage*；-1 = 未读到）
+    int deck_left[2] = {-1, -1};                          // 该方牌库张数（牌库抽空后疲劳才会因抽牌触发）
     std::vector<OvCount> my_counts, opp_counts;
     std::vector<HandSlot> hand;            // 按手牌顺序（张数）
     std::vector<HandGroup> hand_groups;    // 显示用分组
     std::vector<OvRow> my_rows, opp_rows;
     int my_total = 0, opp_total = 0, opp_stats[2] = {0, 0};   // 对方：未知 / 已知
+    UprisingInfo up;                       // 起义：被消灭的波兰单位
+    DrSummary dr[2];                       // 步兵第七十三联队：0 我方 1 对方
+    int turn = -1;
+    bool death_shown() const { return up.relevant || dr[0].relevant || dr[1].relevant; }
 };
 static float ov_counts_h(const std::vector<OvCount>& cs) {
     return cs.empty() ? 0.f : cs.size() * ov::CNT_LINE + 2 * ov::CNT_PAD + ov::CNT_GAP;
@@ -3231,6 +3557,8 @@ static OvData ov_collect() {
             d.atk[k] = board_threat(v, atk_side).total;
             const int hp = hq_left(def_side);
             d.atk_lethal[k] = hp > 0 && d.atk[k] >= hp;
+            d.fatigue[k] = v.s.fatigue[k ? v.opp : v.mine];
+            d.deck_left[k] = k ? v.opp_deck_count : tr.my_deck_total;
         }
         AllyInfo a = opp_ally_info(v, tr);
         OvCount ally;
@@ -3242,6 +3570,11 @@ static OvData ov_collect() {
             ally.strong = true;
         }
         d.opp_counts = {ally};                    // 牌库窗只留盟国；指挥点槽 / 场攻在独立小窗里
+        // 亡计 / 起义计数窗
+        d.up = uprising_info(v, tr);
+        d.dr[0] = deathrattle_summary(v, tr, v.mine);
+        d.dr[1] = deathrattle_summary(v, tr, v.opp);
+        d.turn = v.s.turn;
     }
     // 我方牌库
     {
@@ -3355,10 +3688,11 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
     else if (!r.right.empty()) tag(g, r.right, x + w - 6, y + h / 2, r.strong, 10);
 }
 
-// 炸槽计数（双方失去过的指挥点槽）、场攻（我方 / 对方各一个“场攻：X”）是独立的小窗，可单独开关
-enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_DETAIL, OVP_COUNT };
+// 炸槽计数（双方失去过的指挥点槽）、场攻 / 疲劳（我方 / 对方各一个“友方 / 敌方场攻：X”+“下一次疲劳伤害：X”）是独立的小窗，可单独开关
+// 亡计 / 起义计数（OVP_DEATH）：起义的被消灭波兰单位数、步兵第七十三联队会触发的亡计；只在相关时显示
+enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_DEATH, OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
-static bool ov_minimizable(int id) { return id != OVP_ATK_MY && id != OVP_ATK_OPP; }   // 场攻只有一行，不需要最小化
+static bool ov_minimizable(int id) { return id != OVP_ATK_MY && id != OVP_ATK_OPP; }   // 场攻 / 疲劳只有两行，不需要最小化
 
 // 点击区（设计坐标，窗口内）：打开卡牌详情（card 或天气系别 wx），或详情窗的按钮
 enum OvBtn { OVB_NONE = 0, OVB_CLOSE, OVB_BACK, OVB_MIN /* 最小化 */, OVB_RESTORE /* 还原 */, OVB_STAGE0 = 10 /* 多段开发分段：OVB_STAGE0 + 段号 */, OVB_STAGE_END = 18 };
@@ -3402,6 +3736,7 @@ static int g_ov_det_from = OVP_HAND;
 static int g_ov_det_stage = 0;               // 多段开发：正在看第几段（详情栈变化时归零）
 static float g_ov_det_ax = 0, g_ov_det_ay = 0;   // 被点元素：中心 x / 上沿 y
 static float g_ov_det_content = 0;           // 详情内容总高（设计坐标；打开 / 切换时测量）
+static float g_ov_death_content = 0;         // 亡计 / 起义窗内容总高（每次采集后测量）
 
 // 滚动条：轨道 + 滑块（拖动中高亮）。命中区比画出来的宽，便于抓取；内容放得下时清空
 static void ov_scrollbar(Gdiplus::Graphics& g, OvWin& p, const Gdiplus::RectF& view, float W) {
@@ -3451,6 +3786,11 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         title = L"炸槽";
         if (d.in_match) right = L"我 " + std::to_wstring(d.slots_lost[0]) + L" · 敌 " + std::to_wstring(d.slots_lost[1]);
     }
+    else if (id == OVP_DEATH) {
+        title = L"亡计 · 起义";
+        if (d.up.relevant) right = L"波兰阵亡 " + std::to_wstring(d.up.total);
+        else if (d.dr[0].relevant) right = std::to_wstring(d.dr[0].triggers) + L" 次亡计";
+    }
     else {
         title = L"卡牌详情";
         if (!g_ov_detail.empty()) {
@@ -3499,17 +3839,22 @@ static void ov_paint_slots(Gdiplus::Graphics& g, OvWin& p, float W, float H, con
         text(g, val, r, 11.5f, lost > 0 ? ui::ACCENT_TXT : ui::LIGHT_TXT, lost > 0, 2);
     }
 }
-// 场攻：“场攻：X”（够斩杀敌方总部时标红）
+// 场攻 / 疲劳（每方一个小窗，两行）：“友方场攻：X”（够斩杀敌方总部时标红）+“友方下一次疲劳伤害：X”（牌库已空时强调）
 static void ov_paint_atk(Gdiplus::Graphics& g, int id, OvWin& p, float W, float H, const OvData& d) {
     p.head = Gdiplus::RectF(0, 0, W, H);
     p.grip = p.sbar = p.thumb = Gdiplus::RectF();
     p.clicks.clear();
     const int k = id == OVP_ATK_OPP ? 1 : 0;
     const bool lethal = d.atk_lethal[k];
+    const std::wstring who = k ? L"敌方" : L"友方";
     Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, b, H / 2, ov::PANEL);
-    stroke_round(g, b, H / 2, lethal ? ui::ERR : ov::EDGE);
-    text(g, L"场攻：" + std::to_wstring(d.atk[k]), b, 13, lethal ? ui::ERR : d.atk[k] > 0 ? ui::TITLE : ui::LIGHT_TXT, true, 1);
+    fill_round(g, b, 14, ov::PANEL);
+    stroke_round(g, b, 14, lethal ? ui::ERR : ov::EDGE);
+    text(g, who + L"场攻：" + std::to_wstring(d.atk[k]), Gdiplus::RectF(10, 4, W - 20, H / 2 - 2), 13,
+         lethal ? ui::ERR : d.atk[k] > 0 ? ui::TITLE : ui::LIGHT_TXT, true, 1);
+    const bool empty = d.deck_left[k] == 0;
+    text(g, who + L"下一次疲劳伤害：" + (d.fatigue[k] >= 0 ? std::to_wstring(d.fatigue[k]) : std::wstring(L"—")),
+         Gdiplus::RectF(10, H / 2 - 1, W - 20, H / 2 - 3), 11.5f, empty ? ui::ACCENT_TXT : ui::LIGHT_TXT, empty, 1);
 }
 
 static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k) {
@@ -3866,6 +4211,107 @@ static void ov_detail_measure() {
     p.content = g_ov_det_content;
 }
 
+// ---- 亡计 / 起义窗：起义（本局被消灭的波兰单位数）、步兵第七十三联队（窗口内被消灭的友方单位及其亡计）。
+// 每条亡计标出来源：卡面自带，或由哪张牌授予。measure = true 时只量内容高度，写 g_ov_death_content
+static void ov_paint_death(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k, bool measure) {
+    using namespace ov;
+    if (!measure) {
+        p.head = Gdiplus::RectF(0, 0, W, DEATH_HEAD);
+        p.grip = Gdiplus::RectF();
+        p.clicks.clear();
+        Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
+        fill_round(g, b, 12, PANEL);
+        stroke_round(g, b, 12, EDGE);
+        fill_round_grad(g, Gdiplus::RectF(12, 10, 3, 14), 1.5f, ui::ACCENT2, ui::ACCENT);
+        text(g, L"亡计 · 起义", Gdiplus::RectF(21, 4, W - 60, DEATH_HEAD - 6), 11.5f, ui::HEAD, true);
+        ov_min_button(g, p, Gdiplus::RectF(W - 28, 7, 20, 20));
+        hline(g, 10, W - 10, DEATH_HEAD - 0.5f, ui::HAIR);
+    }
+    Gdiplus::RectF view(8, DEATH_HEAD + 4, W - 16, std::max(0.f, H - DEATH_HEAD - 10));
+    Gdiplus::Region saved;
+    if (!measure) { g.GetClip(&saved); g.SetClip(view, Gdiplus::CombineModeIntersect); }
+    const bool scrollable = !measure && p.content > p.view + 0.5f;
+    const float cw = view.Width - (scrollable ? 8 : 0);
+    const float y0 = view.Y - (measure ? 0 : p.scroll);
+    float y = y0;
+    auto section = [&](const std::wstring& t, const std::wstring& right) {
+        if (!measure) ov_row(g, ov_section(t, right), view.X, y, cw, k);
+        y += SEC_H;
+    };
+    auto para = [&](const std::wstring& s, float px, Gdiplus::Color c, float indent = 0) {
+        const float w = cw - 8 - indent;
+        const float h = text_height(g, s, w, px) + 2;
+        if (!measure) text(g, s, Gdiplus::RectF(view.X + 4 + indent, y, w, h), px, c, false, 0, true);
+        y += h + 2;
+    };
+    if (d.up.relevant) {
+        section(L"起义 · 本局被消灭的波兰单位", L"");
+        const float h = 34;
+        if (!measure) {
+            std::wstring n = std::to_wstring(d.up.total);
+            text(g, n, Gdiplus::RectF(view.X + 4, y, 56, h), 22, d.up.total ? ui::ACCENT_TXT : ui::LIGHT_TXT, true, 1);
+            text(g, L"我方 " + std::to_wstring(d.up.side[0]) + L" · 对方 " + std::to_wstring(d.up.side[1]),
+                 Gdiplus::RectF(view.X + 64, y + 1, cw - 68, h / 2), 10.5f, ui::NAME);
+            text(g, L"现在打出起义：对所有单位造成 " + n + L" 点伤害", Gdiplus::RectF(view.X + 64, y + h / 2, cw - 68, h / 2),
+                 10, ui::SMALL);
+        }
+        y += h + 6;
+    }
+    for (int s = 0; s < 2; ++s) {
+        const DrSummary& S = d.dr[s];
+        if (!S.relevant) continue;
+        section(s ? L"七十三联队 · 对方若打出" : L"七十三联队 · 我方打出", L"第 " + std::to_wstring(S.from_turn) + L" 回合起");
+        for (const auto& e : S.rows) {
+            OvRow r;
+            r.badge = L"T" + std::to_wstring(e.turn);
+            r.card = e.name;
+            r.name = card_label(e.name, e.id);
+            r.right = std::to_wstring(e.lines.size()) + L" 条";
+            if (e.extra) r.sub = L"亡计额外触发 " + std::to_wstring(e.extra) + L" 次（义重如山）";
+            const float rh = r.height();
+            if (!measure && y + rh > view.Y && y < view.Y + view.Height) {
+                ov_row(g, r, view.X, y, cw, k);
+                Gdiplus::RectF hit;
+                if (Gdiplus::RectF::Intersect(hit, Gdiplus::RectF(view.X, y, cw, rh - ROW_GAP), view)) p.clicks.push_back({hit, {e.name}});
+            }
+            y += rh;
+            for (const auto& ln : e.lines)
+                para(L"亡计：" + ln.text + (ln.src.empty() ? L"" : L"（来自 " + card_label(ln.src, 0) + L"）"), 10,
+                     ln.src.empty() ? ui::NAME : ui::ACCENT_TXT, 8);
+            y += 4;
+        }
+        if (S.rows.empty())
+            para(S.dead ? L"这段时间被消灭的 " + std::to_wstring(S.dead) + L" 个友方单位都没有亡计" : L"这段时间没有友方单位被消灭",
+                 10.5f, ui::SMALL);
+        else para(L"共触发 " + std::to_wstring(S.triggers) + L" 次亡计", 11, ui::HEAD);
+        if (S.doubled) para(L"步兵第百十四联队在场：友方亡计触发两次", 10, ui::ACCENT_TXT);
+        if (S.matsumoto) para(L"松本联队 ×" + std::to_wstring(S.matsumoto) + L"：每次亡计触发对敌方总部造成 1 点伤害", 10, ui::ACCENT_TXT);
+        if (S.oita) para(L"大分联队 ×" + std::to_wstring(S.oita) + L"：每次亡计触发获得 +1+1", 10, ui::ACCENT_TXT);
+        if (!S.unresolved.empty()) {
+            std::wstring srcs;
+            for (const auto& u : S.unresolved) srcs += (srcs.empty() ? L"" : L"、") + card_label(u, 0);
+            para(L"未识别目标的授予：" + srcs + L"（不知道给了哪个单位）", 10, ui::SMALL);
+        }
+        if (S.pre_attach) para(L"接入前被消灭的 " + std::to_wstring(S.pre_attach) + L" 个友方单位回合未知，未计入", 10, ui::SMALL);
+        y += 6;
+    }
+    const float content = y - y0 + 2;
+    if (measure) { g_ov_death_content = content; return; }
+    g.SetClip(&saved, Gdiplus::CombineModeReplace);
+    p.view = view.Height;
+    p.content = content;
+    p.scroll = std::max(0.f, std::min(p.scroll, std::max(0.f, p.content - p.view)));
+    ov_scrollbar(g, p, view, W);
+}
+// 采集后重新量亡计窗的内容高度（布局按它定窗高）
+static void ov_death_measure() {
+    static Gdiplus::Bitmap* bmp = new Gdiplus::Bitmap(4, 4, PixelFormat32bppPARGB);
+    Gdiplus::Graphics mg(bmp);
+    mg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+    OvWin tmp;
+    ov_paint_death(mg, tmp, ov::DEATH_W, 100000, g_ov_data, 1, true);
+}
+
 // ---- 布局：根据游戏客户区 G（屏幕坐标）与内容，算出各窗的屏幕矩形
 struct OvLayout { RECT rc[OVP_COUNT]{}; bool show[OVP_COUNT]{}; float hand_sw = ov::HAND_SW; };
 static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
@@ -3937,6 +4383,13 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         } else { x = mine ? SIDE_MARGIN : Wd - ATK_W - SIDE_MARGIN; y = SIDE_Y; }
         place(id, x, y, ATK_W, ATK_H);
     }
+    // 亡计 / 起义：只在相关时显示（手里 / 牌库有起义或七十三联队、对方是波兰 / 日本等），默认在我方牌库窗右侧
+    if (g_ov[OVP_DEATH].enabled && d.death_shown()) {
+        const OvWin& p = g_ov[OVP_DEATH];
+        const float w = p.minimized ? MINI_W : DEATH_W,
+                    h = p.minimized ? MINI_H : std::max(80.f, std::min(DEATH_HEAD + 10 + g_ov_death_content, DEATH_MAX * Hd));
+        place(OVP_DEATH, p.fx < 0 ? SIDE_MARGIN + SIDE_W + 12 : p.fx * Wd, p.fy < 0 ? SIDE_Y : p.fy * Hd, w, h);
+    }
     // 卡牌详情窗：贴在被点元素旁边——手牌条下方 / 我方牌库右侧 / 对方牌库左侧（放不下时翻到另一侧）
     if (!g_ov_detail.empty() && g_ov[OVP_DETAIL].enabled) {
         const bool mini = g_ov[OVP_DETAIL].minimized;
@@ -3993,6 +4446,7 @@ static void ov_paint(int id) {
     else if (id == OVP_HAND) ov_paint_hand(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_SLOTS) ov_paint_slots(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_ATK_MY || id == OVP_ATK_OPP) ov_paint_atk(gfx, id, p, w / k, h / k, g_ov_data);
+    else if (id == OVP_DEATH) ov_paint_death(gfx, p, w / k, h / k, g_ov_data, k, false);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
 }
@@ -4016,7 +4470,7 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 
 // ---- 持久化（live/overlay.ini）
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
-static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"detail"};
+static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"death", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
@@ -4112,6 +4566,7 @@ static void overlay_tick(bool redraw) {
     if (redraw) {
         g_ov_data = ov_collect();
         if (!g_ov_data.in_match) g_ov_detail.clear();        // 离开对局：关掉详情
+        ov_death_measure();
     }
     float k = std::max(0.5f, std::min((G.right - G.left) / ov::BASE_W, (G.bottom - G.top) / ov::BASE_H)) * ov::ZOOM;
     bool rescale = k != g_ov_k;
@@ -4238,8 +4693,9 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
         {L"我方牌库", L"默认在左侧：牌库顶顺序、剩余卡牌"},
         {L"对方牌库", L"默认在右侧：未知 / 已知张数、牌库顶、已知在库、衍生入库、盟国"},
         {L"炸槽计数", L"双方因卡牌效果失去过的指挥点槽；只在炸槽对局有用，默认关闭"},
-        {L"我方场攻", L"“场攻：X”——我方场上下回合能打到敌方总部的攻击力，够斩杀时标红"},
-        {L"对方场攻", L"“场攻：X”——对方场上下回合能打到我方总部的攻击力，够斩杀时标红"},
+        {L"我方场攻 · 疲劳", L"“友方场攻：X”（够斩杀时标红）+“友方下一次疲劳伤害：X”"},
+        {L"对方场攻 · 疲劳", L"“敌方场攻：X”（够斩杀时标红）+“敌方下一次疲劳伤害：X”"},
+        {L"亡计 / 起义", L"起义：被消灭的波兰单位数；七十三联队：会触发的亡计（含其他牌授予的）。相关时才出现"},
         {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后点击卡牌不再弹出"},
     };
     const float RH = 54;
@@ -4405,8 +4861,8 @@ static void overlay_create(HINSTANCE inst) {
     wc.lpszClassName = L"KardsOverlayWindow";
     RegisterClassW(&wc);
     const wchar_t* names[OVP_COUNT] = {L"KARDS 记牌器 · 对方手牌", L"KARDS 记牌器 · 我方牌库", L"KARDS 记牌器 · 对方牌库",
-                                       L"KARDS 记牌器 · 炸槽计数", L"KARDS 记牌器 · 我方场攻", L"KARDS 记牌器 · 对方场攻",
-                                       L"KARDS 记牌器 · 卡牌详情"};
+                                       L"KARDS 记牌器 · 炸槽计数", L"KARDS 记牌器 · 我方场攻与疲劳", L"KARDS 记牌器 · 对方场攻与疲劳",
+                                       L"KARDS 记牌器 · 亡计与起义", L"KARDS 记牌器 · 卡牌详情"};
     for (int i = 0; i < OVP_COUNT; ++i)
         g_ov[i].hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                                        wc.lpszClassName, names[i], WS_POPUP, 0, 0, 1, 1,
@@ -4765,6 +5221,67 @@ int wmain(int argc, wchar_t** argv) {
                 check(bt.front == fr && bt.ranged == rg && bt.total == fr + rg,
                       "HQ threat: front-line units + support-line artillery/air; support tanks excluded");
                 check(board_threat(av, av.mine).total == 0, "HQ threat: empty board -> 0");
+            }
+
+            // ---- 局内计数：起义（被消灭的波兰单位）/ 步兵第七十三联队（窗口内被消灭的友方单位的亡计，含授予）----
+            {
+                check(own_deathrattle("card_unit_573rd_rifles") == L"将 2 个“步兵第 16 团”加入支援阵线。", "deathrattle text: own");
+                check(own_deathrattle("card_unit_40th_cavalry_regiment") == L"使手牌获得 -1 花费。", "deathrattle text: after deploy");
+                check(own_deathrattle("card_unit_106th_infantry_regiment").empty(), "deathrattle text: none");
+                check(granted_deathrattle("card_event_greater_purpose") == L"抽 1 张牌。", "deathrattle text: granted");
+                MatchTracker dt;
+                Snapshot q; q.local_side = 1; q.match_key = 0xC; q.turn = 3; q.starting_side = 2;   // 我方（右）先手：奇数回合
+                q.main_faction[0] = 3;                                                              // 对方主国日本
+                q.zones[1][LOC_HQ] = {{300, "card_unit_573rd_rifles", 0, true}, {301, "card_unit_12th_uan", 1, true},
+                                      {306, "card_unit_15th_wolves_regiment", 2, true}};
+                q.zones[1][LOC_HAND] = {{302, "card_unit_73rd_infantry_regiment", 0, true}, {303, "card_event_uprising", 1, true}};
+                q.zones[0][LOC_HQ] = {{50, "card_unit_106th_infantry_regiment", 0, true}};
+                q.zones[0][LOC_HAND] = {{60, "card_unit_1st_recon", 0, false}, {62, "card_unit_12th_uan", 1, false}};
+                auto dstep = [&] { TrackerView w = make_tracker_view(q, TOP_FRONT); dt.update(w); return w; };
+                dstep();
+                q.zones[1][LOC_GRAVE] = {{304, "card_event_greater_purpose", 0, true}};          // 远大目标：场上三个单位获得亡计
+                dstep();
+                ZoneCard ret{305, "card_event_retribution7", 1, true}; ret.target = 301;          // 惩戒指定 301
+                q.zones[1][LOC_GRAVE].push_back(ret);
+                q.zones[1][LOC_HQ].pop_back();                                                     // 306 回到手牌：重置
+                q.zones[1][LOC_HAND].push_back({306, "card_unit_15th_wolves_regiment", 2, true});
+                dstep();
+                q.turn = 4;                                                                         // 对方回合
+                q.zones[1][LOC_HAND].pop_back();
+                q.zones[1][LOC_HQ] = {{306, "card_unit_15th_wolves_regiment", 0, true}};
+                dstep();
+                q.zones[1][LOC_HQ].clear();
+                for (auto c : {ZoneCard{300, "card_unit_573rd_rifles", 2, true}, ZoneCard{301, "card_unit_12th_uan", 3, true},
+                               ZoneCard{306, "card_unit_15th_wolves_regiment", 4, true}})
+                    q.zones[1][LOC_GRAVE].push_back(c);
+                q.destroyed[1] = {300, 301, 306};
+                q.zones[0][LOC_GRAVE] = {{61, "card_event_yamato", 0, true}};                     // 对方大和号：场上 / 手牌日本单位
+                dstep();
+                q.zones[0][LOC_HQ].clear();
+                q.zones[0][LOC_GRAVE].push_back({50, "card_unit_106th_infantry_regiment", 1, true});
+                q.destroyed[0] = {50, 62};                                                          // 62 在对方手里被消灭（卡名不可见）
+                TrackerView dv = dstep();
+                DrSummary me = deathrattle_summary(dv, dt, dv.mine);
+                check(me.relevant && me.from_turn == 3 && me.dead == 3 && me.rows.size() == 2,
+                      "73rd: friendly units destroyed since my last turn; units without deathrattle skipped");
+                bool own_and_grant = false, two_grants = false;
+                for (const auto& e : me.rows) {
+                    if (e.id == 300) own_and_grant = e.lines.size() == 2 && e.lines[0].src.empty() && e.lines[1].src == "card_event_greater_purpose";
+                    if (e.id == 301) two_grants = e.lines.size() == 2 && e.lines[1].src == "card_event_retribution7";
+                }
+                check(own_and_grant, "73rd: own deathrattle + granted (greater purpose)");
+                check(two_grants, "73rd: targeted grant via CurrentTarget (retribution)");
+                check(me.triggers == 4, "73rd: trigger count; returning to hand resets granted deathrattle");
+                DrSummary op = deathrattle_summary(dv, dt, dv.opp);
+                check(op.relevant && op.rows.size() == 1 && op.rows[0].id == 50 && op.rows[0].lines.size() == 1
+                      && op.rows[0].lines[0].src == "card_event_yamato", "73rd (opp): yamato grant on a Japanese unit");
+                UprisingInfo up = uprising_info(dv, dt);
+                check(up.relevant && up.total == 2 && up.side[0] == 2 && up.side[1] == 0,
+                      "uprising: visible Polish units counted; hidden destroyed card not");
+                q.turn = 7;                                                                         // 我方第 4 个回合：窗口从第 5 回合起
+                dv = dstep();
+                me = deathrattle_summary(dv, dt, dv.mine);
+                check(me.from_turn == 5 && me.rows.empty() && uprising_info(dv, dt).total == 2, "73rd: window moves; uprising stays");
             }
 
             // ---- MatchTracker：复制 / 来源 / 去向 / 换局 ----
@@ -6132,6 +6649,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             RECT G{0, 0, pw, ph};
             g_ov_data = ov_collect();
+            ov_death_measure();
             g_ov_game = G;
             g_ov_k = std::max(0.5f, std::min(pw / ov::BASE_W, ph / ov::BASE_H)) * ov::ZOOM;
             OvLayout L = ov_layout(G, g_ov_k, g_ov_data);

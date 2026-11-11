@@ -86,7 +86,7 @@ app_cpp/
 | 文件头 | `POLL_MS = 250`, `WAITING`, `#include "card_*.inc"` | |
 | `// ---- utilities` | `find_by_key`, `find_by_id`, `strip_variant`, `detail_fuzzy`, `detail_of`, `gen_of`, `GenKind`, `WeatherCat`, `weather_cat`, `weather_options`, `id_generated` / `id_gen_turn` / `id_gen_seq`, `g_reserve_mode`, `is_reserved_card`, `gen_cands`, `gen_reserve_extra`, `gen_certain`, `zh_of`, `widen` / `narrow` | 卡牌数据查询（二分查找 `.inc` 里已排序的数组）、id 规则、UTF-8 ↔ UTF-16 |
 | `// ---- tracker filter` | `LOC_*`, `LOC_NAMES`, `DeckTop`, `PlacedRec`, `DeckWatch`（`observe`）, `KnownCard`, `TrackerView`, `hide_order`, `deck_revealed`, `opp_hand_shown`, `make_tracker_view` | 信息隔离边界 |
-| `// ---- match tracker` | `Origin`, `DeckEntry`, `PlayedCopy`, `PlayedGroup`, `KnownSection`, `KnownWhy`, `KnownRow`, `GenHow`, `GenHint`, `is_hq_card`, `MatchTracker`（`reset`, `attribute`, `forecast_source`, `align_by_order`, `origin_of`, `update`） | 跨帧记牌 |
+| `// ---- match tracker` | `Origin`, `DeckEntry`, `PlayedCopy`, `PlayedGroup`, `KnownSection`, `KnownWhy`, `KnownRow`, `GenHow`, `GenHint`, `is_hq_card`, 亡计解析 `own_deathrattle` / `granted_deathrattle` / `kDrGrantCards` / `dr_grant_card` / `is_unit_detail`, `MatchTracker`（`reset`, `track_deaths`, `attribute`, `forecast_source`, `align_by_order`, `origin_of`, `update`） | 跨帧记牌（含被消灭单位与授予的亡计） |
 | `// ---- states` | `HoverInfo`, `AppState`, 全局 `g`, `g_hwnd`, `g_tip` | UI 线程与轮询线程共享的状态 |
 | `// ---- snapshot io` | `g_live_dir`, `g_assets_dir`, `unix_ms`, `write_status_snapshot`, `write_snapshot` | `live/snapshot.json` |
 | `// ---- match recorder` | `MatchRecorder`（`begin`, `update`, `finish`, `on_disconnect`, `emit`, 费用推算 `kredit_lines` / `slots_for` / `spend_play`）, 全局 `g_rec` | 对局记录 JSONL |
@@ -97,7 +97,8 @@ app_cpp/
 | `// ---- 主窗口 / 游戏内叠加层共用的汇总` | `OppDeckSummary` / `opp_deck_summary`, `HandSlot` / `opp_hand_slots`, `HandGroup` / `group_hand` | **主窗口与悬浮窗的共同数据源**，改显示内容优先改这里 |
 | `draw` | | 主窗口整帧绘制（持 `g.mtx`） |
 | `save_png` | | 离屏渲染输出 |
-| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
+| `// ---- 局内计数（悬浮窗用）` | `opp_ally_info`, `board_threat`, `mine_has` / `opp_played` / `opp_nation`, `UprisingInfo` / `uprising_info`, `active_lr`, `DrSummary` / `deathrattle_summary` | 盟国、场攻、起义、步兵第七十三联队的汇总 |
+| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_death` / `ov_death_measure`（亡计 / 起义窗）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
 | `// ---- wndproc` | `button_at`, `logical`, `wndproc` | 主窗口消息 |
 | `wmain` | | 命令行分支 → 初始化目录 / GDI+ → 窗口 + 线程 |
 

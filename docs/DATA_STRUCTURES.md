@@ -149,6 +149,8 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `gen_rec` / `gen_hints` | 对方局内生成、在隐藏区的牌的归因 `GenHint`（`gen_hints` 是当前仍在对方手牌 / 牌库的，最新在前） |
 | `recent_pub`, `plays`, `pub_seen_all`, `gen_vis`, `order_src`, `seen_names`, `sig_prev`, `spawn_events` | 归因用的中间状态 |
 | `reserve_mode`, `reserve_evidence` | 预备模式判定（同时写全局 `g_reserve_mode`） |
+| `dead`, `dead_ids[2]`, `attach_turn` | 被消灭的单位 `DeadUnit{id, side(左右下标), name, turn, grants, stripped}`（来自 `Snapshot.destroyed`，`turn = -1` 为接入前；`name` 只取 `seen_names`），消灭时身上的授予亡计一并拷下 |
+| `dr_grants`, `dr_stripped`, `dr_board_prev`, `dr_pending`, `dr_unresolved`, `dr_gen_zero` | 本局授予的亡计（`DrGrant{src, turn, twice, nation}`，按 `kDrGrantCards` 登记）；从场上回到手牌 / 牌库时清除。指定目标的授予等打出牌的 `target`，约 3 秒读不到记入 `dr_unresolved`。`track_deaths` 每帧更新 |
 
 `Origin`：`ORIGIN_UNKNOWN` 0 · `ORIGIN_DECK` 1 · `ORIGIN_DECK_GUESS` 2（中途接入、基线不精确）· `ORIGIN_GENERATED` 3；`origin_of(id)` 主要看 id 规则。
 
@@ -182,7 +184,9 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `HandSlot`（`opp_hand_slots`，按对方手牌顺序）：`{id, name, why, gen, src, turn, wx}`；`name` 空 = 未知。
 - `HandGroup`（`group_hand`）：`kind` = `HG_UNKNOWN` 未知卡牌 ×N · `HG_NAMED` 明置的卡牌（同名合并）· `HG_DERIVED` 由来源卡 A 衍生（按来源 + 天气系别合并）。
 - `OvData`（`ov_collect`）：`in_match`、`hand`、`hand_groups`、`my_rows` / `opp_rows`（`OvRow`：`SECTION` / `CARD` / `NOTE`，带 `badge` / `card` / `name` / `sub` / `right` / `count`）、
-  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）。
+  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 · 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）。
+- `UprisingInfo{relevant, total, side[2]}`：本局被消灭的波兰单位（双方）。`DrSummary`：步兵第七十三联队的窗口（`from_turn`）、
+  `rows`（`DrEntry{id, name, turn, lines(DrLine{text, src}), extra}`，`src` 空 = 卡面自带）、`triggers`、`doubled` / `matsumoto` / `oita`、`unresolved`、`pre_attach`。
 - `OvWin`：持久 `fx` / `fy` / `fh`（游戏客户区比例，<0 = 默认）+ 运行时滚动、屏幕矩形、DIB、拖动区。
 
 ## 7. 共享状态（`AppState g`）
