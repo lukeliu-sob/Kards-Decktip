@@ -73,7 +73,54 @@ def analyze(cls, sym, cards, by_name):
     rnd = any(s[0] in ("expr", "let") and "Random" in kismet.fmt(s) for st in funcs.values() for _, s in st)
     info.update(pool=pool, rpool=rpool, dynamic=dynamic, develop="GetChooseSpawnCards" in funcs, fails=fails,
                 nfuncs=len(cls["funcs"]), random=rnd)
+    info["stages"] = develop_stages(funcs.get("GetChooseSpawnCards"), cards, by_name, src_res)
     return info
+
+
+def develop_stages(st, cards, by_name, src_res):
+    """多段开发（先开发一张、再开发一张）：GetChooseSpawnCards 开头读 JSON 'oneChosen'，
+    未找到（第 1 段）跳到后半部分，找到（第 2 段）走前半部分。按语句偏移把候选池循环 / 指名的牌分到两段。
+    → [{"pool": [Card], "rpool": [Card], "named": set}, …]（按段顺序）；不是多段开发时返回 []"""
+    if not st:
+        return []
+    split = None
+    for i, (_, s) in enumerate(st[:4]):
+        if s[0] == "jifnot" and "JSON_GetBool_found" in kismet.fmt(s[1]) and i > 0 \
+                and "'oneChosen'" in kismet.fmt(st[i - 1][1]):
+            split = s[2]
+            break
+    if split is None:
+        return []
+    stages = [{"pool": [], "rpool": [], "named": set()} for _ in range(2)]
+    seg = lambda off: 0 if off >= split else 1
+    for force, key in ((False, "pool"), (True, "rpool")):
+        pf = kp.PoolFinder(st, cards, by_name, src_res, force)
+        for start, inc, arr in pf.loops():
+            dst = stages[seg(st[start][0])][key]
+            for card in arr:
+                if pf.run_body(start, inc, card)[0] and card not in dst:
+                    dst.append(card)
+    for off, s in st:
+        e = s[2] if s[0] == "let" else s[1] if s[0] == "expr" else None
+        if e and e[0] == "call" and e[1] == "GetStaticCard" and e[3] and e[3][0][0] == "name":
+            stages[seg(off)]["named"].add(e[3][0][1])
+    return stages
+
+
+def stage_labels(text, n):
+    """卡面效果按“开发”拆成 n 句：不含“开发”的分句（条件）并到后一句。拆不出 n 句时返回 None"""
+    eff = (text or "").split("\n\n")[0]
+    parts, cur = [], ""
+    for c in re.split(r"(?<=[，。；])", eff):
+        cur += c
+        if "开发" in c:
+            parts.append(cur.strip().rstrip("，。；"))
+            cur = ""
+    if cur.strip() and parts:
+        parts[-1] += cur.strip().rstrip("，。；")
+    # 双方都可能打出：卡组归属以出牌方为主语
+    parts = [re.sub(r"^然后", "", p).replace("敌方卡组", "出牌方对手卡组").replace("友方卡组", "出牌方卡组") for p in parts]
+    return parts if len(parts) == n else None
 
 
 def effect_clause(text):
@@ -98,6 +145,32 @@ def sort_cands(names, details):
         seen.add(t)
         out.append(n)
     return out
+
+
+def with_stages(g, r, text, details):
+    """多段开发：记各段的说明与候选（stages），界面可分段查看；合并的 cands 仍用于归因。张数至少为段数"""
+    g.pop("stages", None)
+    st = r.get("stages") or []
+    labels = stage_labels(text, len(st)) if st else None
+    if not st or not labels:
+        return g
+    out = []
+    for lab, sg in zip(labels, st):
+        named = sort_cands(sg["named"], details)
+        titles = {details.get(c, {}).get("title") or c for c in named}
+        pool = {c["name"] for c in sg["pool"]}
+        cands = named + [c for c in sort_cands(pool - sg["named"], details)
+                         if (details.get(c, {}).get("title") or c) not in titles]
+        have = {details.get(c, {}).get("title") or c for c in cands}
+        rpool = {c["name"] for c in sg["rpool"]} - pool - sg["named"]
+        rcands = [c for c in sort_cands(rpool, details) if (details.get(c, {}).get("title") or c) not in have]
+        e = {"label": lab, "cands": cands}
+        if rcands:
+            e["rcands"] = rcands
+        out.append(e)
+    g["stages"] = out
+    g["count"] = max(g.get("count", 1), len(out))
+    return g
 
 
 def main():
@@ -160,7 +233,7 @@ def main():
             cands, rcands = named, []
         else:
             if g:
-                out[cid] = g; stats["kept"] += 1
+                out[cid] = with_stages(g, r, text, details); stats["kept"] += 1
             continue
         if not g:
             where = "deck" if (r["deck"] or r["dyn_deck"]) and not (r["hand"] or r["dyn_hand"] or r["develop"]) else "hand"
@@ -185,7 +258,7 @@ def main():
         if old != (kind, sorted(cands)):
             stats["changed"].append(cid)
         stats[kind] += 1
-        out[cid] = g
+        out[cid] = with_stages(g, r, text, details)
 
     json.dump(out, open(gpath, "w", encoding="utf-8"), ensure_ascii=False, indent=1, sort_keys=True)
     # reserved 的卡（类默认对象 isReserved；含变体）：记牌器据此从我方卡组判断是否在预备模式

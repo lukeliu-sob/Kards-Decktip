@@ -253,13 +253,14 @@ def main() -> None:
             by_title[zh] = (rank, cid)
 
     # 候选池（开发 / 随机 / 三选一）由 tools/extract_generators.py 从游戏蓝图字节码生成，这里只给底稿：
-    # 卡面引号里指定的牌（fixed）、预报、以及字节码也给不出候选的规则说明（NOTES：复制对方卡组 / 明牌等）
+    # 卡面引号里指定的牌（fixed）、预报、以及字节码也给不出候选的规则说明（NOTES：复制对方卡组 / 明牌等）。
+    # NOTES 以出牌方为主语（双方都可能打出这些牌，不能写成“你 / 其”）
     NOTES = {
-        "air_land_sea": "开发：其自己卡组中的牌",
-        "the_rock_of_gibraltar": "开发：你的卡组中的 1 张牌 + 其卡组中的 1 张牌",
-        "agency_africa": "随机：你的明牌的复制",
-        "colossus": "随机：你卡组中 3 张指令的复制（洗入其卡组）",
-        "cobelligerents": "你的 1 个单位（洗入其卡组）",
+        "air_land_sea": "开发：出牌方自己卡组中的牌",
+        "the_rock_of_gibraltar": "开发：出牌方对手卡组中的 1 张牌，然后出牌方卡组中的 1 张牌",
+        "agency_africa": "随机：出牌方对手的明牌的复制",
+        "colossus": "随机：出牌方对手卡组中 3 张指令的复制（洗入出牌方卡组）",
+        "cobelligerents": "出牌方对手的 1 个单位（洗入出牌方卡组）",
     }
 
     weather = sorted(ours[s] for s in ours if re.match(r"^(rain|storm|sunny)\d_", s) and not VARIANT.search(s))

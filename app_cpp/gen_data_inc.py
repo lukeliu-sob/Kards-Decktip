@@ -120,6 +120,20 @@ def gen_details() -> None:
                                                        c_str("|".join(g.get("rcands", [])))))
     L.append("};")
     L.append("inline constexpr size_t kCardGensCount = sizeof(kCardGens) / sizeof(kCardGens[0]);")
+    # 多段开发（如贝克街分队：先开发特种单位，再开发指令）：每段的说明与候选，按 (id, 段) 排序
+    L.append("// 多段开发：stage 从 0 起；cands / rcands 同上。合并后的候选仍在 kCardGens（归因用）")
+    L.append("struct CardGenStage { const char* id; int stage; const char* label; const char* cands; const char* rcands; };")
+    L.append("inline constexpr CardGenStage kCardGenStages[] = {")
+    nst = 0
+    for k in sorted(gens):
+        for i, st in enumerate(gens[k].get("stages", [])):
+            L.append("{%s, %d, %s, %s, %s}," % (c_str(k), i, c_str(st["label"]), c_str("|".join(st["cands"])),
+                                              c_str("|".join(st.get("rcands", [])))))
+            nst += 1
+    if not nst:
+        L.append('{"", 0, "", "", ""},')
+    L.append("};")
+    L.append("inline constexpr size_t kCardGenStagesCount = %d;" % nst)
     # reserved 的卡（游戏类默认对象 isReserved，含变体；按 id 排序）：判断是否在预备模式
     reserved = sorted(json.load(open(RESERVED_JSON, encoding="utf-8"))) if os.path.isfile(RESERVED_JSON) else []
     L.append("inline constexpr const char* kReservedCards[] = {")

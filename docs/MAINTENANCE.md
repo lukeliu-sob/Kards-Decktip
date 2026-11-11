@@ -167,6 +167,9 @@ ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Rig
 - 卡牌对象是蓝图子类 `card_xxx_C`：判定要沿 SuperStruct 继承链做 instance-of，
   比较类指针相等会全部被拒。
 - 换局后旧 GameState 可能残留，同时存在多个。按“未结束优先 + 回合数最大 + 对象较新”打分选取。
+- 新一局的 GameState 可能复用上一局的对象地址（`match_key` 不变），而卡牌实例 id 每局从小号重编，残留的置顶 / 洗入
+  记录会按 id 套到新局的牌上。`MatchEdge`（`DeckWatch` / `MatchTracker` 共用）在对局帧上另看：回合倒退、我方换边、
+  上局已结束而这一帧回到开局回合，任一成立即视为换局。
 - 对局中卡对象会随出牌/死亡/GC 变化：单卡失效只跳过；整帧连读两次一致才采用；
   整帧失败时保留上一帧（不闪空）。
 - `LocalPlayerSide == NotAvailable` 表示不在对局中，此时不显示任何牌。
@@ -208,6 +211,13 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 - 老兵卡（`*_vet`）的类没有函数，沿用本体的结果。只放到战场的生成不收录（战场是公开区）。
 - 实测例：闪击战法 = 德国坦克且总花费 ≤3，竞争战法 = ≥4（4 费坦克归竞争战法）；贝克街分队第一次开发 =
   英国且带 `subtype.commando` 标签或 6 张指名伞兵，第二次 = 英国指令；PZL.37 = 波兰流亡牌（`IsExile`）。
+- **多段开发**（贝克街分队、直布罗陀巨岩、英国太平洋舰队）：`GetChooseSpawnCards` 开头读 JSON `oneChosen`，
+  `if not found jump X`——没找到（第 1 段）走偏移 ≥ X 的部分，找到（第 2 段）走前半部分。`develop_stages()` 按
+  语句偏移把候选池循环 / `GetStaticCard` 指名的牌分到两段，`stage_labels()` 按“开发”拆卡面得到每段说明，写入
+  `generators.json` 的 `stages`（`[{label, cands, rcands}]`，`count` 至少为段数）→ `card_details.inc` 的
+  `kCardGenStages`。界面（`gen_stages`）分段查看；合并的 `cands` 仍用于归因。直布罗陀巨岩开发的是对局中卡组里的牌
+  （`GetAllCards`），只有说明、没有候选。
+- 规则说明（note）与段说明以**出牌方**为主语（“出牌方对手卡组”），因为双方都可能打出同一张牌。
 
 ### 预备模式
 
@@ -223,4 +233,7 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   （标准模式的卡组不能带 reserved 牌），本局保持，换局重判；`g_reserve_mode` 为真时 `gen_cands` 并入 `rcands`
   （界面标注“预备”，`snapshot.json` 输出 `reserve_mode`）。我方卡组没有 reserved 牌时按规则池显示。
 - 模式字段候选（尚未确认取值）：`KardsGameInstance2.MatchType`（菜单里为空）、`WBP_NUI_Playbar_C.SelectedGameMode`。
-- 待处理：服务器配置 `use_bal_edits` 打开时静态卡换成 `_bal` 平衡版的类，候选池的费用条件应按平衡版数值算。
+- `BP_Logic_C.LoadAllStaticCards` 有一套服务器开关的热修机制：配置 `use_bal_edits` 为真且存在 `<卡名>_bal` 类时，
+  静态卡改用该类生成（再把 `Name` / `cardSet` 设回本体，玩家看不到区别）。2026-11 的客户端里没有任何 `_bal` 卡牌类
+  （旧卡名表里的 166 个 `_bal` id 是早期版本的），这条分支不生效。将来若再出现 `_bal` 类，`--dump-card-data`
+  会把它们一起导出，届时候选池的费用等条件应改用 `_bal` 类的数值。

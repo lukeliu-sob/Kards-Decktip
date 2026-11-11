@@ -107,7 +107,7 @@
   "cands": [],
   "count": 1,
   "kind": "note",
-  "label": "随机：你的明牌的复制",
+  "label": "随机：出牌方对手的明牌的复制",
   "shown": false,
   "where": "hand"
  },
@@ -115,7 +115,7 @@
   "cands": [],
   "count": 1,
   "kind": "note",
-  "label": "开发：其自己卡组中的牌",
+  "label": "开发：出牌方自己卡组中的牌",
   "shown": false,
   "where": "hand"
  },
@@ -423,6 +423,123 @@
   "kind": "pool",
   "label": "开发 1 张英国特种单位。（候选按游戏规则列出）",
   "shown": false,
+  "stages": [
+   {
+    "cands": [
+     "card_unit_1st_airborne",
+     "card_unit_10th_para_battalion",
+     "card_unit_no_46_commando",
+     "card_unit_5th_parachute_brigade",
+     "card_unit_no_9_commando",
+     "card_unit_layforce",
+     "card_unit_no1_commando",
+     "card_unit_commandos",
+     "card_unit_40_royal_marine",
+     "card_unit_6th_airlanding_brigade",
+     "card_unit_7th_scottish_borderers",
+     "card_unit_no_3_commando",
+     "card_unit_ox_and_bucks",
+     "card_unit_no43_commando"
+    ],
+    "label": "开发 1 张英国特种单位"
+   },
+   {
+    "cands": [
+     "card_event_cup_of_tea",
+     "card_event_dilemma",
+     "card_event_double_strength",
+     "card_event_home_guard",
+     "card_event_resolute_defense",
+     "card_event_raid",
+     "card_event_colossus",
+     "card_event_tactical_withdrawal",
+     "card_event_protected_convoy",
+     "card_event_refit_bia",
+     "card_event_desert_rats",
+     "card_event_naval_power",
+     "card_event_breakout",
+     "card_event_critical_damage",
+     "card_event_monty",
+     "card_event_kangaroo_transport",
+     "card_event_observer_corps",
+     "card_event_pams",
+     "card_event_baker_street_irregulars",
+     "card_event_resourcefulness",
+     "card_event_close_air_support",
+     "card_event_pound",
+     "card_event_aa_barrage",
+     "card_event_for_the_king",
+     "card_event_timely_supplies",
+     "card_event_stiff_upper_lip",
+     "card_event_the_land_girls",
+     "card_event_creeping_barrage",
+     "card_event_delaying_tactics",
+     "card_event_finest_hour",
+     "card_event_chain_home",
+     "card_event_echelon",
+     "card_event_overrun",
+     "card_event_desert_raid",
+     "card_event_naval_support",
+     "card_event_sea_embargo",
+     "card_event_entrenched",
+     "card_event_his_majesty_chosen",
+     "card_event_supply_drop",
+     "card_event_emergency_measures",
+     "card_event_bpf",
+     "card_event_bomber_run_brit",
+     "card_event_enemy_contact",
+     "card_event_ingenuity",
+     "card_event_planned_attack",
+     "card_event_hms_illustrious",
+     "card_event_convoy_175",
+     "card_event_seac",
+     "card_event_your_courage",
+     "card_event_mi_5",
+     "card_event_atlantic_convoy",
+     "card_event_ats",
+     "card_event_escort_group",
+     "card_event_desert_dust",
+     "card_event_supply_shortage",
+     "card_event_royal_research",
+     "card_event_air_power",
+     "card_event_airdrop",
+     "card_event_fortification",
+     "card_event_hms_formidable",
+     "card_event_hms_belfast",
+     "card_event_forward_observers",
+     "card_event_night_raid",
+     "card_event_the_empire",
+     "card_event_fog_of_war",
+     "card_event_strong_bond",
+     "card_event_daylight_bombing",
+     "card_event_sea_patrol",
+     "card_event_the_rock_of_gibraltar",
+     "card_event_second_chance",
+     "card_event_sincerely_yours",
+     "card_event_grounded",
+     "card_event_national_service_home",
+     "card_event_blockade",
+     "card_event_infiltrate",
+     "card_event_shelling",
+     "card_event_long_range_desert_group",
+     "card_event_hms_hermes",
+     "card_event_area_bombardment",
+     "card_event_combined_chiefs_of_staff",
+     "card_event_partnership",
+     "card_event_monsoon_rot",
+     "card_event_commando_raid",
+     "card_event_wave_after_wave",
+     "card_event_carpet_bombing",
+     "card_event_cobelligerents",
+     "card_event_lend_lease",
+     "card_event_for_precision_bombing",
+     "card_event_rule_britannia",
+     "card_event_committed_crew",
+     "card_event_the_commonwealth"
+    ],
+    "label": "若有友方突击队，额外开发 1 张英国指令"
+   }
+  ],
   "where": "hand"
  },
  "card_event_betasom": {
@@ -534,13 +651,35 @@
    "card_event_hms_formidable",
    "card_event_hms_belfast"
   ],
-  "count": 1,
+  "count": 2,
   "kind": "pool",
   "label": "从“爆破”、“计划”和“生产”中开发 1 张，开发 1 张英国海军牌。（候选按游戏规则列出）",
   "rcands": [
    "card_event_hms_hermes"
   ],
   "shown": false,
+  "stages": [
+   {
+    "cands": [
+     "card_event_blast",
+     "card_event_production",
+     "card_event_plan"
+    ],
+    "label": "从“爆破”、“计划”和“生产”中开发 1 张"
+   },
+   {
+    "cands": [
+     "card_event_hms_spectre",
+     "card_event_hms_illustrious",
+     "card_event_hms_formidable",
+     "card_event_hms_belfast"
+    ],
+    "label": "开发 1 张英国海军牌",
+    "rcands": [
+     "card_event_hms_hermes"
+    ]
+   }
+  ],
   "where": "hand"
  },
  "card_event_campaign_tunis1_french_reinforcement": {
@@ -557,7 +696,7 @@
   "cands": [],
   "count": 1,
   "kind": "note",
-  "label": "你的 1 个单位（洗入其卡组）",
+  "label": "出牌方对手的 1 个单位（洗入出牌方卡组）",
   "shown": true,
   "where": "deck"
  },
@@ -565,7 +704,7 @@
   "cands": [],
   "count": 3,
   "kind": "note",
-  "label": "随机：你卡组中 3 张指令的复制（洗入其卡组）",
+  "label": "随机：出牌方对手卡组中 3 张指令的复制（洗入出牌方卡组）",
   "shown": true,
   "where": "deck"
  },
@@ -1773,8 +1912,18 @@
   "cands": [],
   "count": 2,
   "kind": "note",
-  "label": "开发：你的卡组中的 1 张牌 + 其卡组中的 1 张牌",
+  "label": "开发：出牌方对手卡组中的 1 张牌，然后出牌方卡组中的 1 张牌",
   "shown": false,
+  "stages": [
+   {
+    "cands": [],
+    "label": "开发 1 张出牌方对手卡组中的牌"
+   },
+   {
+    "cands": [],
+    "label": "开发 1 张出牌方卡组中的牌"
+   }
+  ],
   "where": "hand"
  },
  "card_event_us_military_research": {

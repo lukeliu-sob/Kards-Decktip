@@ -291,7 +291,7 @@ struct Snapshot {
     std::vector<int32_t> destroyed[2];   // GS.DestroyedCardsIDs_*：本局被摧毁的卡牌 id（按归属方）
     bool destroyed_supported = false;
     int op_kredits_spent = -1;           // GS.OperationKreditsSpentThisTurn：本回合行动方在单位行动上花的费用
-    int slots_lost[2] = {0, 0};          // GS.KreditSlotsLost_*（实测出现过 -1：负数 = 多得费用槽；不支持时为 0）
+    int slots_lost[2] = {0, 0};          // 本局因卡牌效果失去过的指挥点槽数（GS.KreditSlotsLost_* 的绝对值；不支持时为 0）
     int ui_kredits_mine = -1, ui_kredits_enemy = -1;   // BP_Widget_Battle_HUD_C.my/enemyLastKreditVisuals（界面显示的费用）
     std::vector<DamageEntry> damage;     // 场上卡牌显示层当前排队的伤害 / 治疗（含隐藏信息过滤前的全部场上牌）
     bool damage_supported = false;
@@ -448,8 +448,10 @@ public:
         rd_arr(L.gs_destroyed_l, s.destroyed[0]);
         rd_arr(L.gs_destroyed_r, s.destroyed[1]);
         s.op_kredits_spent = rd32(gs_, L.gs_op_spent);
-        if (L.gs_slots_lost_l >= 0) s.slots_lost[0] = rd32(gs_, L.gs_slots_lost_l);
-        if (L.gs_slots_lost_r >= 0) s.slots_lost[1] = rd32(gs_, L.gs_slots_lost_r);
+        // KreditSlotsLost_*：只有 LoseKreditSlot 会改它（失去时累计成负数，额外获得不动它）；游戏自己的
+        // getKreditSlotsLostBySide 返回 Abs(...)（字节码实测），所以这里同样取绝对值
+        if (L.gs_slots_lost_l >= 0) s.slots_lost[0] = std::abs(rd32(gs_, L.gs_slots_lost_l));
+        if (L.gs_slots_lost_r >= 0) s.slots_lost[1] = std::abs(rd32(gs_, L.gs_slots_lost_r));
         read_board_damage(s);
         if (hud_cls_ && !huds_.empty()) {
             const HudCand* best = nullptr;
