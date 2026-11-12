@@ -36,7 +36,7 @@ app_cpp\bin\KardsReplica.exe --demo       合成数据预览界面，不需要�
 - 工具链锁定在 `toolchain.ini`（唯一来源，纯 ASCII；VS 2022 Build Tools 17.14.45 / MSVC 14.44 / cl 19.44.35230 / SDK 10.0.26100.0），
   `build.cmd`、CMake、CI 都读它；cl 补丁号不符时 CMake 只警告（`KARDS_STRICT_TOOLCHAIN=1` 时报错）。Release 加 `/Brepro`，且 `build.cmd` 构建时把仓库 `subst` 到 `K:\`
   （MSVC 输出受源码路径长度影响），本地与 CI 的 exe SHA-256 相同。只用 `build.cmd` 构建，不要在原路径直接跑 `cmake --preset`。
-- CI：`.github/workflows/ci.yml`（windows-2025）。push / PR 用镜像工具链跑 `build.cmd test` 并检查 `.inc` 已提交；`v*` tag
+- CI：`.github/workflows/ci.yml`（windows-2022，带 VS 2022；windows-2025 已是 VS 2026）。push / PR 用镜像工具链跑 `build.cmd test` 并检查 `.inc` 已提交；`v*` tag
   （或手动“发版预演”）按 `toolchain.ini` 装锁定版本 Build Tools，严格模式 `build.cmd package`，tag 时建草稿 Release。
   推送前先在本地跑 `build.cmd test`。
 - 编译选项：`/MT /std:c++17 /utf-8 /W3 /WX /DUNICODE`，链接 `/subsystem:windows /entry:wmainCRTStartup`。`/WX`：新代码不能留警告。

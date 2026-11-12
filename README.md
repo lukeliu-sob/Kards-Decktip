@@ -76,7 +76,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本
 
 ## CI
 
-`.github/workflows/ci.yml`（GitHub Actions，`windows-2025` 托管机）：
+`.github/workflows/ci.yml`（GitHub Actions，`windows-2022` 托管机：带 VS 2022 17.14；`windows-2025` / `windows-latest` 已迁到 VS 2026，没有 VS 2022）：
 
 - **push 到 main / PR**（build 任务，约 2 分钟）：用镜像自带的 VS 2022 17.14 跑 `build.cmd test`（编译 `/W3 /WX` +
   `--filter-selftest`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256

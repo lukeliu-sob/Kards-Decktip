@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: windows-2025
+    runs-on: windows-2022     # 带 VS 2022 17.14；windows-2025 / windows-latest 已迁到 VS 2026，没有 VS 2022
     permissions:
       contents: read
     steps:
@@ -53,7 +53,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.pinned_build)
     needs: build
-    runs-on: windows-2025
+    runs-on: windows-2022     # 带 VS 2022 17.14；windows-2025 / windows-latest 已迁到 VS 2026，没有 VS 2022
     permissions:
       contents: write             # 创建 Release
     env:
