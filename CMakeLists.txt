@@ -8,7 +8,7 @@
 #
 # 版本号唯一来源是下面的 VERSION；README.md 顶部“当前版本”必须与之一致（配置时检查）。
 cmake_minimum_required(VERSION 3.25)
-project(KardsReplica VERSION 2.7 LANGUAGES CXX)
+project(KardsReplica VERSION 2.8 LANGUAGES CXX)
 
 if(NOT MSVC)
     message(FATAL_ERROR "只支持 MSVC（cl.exe）")
