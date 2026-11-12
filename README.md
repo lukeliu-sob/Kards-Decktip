@@ -11,7 +11,7 @@ KARDS 对局记牌器。读取本机游戏客户端的内存，只显示游戏�
 ## 快速开始
 
 ```cmd
-start.cmd                          启动记牌器（exe 不存在时自动用 MSVC 编译）
+start.cmd                          启动记牌器（exe 不存在时自动构建）
 app_cpp\bin\KardsReplica.exe       直接运行（不经过 cmd，没有命令行窗口闪一下）
 app_cpp\bin\KardsReplica.exe --demo   用合成数据预览界面，不连接游戏（叠加层铺在主显示器上）
 app_cpp\bin\KardsReplica.exe --no-overlay   启动时关闭游戏内叠加层
@@ -26,16 +26,26 @@ app_cpp\bin\KardsReplica.exe --no-record    不写对局记录（live/matches/�
 
 ## 构建
 
+CMake + Ninja + MSVC，工程文件是仓库根的 `CMakeLists.txt` / `CMakePresets.json`。日常用 `build.cmd`：
+
 ```cmd
-app_cpp\build.cmd
+app_cpp\build.cmd            Release → app_cpp\bin\KardsReplica.exe
+app_cpp\build.cmd debug      Debug   → app_cpp\bin\KardsReplica_d.exe（带 .pdb）
+app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest
+app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本>.zip（只含 exe 与 assets/cards）
 ```
 
-- 需要 Visual Studio Build Tools（脚本默认路径：
-  `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat`，
-  装在别处时改 `build.cmd` 里的 `VCVARS`）。
-- `card_titles.inc` 不存在时会调用 `python gen_data_inc.py` 生成，这一步需要 Python 3；
-  已有该文件时编译不需要 Python。
-- 链接参数：`/subsystem:windows /entry:wmainCRTStartup`（窗口程序，入口仍是 `wmain`）。
+- 需要 Visual Studio 2022 及以上（Build Tools 即可），勾选“使用 C++ 的桌面开发”和“适用于 Windows 的 C++ CMake 工具”
+  （后者自带 CMake 与 Ninja）。`build.cmd` 用 `vswhere` 自动定位，任何版本 / 安装路径都可以；
+  已在 VS 开发者命令行里时也可直接 `cmake --preset release`、`cmake --build --preset release`、
+  `ctest --preset release`、`cpack --preset release`。
+- 中间文件在 `build\<preset>\`，exe 仍输出到 `app_cpp\bin\`。
+- `card_titles.inc` / `card_details.inc` 已提交。装了 Python 3 时，`data/*.json` 或 `gen_data_inc.py` 一改，
+  构建会自动重新生成；没有 Python 时直接用已提交的版本。
+- 编译选项：`/O2 /MT /std:c++17 /utf-8 /W3 /WX`，`UNICODE`；窗口子系统，入口 `wmainCRTStartup`。
+- 版本号唯一来源是 `CMakeLists.txt` 的 `project(... VERSION x.y)`（生成 `app_version.h`），
+  配置时检查与本文件顶部“当前版本”一致。
+- 离线数据工具的 Python 依赖见 `requirements.txt`（只有 `tools/fill_card_art.py` 需要 Pillow）。
 
 ## 目录
 
@@ -43,6 +53,12 @@ app_cpp\build.cmd
 Kards-Decktip/
   README.md                 本文件
   start.cmd                 启动器（参数原样传给 exe，如 start.cmd --demo）
+  CMakeLists.txt            构建定义（版本号、.inc 生成、自检测试、发布包）
+  CMakePresets.json         release / debug 预设（Ninja + MSVC）
+  requirements.txt          离线数据工具的 Python 依赖
+  CMakeLists.txt            构建定义（版本号、.inc 生成、自检测试、发布包）
+  CMakePresets.json         release / debug 预设（Ninja + MSVC）
+  requirements.txt          离线数据工具的 Python 依赖
   docs/README.md            文档索引（按要做的事找文档）
   docs/ARCHITECTURE.md      代码地图：分节、线程 / 锁、数据流、常见改动落点
   docs/DATA_STRUCTURES.md   核心结构体、side 下标约定、卡牌 id 规则
@@ -61,7 +77,8 @@ Kards-Decktip/
                             类型须一致；只有 import_id 或 stem 编号佐证才改名，其余只补空缺；网站独有的新卡也收录）
     tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
                             （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
-    build.cmd               MSVC 构建脚本
+    build.cmd               构建入口：定位 MSVC 后调用 CMake 预设（release / debug / test / package）
+    app_version.h.in        版本号头文件模板（CMake 生成 app_version.h）
     data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json（sources.json 为遗留，未使用）
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
                             （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）

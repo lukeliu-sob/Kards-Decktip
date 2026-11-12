@@ -1,0 +1,2 @@
+# 离线数据工具（app_cpp/tools/*.py）的依赖；构建本身只需要 Python 3 标准库（gen_data_inc.py）
+Pillow>=11.3   # tools/fill_card_art.py：AVIF 解码

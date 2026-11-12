@@ -97,8 +97,8 @@ inline constexpr CardGen kCardGens[];                // 按 id 排序
 inline constexpr const char* kReservedCards[];       // 按 id 排序；为空时含一个 ""，kReservedCardsCount = 0
 ```
 
-每个数组配一个 `k…Count`。查找全是二分，依赖排序。`build.cmd` 只在 `.inc` 不存在时才生成，改了 json 要手动跑
-`python app_cpp/gen_data_inc.py`。
+每个数组配一个 `k…Count`。查找全是二分，依赖排序。构建时 CMake 按依赖自动重新生成（json 或脚本有改动时），
+也可手动跑 `python app_cpp/gen_data_inc.py`。
 
 ## 3. 游戏导出 `--dump-card-data`（`live/card_data.json`，不入库）
 

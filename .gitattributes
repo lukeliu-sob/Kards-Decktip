@@ -1,0 +1,2 @@
+# cmd.exe 在 LF 换行下解析 goto / call 标签不可靠：.cmd 工作区固定为 CRLF
+*.cmd text eol=crlf

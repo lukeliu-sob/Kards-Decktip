@@ -16,7 +16,8 @@ app_cpp/
   card_titles.inc       生成：kCardTitles[]（内部名 → 中文名），main.cpp 直接 #include
   card_details.inc      生成：kCardDetails[] / kCardKeys[] / kCardGens[] / kReservedCards[]
   gen_data_inc.py       data/*.json → 两个 .inc
-  build.cmd             MSVC 单翻译单元构建（只编 main.cpp）
+  build.cmd             构建入口：vswhere 定位 MSVC → cmake --preset（定义在仓库根 CMakeLists.txt / CMakePresets.json）
+  app_version.h.in      版本号模板，CMake 生成 build/<preset>/generated/app_version.h
   tools/                一次性数据提取脚本（结果已提交，构建不需要）
     extract_card_details.py   cards.db + kards-reverse → card_details.json / generators.json 底稿
     extract_generators.py     card_data.json（游戏导出）→ 校正 card_details.json 数值、改写 generators.json、写 reserved.json / converters.json
@@ -152,7 +153,7 @@ app_cpp/
 **加命令行参数**：`wmain` 里按 `wcscmp(argv[i], L"--xxx")` 加分支。诊断类分支位于 GDI+ 初始化和 `g_live_dir` / `g_assets_dir`
 初始化**之前**，需要这两者的放到后面（参考 `--render-png`、`--overlay-test` 的位置）。更新 README 参数表。
 
-**改卡牌数据**：改 `data/*.json`（或重跑 tools）→ `python app_cpp/gen_data_inc.py` → `build.cmd`。不要手改 `.inc`。
+**改卡牌数据**：改 `data/*.json`（或重跑 tools）→ `build.cmd`（CMake 自动重新生成 `.inc`），连同 `.inc` 一起提交。不要手改 `.inc`。
 
 ## 8. 自检 `--filter-selftest`
 

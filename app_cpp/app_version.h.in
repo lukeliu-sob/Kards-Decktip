@@ -1,0 +1,6 @@
+// 由 CMake configure_file 从 app_cpp/app_version.h.in 生成，勿手改。
+// 版本号唯一来源：仓库根 CMakeLists.txt 的 project(... VERSION x.y)。
+#pragma once
+#define APP_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define APP_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define APP_VERSION_W L"V@PROJECT_VERSION_MAJOR@.@PROJECT_VERSION_MINOR@"

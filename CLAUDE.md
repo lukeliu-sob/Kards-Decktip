@@ -22,21 +22,25 @@ KARDS（UE5 卡牌游戏）对局记牌器：Windows 单文件 C++ 程序，只�
 ## 构建与运行
 
 ```cmd
-app_cpp\build.cmd                         MSVC 构建 → app_cpp\bin\KardsReplica.exe（单个翻译单元 main.cpp）
+app_cpp\build.cmd [debug|test|package]   CMake 预设构建 → app_cpp\bin\KardsReplica.exe（Debug 为 KardsReplica_d.exe）
+                                          test = 构建后 ctest 跑 --filter-selftest；package = 再 cpack 出 dist\记牌器V<版本>.zip
 start.cmd [--demo]                        exe 不存在时先构建，再启动
 app_cpp\bin\KardsReplica.exe --demo       合成数据预览界面，不需要游戏
 ```
 
-- `build.cmd` 写死了 vcvars64 路径（VS 18 BuildTools），装在别处要改 `VCVARS`。
+- 构建定义在仓库根 `CMakeLists.txt` / `CMakePresets.json`（Ninja，中间文件在 `build/<preset>/`）。`build.cmd` 只负责用 vswhere
+  找 vcvars64 再调 `cmake --preset`；已在 VS 开发者命令行里可直接用 `cmake` / `ctest` / `cpack --preset release`。
 - `.cmd` 文件必须保持纯 ASCII（cmd.exe 按 OEM 代码页解析）。
-- 编译选项：`/MT /std:c++17 /utf-8 /DUNICODE`，链接 `/subsystem:windows /entry:wmainCRTStartup`。没有 CMake / 工程文件。
+- 编译选项：`/MT /std:c++17 /utf-8 /W3 /WX /DUNICODE`，链接 `/subsystem:windows /entry:wmainCRTStartup`。`/WX`：新代码不能留警告。
+- `.cmd` 用 CRLF（`.gitattributes` 固定）；cmd.exe 在 LF 下解析 `goto` 标签不可靠。
 
 ## 测试 / 诊断
 
-没有单元测试框架。唯一不依赖游戏的测试是过滤自检（验证隐藏信息不进入视图）：
+没有单元测试框架。唯一不依赖游戏的测试是过滤自检（验证隐藏信息不进入视图），已注册为 ctest 测试：
 
 ```powershell
-.\app_cpp\bin\KardsReplica.exe --filter-selftest | Out-String
+app_cpp\build.cmd test                                     # 构建 + ctest（失败时打印输出）
+.\app_cpp\bin\KardsReplica.exe --filter-selftest | Out-String   # 直接运行看全部输出
 ```
 
 exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `| Out-String`（cmd 用 `start /wait /b`），否则看不到输出。
@@ -61,7 +65,8 @@ assets/cards_by_set/*.avif + assets/db/cards.db
    └─ python app_cpp/tools/fill_card_art.py  （一次性，只补缺失）→ assets/cards/*.png
 ```
 
-`build.cmd` 只在 `.inc` **不存在**时才调用 `gen_data_inc.py`；改了 `data/*.json` 后必须手动重新运行 `python gen_data_inc.py` 再构建。
+构建时 CMake 按依赖自动运行 `gen_data_inc.py`（`data/*.json` 或脚本比 `.inc` 新就重新生成，需要 Python 3）；生成的 `.inc` 要一起提交。
+新增被 `gen_data_inc.py` 读取的 json 时，同时加进 `CMakeLists.txt` 里该自定义命令的 `DEPENDS`。
 各文件的字段定义见 `docs/DATA_FORMATS.md`。`data/sources.json` 是遗留文件，没有代码读取它。
 读 `cards.db` 要用只读 URI（`file:cards.db?mode=ro`），避免生成 WAL 附属文件。
 
@@ -96,5 +101,6 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 
 ## 版本号
 
-- 当前版本写在两处：`app_cpp/main.cpp` 的 `APP_VERSION`（侧栏底部显示）和 `README.md` 顶部“当前版本”，两处保持一致。发布包命名为“记牌器V2.x.zip”。
+- 当前版本写在两处：`CMakeLists.txt` 的 `project(KardsReplica VERSION x.y)`（生成 `app_version.h` → `main.cpp` 的 `APP_VERSION`，侧栏底部显示）
+  和 `README.md` 顶部“当前版本”；两处不一致时 CMake 配置直接报错。发布包用 `app_cpp\build.cmd package` 生成 `dist\记牌器V2.x.zip`。
 - 完成一项面向用户的功能 / 修复后，汇报时提示用户是否推进版本号（如 V2.4 → V2.5），给出建议的新版本号；用户同意后再同时改这两处，不要自行改版本号。

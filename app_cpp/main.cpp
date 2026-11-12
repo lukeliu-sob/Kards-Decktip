@@ -15,6 +15,7 @@
 #include <iostream>
 #include "card_titles.inc"
 #include "card_details.inc"
+#include "app_version.h"   // CMake 由 app_version.h.in 生成（版本号唯一来源：CMakeLists.txt 的 project VERSION）
 
 #include <windows.h>
 #include <windowsx.h>
@@ -2536,8 +2537,8 @@ static std::vector<UiButton> g_buttons;        // 逻辑坐标；仅 UI 线程�
 static Gdiplus::PointF g_mouse(-1, -1);        // 逻辑坐标
 static float g_scale = 1.0f;                   // DPI / 96
 static bool g_topmost = false;
-// 项目版本（发布包“记牌器V2.x”）；侧栏底部显示。发布新版本时改这里和 README 顶部
-static const wchar_t* APP_VERSION = L"V2.6";
+// 项目版本（发布包“记牌器V2.x”）；侧栏底部显示。发布新版本时改 CMakeLists.txt 的 project VERSION 和 README 顶部
+static const wchar_t* APP_VERSION = APP_VERSION_W;
 static bool g_overlay_on = true;              // 游戏内叠加层开关（主窗口按钮 / Ctrl+Shift+K）
 
 static void round_rect_path(Gdiplus::GraphicsPath& p, Gdiplus::RectF r, float rad) {
@@ -4835,7 +4836,7 @@ static void ov_load() {
         wchar_t buf[96] = {};
         GetPrivateProfileStringW(L"overlay", OV_KEY[i], L"", buf, 96, f.c_str());
         float a[4] = {-1, -1, -1, -1};
-        int n = swscanf(buf, L"%f %f %f %f", &a[0], &a[1], &a[2], &a[3]);
+        int n = swscanf_s(buf, L"%f %f %f %f", &a[0], &a[1], &a[2], &a[3]);
         OvWin& p = g_ov[i];
         if (n == 3) { p.fx = ratio(a[0]); p.fy = ratio(a[1]); p.fh = ratio(a[2]); }
         else if (n == 4) { p.fx = ratio(a[2]); p.fy = ratio(a[3]); p.fh = -1; }   // 旧格式“贴边 收起 x y”：只取位置
@@ -4845,7 +4846,7 @@ static void ov_load() {
         std::wstring key = std::wstring(OV_KEY[i]) + L"_state";
         GetPrivateProfileStringW(L"overlay", key.c_str(), L"", buf, 32, f.c_str());
         int e = 1, m = 0;
-        if (swscanf(buf, L"%d %d", &e, &m) == 2) { g_ov[i].enabled = e != 0; g_ov[i].minimized = m != 0; }
+        if (swscanf_s(buf, L"%d %d", &e, &m) == 2) { g_ov[i].enabled = e != 0; g_ov[i].minimized = m != 0; }
     }
 }
 

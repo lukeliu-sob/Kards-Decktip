@@ -1888,7 +1888,7 @@ public:
         for (int32_t i = 0; i < num && shown < 8; ++i) {
             if (!((bits[(size_t)i / 32] >> (i % 32)) & 1)) continue;
             ++shown;
-            int32_t k0, v8flag, k4; uint64_t v8, v0;
+            int32_t k0, k4; uint64_t v8, v0;
             memcpy(&k0, &elems[(size_t)i * 24], 4);
             memcpy(&k4, &elems[(size_t)i * 24 + 4], 4);
             memcpy(&v8, &elems[(size_t)i * 24 + 8], 8);

@@ -1,0 +1,89 @@
+# KARDS 记牌器（KardsReplica.exe）构建
+#
+#   app_cpp\build.cmd [release|debug|test|package]   推荐入口（自动定位 MSVC）
+#   或在 VS 开发者命令行里：
+#     cmake --preset release && cmake --build --preset release
+#     ctest --preset release          运行 --filter-selftest
+#     cpack --preset release          生成发布包 记牌器V<版本>.zip
+#
+# 版本号唯一来源是下面的 VERSION；README.md 顶部“当前版本”必须与之一致（配置时检查）。
+cmake_minimum_required(VERSION 3.25)
+project(KardsReplica VERSION 2.6 LANGUAGES CXX)
+
+if(NOT MSVC)
+    message(FATAL_ERROR "只支持 MSVC（cl.exe）")
+endif()
+
+set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/app_cpp)
+set(APP_VERSION_TEXT "V${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
+
+# ---- 版本号：README 一致性检查 + 生成 app_version.h
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/README.md _readme)
+string(FIND "${_readme}" "当前版本：**${APP_VERSION_TEXT}**" _pos)
+if(_pos EQUAL -1)
+    message(FATAL_ERROR "README.md 顶部“当前版本”与 CMakeLists.txt 的 ${APP_VERSION_TEXT} 不一致")
+endif()
+set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+configure_file(${APP_DIR}/app_version.h.in ${GEN_DIR}/app_version.h @ONLY)
+
+# ---- 卡牌数据：data/*.json → card_titles.inc / card_details.inc
+# .inc 已提交入库（没有 Python 也能编）；有 Python 时 json 或脚本一改就自动重新生成。
+set(DATA_INC ${APP_DIR}/card_titles.inc ${APP_DIR}/card_details.inc)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_custom_command(
+        OUTPUT ${DATA_INC}
+        COMMAND Python3::Interpreter ${APP_DIR}/gen_data_inc.py
+        DEPENDS ${APP_DIR}/gen_data_inc.py
+                ${APP_DIR}/data/cards.json
+                ${APP_DIR}/data/card_details.json
+                ${APP_DIR}/data/generators.json
+                ${APP_DIR}/data/reserved.json
+                ${APP_DIR}/data/converters.json
+        WORKING_DIRECTORY ${APP_DIR}
+        COMMENT "gen_data_inc.py: data/*.json -> card_titles.inc, card_details.inc"
+        VERBATIM)
+else()
+    message(WARNING "没找到 Python 3：直接使用已提交的 .inc，修改 data/*.json 不会生效")
+endif()
+
+# ---- 可执行文件
+add_executable(KardsReplica WIN32
+    ${APP_DIR}/main.cpp
+    ${APP_DIR}/reader.hpp
+    ${DATA_INC}
+    ${GEN_DIR}/app_version.h)
+# 显式依赖：Ninja 从 /showIncludes 记录的是相对路径，与上面自定义命令的绝对路径输出不是同一节点，
+# 不加这一行时 .inc 重新生成后要到下一次构建才会重编 main.cpp
+set_source_files_properties(${APP_DIR}/main.cpp PROPERTIES OBJECT_DEPENDS "${DATA_INC}")
+target_include_directories(KardsReplica PRIVATE ${APP_DIR} ${GEN_DIR})
+target_compile_features(KardsReplica PRIVATE cxx_std_17)
+set_target_properties(KardsReplica PROPERTIES
+    CXX_EXTENSIONS OFF
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"   # /MT（Debug 为 /MTd）
+    # 输出到 app_cpp/bin：运行时按 exe 所在目录的 ..\assets 找卡图（见 main.cpp exe_dir()）
+    RUNTIME_OUTPUT_DIRECTORY ${APP_DIR}/bin
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${APP_DIR}/bin
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG ${APP_DIR}/bin
+    DEBUG_POSTFIX _d)                                               # Debug 版 KardsReplica_d.exe，不覆盖 Release
+target_compile_definitions(KardsReplica PRIVATE UNICODE _UNICODE)
+target_compile_options(KardsReplica PRIVATE /utf-8 /EHsc /W3 /WX)   # /W3 已清零，警告即错误（/W4 另有约 47 条，多为变量遮蔽，待清理）
+target_link_options(KardsReplica PRIVATE /ENTRY:wmainCRTStartup)
+target_link_libraries(KardsReplica PRIVATE
+    user32 gdi32 gdiplus comctl32 shell32 bcrypt dwmapi)
+
+# ---- 测试：信息隔离自检（不需要游戏）
+enable_testing()
+add_test(NAME filter_selftest COMMAND KardsReplica --filter-selftest)
+set_tests_properties(filter_selftest PROPERTIES FAIL_REGULAR_EXPRESSION "(^|\n)FAIL ")
+
+# ---- 发布包：记牌器V<版本>.zip，只含 exe 与 assets/cards
+install(TARGETS KardsReplica RUNTIME DESTINATION .)
+install(DIRECTORY ${APP_DIR}/assets/cards DESTINATION assets)
+set(CPACK_GENERATOR ZIP)
+set(CPACK_PACKAGE_NAME "记牌器")
+set(CPACK_PACKAGE_FILE_NAME "记牌器${APP_VERSION_TEXT}")
+# zip 内不放顶层目录：CPack 写中文目录名时不置 UTF-8 标志，资源管理器解压会乱码
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
+set(CPACK_PACKAGE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/dist)
+include(CPack)

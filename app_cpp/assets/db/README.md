@@ -18,6 +18,5 @@
 - 更新本库后重新运行：
   ```
   python tools/extract_card_details.py
-  python gen_data_inc.py
-  build.cmd
+  build.cmd        （自动重新生成 .inc）
   ```
