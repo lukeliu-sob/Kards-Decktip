@@ -4,11 +4,11 @@
 #   或在 VS 开发者命令行里：
 #     cmake --preset release && cmake --build --preset release
 #     ctest --preset release          运行 --filter-selftest
-#     cpack --preset release          生成发布包 记牌器V<版本>.zip
+#     cpack --preset release          生成发布包 Kards-Decktip-V<版本>.zip
 #
 # 版本号唯一来源是下面的 VERSION；README.md 顶部“当前版本”必须与之一致（配置时检查）。
 cmake_minimum_required(VERSION 3.25)
-project(KardsReplica VERSION 2.8 LANGUAGES CXX)
+project(KardsReplica VERSION 2.9 LANGUAGES CXX)
 
 if(NOT MSVC)
     message(FATAL_ERROR "只支持 MSVC（cl.exe）")
@@ -112,12 +112,19 @@ enable_testing()
 add_test(NAME filter_selftest COMMAND KardsReplica --filter-selftest)
 set_tests_properties(filter_selftest PROPERTIES FAIL_REGULAR_EXPRESSION "(^|\n)FAIL ")
 
-# ---- 发布包：记牌器V<版本>.zip，只含 exe 与 assets/cards
+# ---- 发布包：Kards-Decktip-V<版本>.zip，含 exe、使用说明.txt 与 assets/cards
+#      包名用 ASCII：GitHub 上传 Release 附件时会去掉非 ASCII 字符（“记牌器V2.8.zip”变成“V2.8.zip”）
 install(TARGETS KardsReplica RUNTIME DESTINATION .)
 install(DIRECTORY ${APP_DIR}/assets/cards DESTINATION assets)
+# 使用说明.txt 不经 CPack：CPack 按本机代码页写 zip 里的文件名且不置 UTF-8 标志（中文系统写成 GBK，
+# 英文系统 / CI 写不进中文），换台机器解压就乱码。打包后由 tools/zip_add_guide.py 按 UTF-8 追加；没有 Python 时不能打包
+set(CPACK_POST_BUILD_SCRIPTS ${APP_DIR}/tools/cpack_post.cmake)
+set(CPACK_KARDS_PYTHON "${Python3_EXECUTABLE}")     # 没找到 Python 时为空，cpack_post.cmake 报错
+set(CPACK_KARDS_TOOLS_DIR "${APP_DIR}/tools")
+set(CPACK_KARDS_GUIDE "${CMAKE_CURRENT_SOURCE_DIR}/使用说明.txt")
 set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_NAME "记牌器")
-set(CPACK_PACKAGE_FILE_NAME "记牌器${APP_VERSION_TEXT}")
+set(CPACK_PACKAGE_FILE_NAME "Kards-Decktip-${APP_VERSION_TEXT}")
 # zip 内不放顶层目录：CPack 写中文目录名时不置 UTF-8 标志，资源管理器解压会乱码
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
 set(CPACK_PACKAGE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/dist)

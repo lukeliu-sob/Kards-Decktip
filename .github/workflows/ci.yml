@@ -106,5 +106,8 @@ jobs:
           $hash = (Get-FileHash app_cpp/bin/KardsReplica.exe -Algorithm SHA256).Hash
           Add-Content -Encoding utf8 notes.md "`n---`nKardsReplica.exe SHA-256：``$hash``"
           $ver  = $env:GITHUB_REF_NAME.ToUpper()
+          $head = "下载下面的 ``Kards-Decktip-$ver.zip``，整个解压到任意文件夹，双击 ``KardsReplica.exe`` 即可使用。`n" +
+                  "使用方法见压缩包里的 ``使用说明.txt``（也可以[在线查看](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/使用说明.txt)）。`n`n---`n`n"
+          Set-Content -Encoding utf8 notes.md ($head + (Get-Content -Raw -Encoding utf8 notes.md))
           gh release create $env:GITHUB_REF_NAME $zip.FullName --draft --title "记牌器$ver" --notes-file notes.md
           if ($LASTEXITCODE) { exit 1 }

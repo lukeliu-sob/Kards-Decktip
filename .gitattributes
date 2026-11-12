@@ -1,2 +1,4 @@
 # cmd.exe 在 LF 换行下解析 goto / call 标签不可靠：.cmd 工作区固定为 CRLF
 *.cmd text eol=crlf
+# 使用说明随发布包给 Windows 记事本直接打开：CRLF（文件本身带 UTF-8 BOM）
+使用说明.txt text eol=crlf

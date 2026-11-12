@@ -25,7 +25,7 @@ KARDS（UE5 卡牌游戏）对局记牌器：Windows 单文件 C++ 程序，只�
 
 ```cmd
 app_cpp\build.cmd [debug|test|package]   CMake 预设构建 → app_cpp\bin\KardsReplica.exe（Debug 为 KardsReplica_d.exe）
-                                          test = 构建后 ctest 跑 --filter-selftest；package = 再 cpack 出 dist\记牌器V<版本>.zip
+                                          test = 构建后 ctest 跑 --filter-selftest；package = 再 cpack 出 dist\Kards-Decktip-V<版本>.zip
 start.cmd [--demo]                        exe 不存在时先构建，再启动
 app_cpp\bin\KardsReplica.exe --demo       合成数据预览界面，不需要游戏
 ```
@@ -115,7 +115,7 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 ## 版本号
 
 - 当前版本写在两处：`CMakeLists.txt` 的 `project(KardsReplica VERSION x.y)`（生成 `app_version.h` → `main.cpp` 的 `APP_VERSION`，侧栏底部显示）
-  和 `README.md` 顶部“当前版本”；两处不一致时 CMake 配置直接报错。发布包用 `app_cpp\build.cmd package` 生成 `dist\记牌器V2.x.zip`。
+  和 `README.md` 顶部“当前版本”；两处不一致时 CMake 配置直接报错。发布包用 `app_cpp\build.cmd package` 生成 `dist\Kards-Decktip-V2.x.zip`。
 - 完成一项面向用户的功能 / 修复后，汇报时提示用户是否推进版本号（如 V2.4 → V2.5），给出建议的新版本号；用户同意后再
   运行 `python app_cpp/tools/bump_version.py <新版本>`（一起改 CMakeLists / README / CHANGELOG / BACKLOG），不要自行改版本号，也不要手改这几处。
 - 发版流程：`bump_version.py` → 本地 `build.cmd package` 并实测 → 提交 → 推送 `v*` tag → CI 建草稿 Release →

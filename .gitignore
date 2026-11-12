@@ -25,7 +25,7 @@ app_cpp/assets/cards_by_set/
 # Claude Code 本地配置与工作树
 .claude/
 
-# 发布包（记牌器V2.x.zip，本地打包后上传，不入库）
+# 发布包（Kards-Decktip-V2.x.zip，本地打包后上传，不入库）
 *.zip
 
 # CMake 构建目录与发布包输出（build.cmd / cpack）

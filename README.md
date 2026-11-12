@@ -1,6 +1,8 @@
 # Kards-Decktip — KARDS 记牌器（C++ 独立版）
 
-当前版本：**V2.8**
+当前版本：**V2.9**
+
+> **只想使用记牌器？** 下载 Release 里的压缩包，用法见 [使用说明.txt](使用说明.txt)。本 README 面向开发者。
 
 KARDS 对局记牌器。读取本机游戏客户端的内存，只显示游戏界面上本来就能看到的信息：我方牌库剩余、
 对方牌库剩余与对方本局已出牌。
@@ -32,7 +34,7 @@ CMake + Ninja + MSVC，工程文件是仓库根的 `CMakeLists.txt` / `CMakePres
 app_cpp\build.cmd            Release → app_cpp\bin\KardsReplica.exe
 app_cpp\build.cmd debug      Debug   → app_cpp\bin\KardsReplica_d.exe（带 .pdb）
 app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest
-app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本>.zip（只含 exe 与 assets/cards）
+app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<版本>.zip（exe、使用说明.txt、assets/cards）
 ```
 
 - 需要 **Visual Studio 2022 Build Tools 17.14**，组件：“MSVC v143 x64/x86 生成工具”“Windows 11 SDK (10.0.26100.0)”
@@ -65,7 +67,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本
 - 发版：
   ```cmd
   python app_cpp\tools\bump_version.py 2.7     改 CMakeLists / README / CHANGELOG / BACKLOG（先加 --dry-run 预览）
-  app_cpp\build.cmd package                   构建 + 自检 + 打包 → dist\记牌器V2.7.zip
+  app_cpp\build.cmd package                   构建 + 自检 + 打包 → dist\Kards-Decktip-V2.9.zip
   git commit -am "V2.7：..." && git tag v2.7
   ```
   `bump_version.py` 会拒绝不大于当前的版本号、README 与 CMake 不一致、“未发布”段为空的情况。
@@ -123,6 +125,7 @@ Kards-Decktip/
     data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json（sources.json 为遗留，未使用）
     tools/bump_version.py   发版：推进版本号（CMakeLists / README / CHANGELOG / BACKLOG 一起改）
     tools/release_notes.py  CI 用：检查 tag 与版本号一致，取 CHANGELOG 对应段落作发布说明
+    tools/zip_add_guide.py  打包后（cpack_post.cmake）把 使用说明.txt 按 UTF-8 文件名追加进发布包
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
                             （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）
     assets/cards/           2,213 张卡图（128×128 PNG，运行时读取）

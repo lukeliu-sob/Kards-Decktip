@@ -108,7 +108,7 @@ def main():
     print("  CHANGELOG.md：“未发布”段 -> %s（%s）" % (tag, today))
     print("  docs/BACKLOG.md：%d 个条目的完成版本 -> %s" % (n_items, tag))
     if not dry:
-        print("下一步：app_cpp\\build.cmd package → 检查 dist\\记牌器%s.zip → git commit → git tag v%d.%d" % (tag, *new))
+        print("下一步：app_cpp\\build.cmd package → 检查 dist\\Kards-Decktip-%s.zip → git commit → git tag v%d.%d" % (tag, *new))
 
 
 if __name__ == "__main__":
