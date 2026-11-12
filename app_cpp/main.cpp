@@ -792,6 +792,13 @@ struct MatchTracker {
     struct DrLoose { std::string src; int side; int turn; };
     std::vector<DrLoose> dr_unresolved;          // 目标没读到的授予（无法归到单位）
     std::vector<DrLoose> dr_gen_zero;            // 7075 铝：该回合生成的 A6M2 零战带亡计
+    // 豹式坦克 A 型 防磁装甲型（字节码）：每次行动后（OnAfterAttack / OnMoveToFrontline，含被迫移动）operationCount + 1，
+    // 并 ChangeKreditCost(自身, +operationCount)；OnCardReset（回到手牌 / 牌库）清零。行动 n 次后花费 = 卡面 + n(n+1)/2。
+    // 乌拉尔工厂类按目标花费结算，所以数我方场上这张牌的行动次数
+    struct OpPrev { int zone; int atk; };
+    std::map<int32_t, OpPrev> ops_prev;          // 我方场上的豹式防磁：上一帧的区 / 本回合攻击次数
+    std::map<int32_t, int> ops;                  // id → 本局（上场后）行动次数
+    std::set<int32_t> ops_unsure;                // 次数可能偏少：接入时已在场上 / 读不到攻击次数
 
     void reset(uint64_t k) {
         key = k; last_turn = -1; opp_copies.clear(); index.clear(); known_name.clear(); known_why.clear();
@@ -806,7 +813,35 @@ struct MatchTracker {
         dead.clear(); dead_ids[0].clear(); dead_ids[1].clear(); attach_turn = -1;
         dr_grants.clear(); dr_stripped.clear(); dr_board_prev.clear(); dr_pending.clear();
         dr_unresolved.clear(); dr_gen_zero.clear();
+        ops_prev.clear(); ops.clear(); ops_unsure.clear();
     }
+
+    // 豹式防磁的行动次数：支援阵线 → 前线 记一次移动；attackCountThisTurn 增加记攻击（回合开始清零后从 0 数起）
+    void track_ops(const TrackerView& v) {
+        const Snapshot& s = v.s;
+        auto is_zimm = [](const std::string& n) { return !n.empty() && strip_variant(n) == "card_unit_panther_a_zimm"; };
+        for (int z : {LOC_HAND, LOC_DECK})                      // 回到手牌 / 牌库：OnCardReset 清零
+            for (const auto& c : s.zones[v.mine][z])
+                if (ops_prev.erase(c.id) | ops.erase(c.id)) ops_unsure.erase(c.id);
+        for (int z : {LOC_HQ, LOC_FRONT})
+            for (const auto& c : s.zones[v.mine][z]) {
+                if (!is_zimm(c.name)) continue;
+                auto it = ops_prev.find(c.id);
+                if (it == ops_prev.end()) {
+                    ops[c.id] = 0;
+                    if (frame <= 1) ops_unsure.insert(c.id);    // 中途接入：之前的行动看不到
+                    ops_prev[c.id] = {z, c.attack_count};
+                    continue;
+                }
+                OpPrev& pv = it->second;
+                if (pv.zone == LOC_HQ && z == LOC_FRONT) ops[c.id]++;
+                if (c.attack_count < 0) ops_unsure.insert(c.id);
+                else if (c.attack_count != pv.atk) ops[c.id] += c.attack_count < std::max(0, pv.atk) ? c.attack_count
+                                                                                                   : c.attack_count - std::max(0, pv.atk);
+                pv = {z, c.attack_count};
+            }
+    }
+
 
     // 每帧：先处理离场重置，再登记本帧打出的授予亡计的牌、解析指定目标，最后记新被消灭的单位
     void track_deaths(const TrackerView& v, const std::vector<std::pair<int, ZoneCard>>& fresh) {
@@ -1273,6 +1308,7 @@ struct MatchTracker {
                 }
         for (const auto& [id, nm] : v.visible_names) seen_names[id] = nm;
         track_deaths(v, fresh);
+        track_ops(v);
         {
             auto see = [&](int32_t id, const std::string& nm) {
                 if (!id_generated(id)) return;
@@ -2413,6 +2449,21 @@ static void fill_demo() {
     f.destroyed[0] = {130, 131};
     f.zones[0][LOC_HAND].push_back({133, "card_unit_73rd_infantry_regiment", 5, true});
     f.zones[0][LOC_HAND].push_back({134, "card_event_uprising", 6, true});
+    step();
+    // 上一个阵亡 / 乌拉尔类：我方手里有 KV-85、乌拉尔工厂、改装，场上有三个坦克
+    f.zones[0][LOC_HAND].push_back({135, "card_unit_kv_85", 7, true});
+    f.zones[0][LOC_HAND].push_back({136, "card_event_ural_factories", 8, true});
+    f.zones[0][LOC_HAND].push_back({140, "card_event_refit", 9, true});
+    f.zones[0][LOC_HQ] = {{139, "card_unit_king_tiger_ii", 0, true},    // 虎王 12 费 +1：衍生池不合法
+                          {137, "card_unit_su_76", 1, true}, {138, "card_unit_panzer_iii_f", 2, true}};
+    f.zones[1][LOC_HQ].push_back({907, "card_unit_ju_87_b2", 2, true});
+    step();
+    // 对方：先一个坦克、后一个轰炸机被消灭（上一个单位是空军，上一个陆军另起一行）
+    f.zones[1][LOC_FRONT].pop_back();
+    f.zones[1][LOC_HQ].pop_back();
+    f.zones[1][LOC_GRAVE].push_back({905, "card_unit_panzer_ii_a", 8, true});
+    f.zones[1][LOC_GRAVE].push_back({907, "card_unit_ju_87_b2", 9, true});
+    f.destroyed[1] = {905, 907};
     step();
     g.status =L"已连接 · steam 客户端 · PID 4242"; g.status_kind = 1;
 }
@@ -3655,6 +3706,163 @@ static UprisingInfo uprising_info(const TrackerView& v, const MatchTracker& tr) 
     return u;
 }
 
+// 我方场上（支援阵线 + 前线）有某张牌
+static bool mine_on_board(const TrackerView& v, const char* stem) {
+    for (int z : {LOC_HQ, LOC_FRONT})
+        for (const auto& c : v.s.zones[v.mine][z]) if (!c.name.empty() && strip_variant(c.name) == stem) return true;
+    return false;
+}
+
+// 上一个被消灭的友方单位：荣誉称号 / 特殊增援 / KV-85 用“上 1 个被消灭的友方单位”，伊尔-10 用“上 1 个被消灭的友方陆军”。
+// 卡名只取玩家见过的（MatchTracker.dead 的 name）；单位都是在场上被消灭的，正常都有卡名
+static const char* const kLastDeadCards[] = {"card_event_honorifics", "card_event_special_reinforcements", "card_unit_kv_85",
+                                             "card_unit_ilyushin_10"};
+static bool is_ground_detail(const CardDetail* d) {      // 陆军 = 步兵 / 坦克 / 火炮（空军 = 战斗机 / 轰炸机）
+    return d && (!strcmp(d->type, "步兵") || !strcmp(d->type, "坦克") || !strcmp(d->type, "火炮"));
+}
+struct LastDeadInfo {
+    bool relevant = false;       // 我方：手牌 / 牌库 / 场上有上述牌；对方：苏联（主国 / 已公开盟国）或打出过
+    int count = 0;               // 本局（接入后）被消灭的友方单位数
+    int32_t id = -1; std::string name; int turn = -1;       // 上一个单位；id -1 = 还没有；name 空 = 卡名未知
+    int32_t gid = -1; std::string gname; int gturn = -1;    // 上一个陆军；gid == id 表示同一个
+    bool ground_unsure = false;  // 上一个陆军之后还有卡名未知的单位被消灭（它可能才是上一个陆军）
+};
+static LastDeadInfo last_dead_info(const TrackerView& v, const MatchTracker& tr, int side) {
+    LastDeadInfo L;
+    if (!v.in_match) return L;
+    for (const auto& du : tr.dead) {
+        if (du.side != side) continue;
+        const CardDetail* d = du.name.empty() ? nullptr : detail_of(du.name);
+        if (!du.name.empty() && !is_unit_detail(d)) continue;
+        L.count++;
+        L.id = du.id; L.name = du.name; L.turn = du.turn;
+        if (du.name.empty()) { if (L.gid >= 0) L.ground_unsure = true; continue; }
+        if (is_ground_detail(d)) { L.gid = du.id; L.gname = du.name; L.gturn = du.turn; L.ground_unsure = false; }
+    }
+    if (side == v.mine) {
+        for (const char* c : kLastDeadCards) L.relevant = L.relevant || mine_has(v, c) || mine_on_board(v, c);
+    } else {
+        L.relevant = opp_nation(v, tr, "苏联");
+        for (const char* c : kLastDeadCards) L.relevant = L.relevant || opp_played(tr, c);
+    }
+    return L;
+}
+
+// 乌拉尔类卡牌：消灭 1 个友方单位，随机加入 1 个花费相关的单位——乌拉尔工厂（+1 同国单位）/ 红色旗帜（+2 同国单位）/
+// 改装（坦克 → +3 同国坦克）/ 同仇敌忾（步兵 → 同花费苏联坦克）。规则见 kUpgradeSources。
+// 候选（字节码，见 tools/extract_unit_pool.py）：GetAllActiveStaticCards(false, 来源卡是否 reserved) 里国家相同、
+// 卡面花费 == 目标花费 + N 的单位，等概率随机。目标花费按卡面花费算（场上实例的 kredits 读出来是 0，见 MAINTENANCE.md）
+static const PoolUnit* pool_unit(const std::string& name) {
+    auto find = [](const std::string& id) -> const PoolUnit* {
+        int lo = 0, hi = (int)kPoolUnitsCount - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            int c = strcmp(kPoolUnits[mid].id, id.c_str());
+            if (!c) return &kPoolUnits[mid];
+            if (c < 0) lo = mid + 1; else hi = mid - 1;
+        }
+        return nullptr;
+    };
+    const PoolUnit* u = find(name);
+    return u ? u : find(strip_variant(name));
+}
+static const UpgradeSource* upgrade_source(const std::string& name) {
+    const std::string stem = strip_variant(name);
+    for (size_t i = 0; i < kUpgradeSourcesCount; ++i)
+        if (name == kUpgradeSources[i].id || stem == kUpgradeSources[i].id) return &kUpgradeSources[i];
+    return nullptr;
+}
+// ETypeEnum → 中文（0 = 任意单位）
+static const wchar_t* unit_type_zh(int t) {
+    switch (t) { case 3: return L"坦克"; case 4: return L"战斗机"; case 5: return L"轰炸机"; case 6: return L"步兵";
+                 case 7: return L"火炮"; default: return L"单位"; }
+}
+// 国家 + 类型（0 = 任意单位）+ 花费 → 候选单位（按中文名排序）。include_reserved：来源卡 reserved 或预备模式
+static std::vector<std::string> upgrade_pool(int faction, int type, int cost, bool include_reserved) {
+    // 只为我方场上单位查询；同一组参数结果不变，缓存起来（只在 UI 线程 / 自检里调用）
+    static std::map<std::tuple<int, int, int, bool>, std::vector<std::string>> cache;
+    auto key = std::make_tuple(faction, type, cost, include_reserved);
+    auto hit = cache.find(key);
+    if (hit != cache.end()) return hit->second;
+    std::vector<std::string> out;
+    for (size_t i = 0; i < kPoolUnitsCount; ++i) {
+        const PoolUnit& u = kPoolUnits[i];
+        if (u.active && u.faction == faction && (!type || u.type == type) && u.cost == cost && (include_reserved || !u.reserved))
+            out.push_back(u.id);
+    }
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
+        const std::string za = zh_of(a), zb = zh_of(b);
+        return za != zb ? za < zb : a < b;
+    });
+    cache[key] = out;
+    return out;
+}
+struct UpgradeTarget {
+    int32_t id; std::string name;
+    bool front = false;          // 在前线（否则在支援阵线）
+    int cost = -1;               // 结算用的花费：卡面花费（手牌里的减费 / 光环不算）+ 自身效果加的费；-1 = 不在单位表里
+    int extra = 0;               // 自身效果加的费（豹式防磁：行动 n 次 +n(n+1)/2）
+    bool cost_unsure = false;    // extra 可能偏少（接入前的行动看不到 / 读不到攻击次数）
+    std::wstring nation;         // 候选的国家（中文，显示用）
+    std::vector<std::string> cands;
+};
+struct UpgradeSection {
+    std::string src; int delta = 0;
+    int faction = -1;            // 候选国家：-1 = 与目标相同
+    int result_type = 0, target_type = 0;   // ETypeEnum；0 = 任意单位
+    std::vector<UpgradeTarget> targets;     // 只含能被指向的友方单位（类型符合 target_type）
+};
+struct UpgradeInfo {
+    bool relevant = false;       // 我方手牌里有乌拉尔类卡牌
+    std::vector<UpgradeSection> secs;   // 手牌里每种来源卡一段（按花费差）
+};
+static UpgradeInfo upgrade_info(const TrackerView& v, const MatchTracker& tr) {
+    UpgradeInfo U;
+    if (!v.in_match) return U;
+    for (const auto& c : v.s.zones[v.mine][LOC_HAND]) {
+        const UpgradeSource* src = c.name.empty() ? nullptr : upgrade_source(c.name);
+        if (!src) continue;
+        bool dup = false;
+        for (const auto& s : U.secs) dup = dup || upgrade_source(s.src) == src;
+        if (dup) continue;
+        UpgradeSection S;
+        S.src = c.name;
+        S.delta = src->delta;
+        S.faction = src->faction;
+        S.result_type = src->result_type;
+        S.target_type = src->target_type;
+        const bool res = src->reserved || g_reserve_mode.load();
+        for (int z : {LOC_HQ, LOC_FRONT})
+            for (const auto& u : v.s.zones[v.mine][z]) {
+                if (u.name.empty() || is_hq_card(u.name)) continue;
+                const PoolUnit* pu = pool_unit(u.name);
+                if (!pu && !is_unit_detail(detail_of(u.name))) continue;
+                if (S.target_type && (!pu || pu->type != S.target_type)) continue;   // 指向不了（如改装只能指向坦克）
+                UpgradeTarget t{u.id, u.name, z == LOC_FRONT};
+                if (pu) {
+                    auto op = tr.ops.find(u.id);
+                    if (op != tr.ops.end()) { t.extra = op->second * (op->second + 1) / 2; t.cost_unsure = tr.ops_unsure.count(u.id) > 0; }
+                    t.cost = pu->cost + t.extra;
+                    const int fac = S.faction < 0 ? pu->faction : S.faction;
+                    t.nation = widen(faction_zh(fac));
+                    t.cands = upgrade_pool(fac, S.result_type, t.cost + S.delta, res);
+                }
+                S.targets.push_back(std::move(t));
+            }
+        U.secs.push_back(std::move(S));
+    }
+    std::sort(U.secs.begin(), U.secs.end(), [](const UpgradeSection& a, const UpgradeSection& b) { return a.delta < b.delta; });
+    U.relevant = !U.secs.empty();
+    return U;
+}
+// 窗口标题：只列手牌里有的乌拉尔类卡牌（如“乌拉尔工厂”或“乌拉尔工厂 / 红色旗帜”）；超过两张放不下，写张数
+static std::wstring upgrade_title(const UpgradeInfo& U) {
+    if (U.secs.size() > 2) return L"乌拉尔类卡牌 ×" + std::to_wstring(U.secs.size());
+    std::wstring t;
+    for (const auto& S : U.secs) t += (t.empty() ? L"" : L" / ") + widen(zh_of(S.src).empty() ? S.src : zh_of(S.src));
+    return t.empty() ? L"乌拉尔类卡牌" : t;
+}
+
 // 回合 turn 的行动方（左右下标）：先手方走奇数回合；没读到先手方时看 IsLocalClientTurn；都没有返回 -1
 static int active_lr(const Snapshot& s, int mine) {
     if ((s.starting_side == 1 || s.starting_side == 2) && s.turn >= 1) {
@@ -3758,6 +3966,9 @@ static const float ATK_W = 150, ATK_H = 32;                       // 场攻胶�
 static const float FAT_W = 220, FAT_H = 32;                       // 疲劳胶囊
 static const float UP_W = 300, UP_HEAD = 34, UP_BODY = 48;        // 起义窗：宽 / 标题高 / 内容高
 static const float D73_W = 300, D73_HEAD = 34, D73_MAX = 0.6f;    // 七十三联队窗：宽 / 标题高 / 最高占画面比例
+static const float LAST_W = 300, LAST_HEAD = 34;                  // 上一个阵亡窗：宽 / 标题高
+static const float UPG_W = 300, UPG_HEAD = 34, UPG_MAX = 0.6f;    // 乌拉尔类卡牌窗：宽 / 标题高 / 最高占画面比例
+static const float CHIP_H = 20, CHIP_GAP = 4;                     // 候选卡名小标签：高 / 间距
 }
 
 struct OvRow {
@@ -3815,6 +4026,8 @@ struct OvData {
     int my_total = 0, opp_total = 0, opp_stats[2] = {0, 0};   // 对方：未知 / 已知
     UprisingInfo up;                       // 起义：被消灭的波兰单位
     DrSummary dr[2];                       // 步兵第七十三联队：0 我方 1 对方
+    LastDeadInfo last[2];                  // 上一个被消灭的友方单位：0 我方 1 对方
+    UpgradeInfo upg;                       // 乌拉尔类卡牌：我方场上各单位的候选
     int turn = -1;
 };
 static float ov_counts_h(const std::vector<OvCount>& cs) {
@@ -3861,6 +4074,9 @@ static OvData ov_collect() {
         d.up = uprising_info(v, tr);
         d.dr[0] = deathrattle_summary(v, tr, v.mine);
         d.dr[1] = deathrattle_summary(v, tr, v.opp);
+        d.last[0] = last_dead_info(v, tr, v.mine);
+        d.last[1] = last_dead_info(v, tr, v.opp);
+        d.upg = upgrade_info(v, tr);
         d.turn = v.s.turn;
     }
     // 我方牌库
@@ -3964,7 +4180,7 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
     if (const CardDetail* d = r.card.empty() ? nullptr : detail_of(r.card)) {
         int cost = r.cost >= 0 ? r.cost : d->cost;
         if (cost >= 0) {                        // 费用角标压在卡图左下角；被效果改过的用绿色
-            Gdiplus::RectF cc(tile.X - 2, tile.Y + t - 13, 15, 14);
+            Gdiplus::RectF cc(tile.X - 2, tile.Y + t - 13, cost >= 10 ? 20.f : 15.f, 14);   // 两位数加宽
             fill_round(g, cc, 4, r.cost >= 0 && d->cost >= 0 && r.cost != d->cost ? ui::OK : ui::ACCENT);
             text(g, std::to_wstring(cost), cc, 9.5f, ui::WHITE, true, 1);
         }
@@ -3983,9 +4199,10 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
 
 // 炸槽计数（双方失去过的指挥点槽）、场攻 / 疲劳（我方 / 对方各一个“友方 / 敌方场攻：X”+“下一次疲劳伤害：X”）是独立的小窗，可单独开关
 // 疲劳（我方 / 对方各一个“下一次疲劳伤害：X”）、起义（被消灭的波兰单位数）、步兵第七十三联队（我方 / 对方各一个，
-// 会触发的亡计）也都是独立小窗；起义 / 七十三联队只在相关时显示
+// 会触发的亡计）、上一个阵亡（我方 / 对方各一个）、乌拉尔类卡牌（我方场上单位的候选）也都是独立小窗；
+// 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示
 enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP,
-                 OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_DETAIL, OVP_COUNT };
+                 OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
 static bool ov_pill(int id) { return id == OVP_ATK_MY || id == OVP_ATK_OPP || id == OVP_FAT_MY || id == OVP_FAT_OPP; }
 static bool ov_minimizable(int id) { return !ov_pill(id); }   // 场攻 / 疲劳只有一行，不需要最小化
@@ -4033,6 +4250,7 @@ static int g_ov_det_stage = 0;               // 多段开发：正在看第几�
 static float g_ov_det_ax = 0, g_ov_det_ay = 0;   // 被点元素：中心 x / 上沿 y
 static float g_ov_det_content = 0;           // 详情内容总高（设计坐标；打开 / 切换时测量）
 static float g_ov_d73_content[2] = {0, 0};   // 七十三联队窗（0 我方 1 对方）内容总高（每次采集后测量）
+static float g_ov_upg_content = 0;           // 乌拉尔类卡牌窗内容总高（每次采集后测量）
 
 // 滚动条：轨道 + 滑块（拖动中高亮）。命中区比画出来的宽，便于抓取；内容放得下时清空
 static void ov_scrollbar(Gdiplus::Graphics& g, OvWin& p, const Gdiplus::RectF& view, float W) {
@@ -4087,6 +4305,15 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         const int s = id == OVP_D73_OPP;
         title = s ? L"七十三联队 · 对方" : L"七十三联队 · 我方";
         right = std::to_wstring(d.dr[s].triggers) + L" 次亡计";
+    }
+    else if (id == OVP_LAST_MY || id == OVP_LAST_OPP) {
+        const LastDeadInfo& L = d.last[id == OVP_LAST_OPP];
+        title = id == OVP_LAST_OPP ? L"上一个阵亡 · 对方" : L"上一个阵亡 · 我方";
+        right = L.id < 0 ? L"无" : L.name.empty() ? L"未知单位" : card_label(L.name, L.id);
+    }
+    else if (id == OVP_UPGRADE) {
+        title = upgrade_title(d.upg);   // 胶囊条
+        right = d.upg.secs.empty() ? L"" : std::to_wstring(d.upg.secs[0].targets.size()) + L" 个目标";
     }
     else {
         title = L"卡牌详情";
@@ -4621,6 +4848,139 @@ static void ov_d73_measure() {
     }
 }
 
+// ---- 上一个阵亡窗（s：0 我方 1 对方）：上一个被消灭的友方单位；上一个陆军不是同一个时另起一行
+static std::vector<OvRow> ov_last_rows(const LastDeadInfo& L) {
+    std::vector<OvRow> rows;
+    if (L.id < 0) { rows.push_back(ov_note(L"本局还没有友方单位被消灭")); return rows; }
+    auto row = [](int32_t id, const std::string& name, int turn, const std::wstring& sub) {
+        OvRow r;
+        r.badge = turn >= 0 ? L"T" + std::to_wstring(turn) : L"T?";
+        r.card = name;
+        r.name = name.empty() ? L"未知单位" : card_label(name, id);
+        r.sub = sub;
+        return r;
+    };
+    const bool same = L.gid == L.id;
+    OvRow a = row(L.id, L.name, L.turn, same ? L"上一个单位 · 也是上一个陆军" : L.name.empty() ? L"上一个单位" : L"上一个单位（空军）");
+    a.right = L"单位"; a.strong = true;
+    rows.push_back(a);
+    if (L.gid >= 0 && !same) {
+        OvRow b = row(L.gid, L.gname, L.gturn, L.ground_unsure ? L"上一个陆军 · 之后有卡名未知的单位" : L"上一个陆军");
+        b.right = L"陆军";
+        rows.push_back(b);
+    } else if (L.gid < 0) rows.push_back(ov_note(L"还没有友方陆军被消灭"));
+    return rows;
+}
+static float ov_last_h(const LastDeadInfo& L) { return ov::LAST_HEAD + 6 + ov_rows_h(ov_last_rows(L)) + 4; }
+static void ov_paint_last(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, int s, float k) {
+    using namespace ov;
+    const LastDeadInfo& L = d.last[s];
+    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
+    p.clicks.clear();
+    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
+    fill_round(g, b, 12, PANEL);
+    stroke_round(g, b, 12, EDGE);
+    ov_small_head(g, p, W, LAST_HEAD, s ? L"上一个阵亡 · 对方" : L"上一个阵亡 · 我方",
+                  L.count ? L"共 " + std::to_wstring(L.count) + L" 个" : L"");
+    float y = LAST_HEAD + 6;
+    for (const auto& r : ov_last_rows(L)) {
+        ov_row(g, r, 8, y, W - 16, k);
+        if (r.kind == OvRow::CARD && !r.card.empty()) p.clicks.push_back({Gdiplus::RectF(8, y, W - 16, r.height() - ROW_GAP), {r.card}});
+        y += r.height();
+    }
+}
+
+// ---- 乌拉尔类卡牌窗：我方场上每个单位被指向时会随机变成的单位（候选点开看详情）。
+// measure = true 时只量内容高度，写 g_ov_upg_content
+static void ov_paint_upgrade(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k, bool measure) {
+    using namespace ov;
+    const UpgradeInfo& U = d.upg;
+    if (!measure) {
+        p.grip = Gdiplus::RectF();
+        p.clicks.clear();
+        Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
+        fill_round(g, b, 12, PANEL);
+        stroke_round(g, b, 12, EDGE);
+        ov_small_head(g, p, W, UPG_HEAD, upgrade_title(U), L"随机候选");
+    }
+    Gdiplus::RectF view(8, UPG_HEAD + 4, W - 16, std::max(0.f, H - UPG_HEAD - 10));
+    Gdiplus::Region saved;
+    if (!measure) { g.GetClip(&saved); g.SetClip(view, Gdiplus::CombineModeIntersect); }
+    const bool scrollable = !measure && p.content > p.view + 0.5f;
+    const float cw = view.Width - (scrollable ? 8 : 0);
+    const float y0 = view.Y - (measure ? 0 : p.scroll);
+    float y = y0;
+    auto visible = [&](float top, float h) { return !measure && top + h > view.Y && top < view.Y + view.Height; };
+    auto add_row = [&](const OvRow& r) {
+        const float rh = r.height();
+        if (visible(y, rh)) {
+            ov_row(g, r, view.X, y, cw, k);
+            Gdiplus::RectF hit;
+            if (r.kind == OvRow::CARD && !r.card.empty()
+                && Gdiplus::RectF::Intersect(hit, Gdiplus::RectF(view.X, y, cw, rh - ROW_GAP), view))
+                p.clicks.push_back({hit, {r.card}});
+        }
+        y += rh;
+    };
+    for (const auto& S : U.secs) {
+        // 段标题：（多张时带卡名）目标类型 → 花费 +N / 同花费 + 国家 + 结果类型，如“坦克 → 花费 +3 同国坦克”
+        const std::wstring rule = std::wstring(unit_type_zh(S.target_type)) + L" → "
+            + (S.delta ? L"花费 +" + std::to_wstring(S.delta) + L" " : std::wstring(L"同花费"))
+            + (S.faction < 0 ? std::wstring(L"同国") : widen(faction_zh(S.faction))) + unit_type_zh(S.result_type);
+        add_row(ov_section((U.secs.size() > 1 ? card_label(S.src, 0) + L" · " : std::wstring()) + rule,
+                           std::to_wstring(S.targets.size()) + L" 个目标"));
+        if (S.targets.empty()) { add_row(ov_note(std::wstring(L"我方场上没有") + unit_type_zh(S.target_type))); continue; }
+        for (const auto& t : S.targets) {
+            OvRow r;
+            r.cost = t.cost;                                           // 卡图角标显示结算花费（自身加过费时为绿色）
+            r.card = t.name;
+            r.name = card_label(t.name, t.id);
+            r.right = t.front ? L"前线" : L"支援";
+            const std::wstring what = std::to_wstring(t.cost + S.delta) + L" 费" + t.nation + unit_type_zh(S.result_type);
+            if (t.cost < 0) r.sub = L"不在单位卡池里，无法预测";
+            else if (t.cands.empty()) { r.sub = L"本单位衍生池不合法"; r.strong = true; }
+            else r.sub = (t.extra ? L"自身加费 +" + std::to_wstring(t.extra) + (t.cost_unsure ? L"（可能偏少）" : L"") + L" " : L"")
+                       + L"→ " + what + L" · " + std::to_wstring(t.cands.size()) + L" 选 1";
+            add_row(r);
+            // 候选卡名小标签（流式换行）
+            float x = view.X + 8;
+            const float right = view.X + cw - 4;
+            bool any = false;
+            for (const auto& c : t.cands) {
+                const std::wstring lbl = card_label(c, 0);
+                const float w = std::min(right - (view.X + 8), text_width(g, lbl, 10) + 14);
+                if (any && x + w > right) { x = view.X + 8; y += CHIP_H + CHIP_GAP; }
+                Gdiplus::RectF rc(x, y, w, CHIP_H);
+                if (visible(y, CHIP_H)) {
+                    fill_round(g, rc, CHIP_H / 2, ROWBG);
+                    stroke_round(g, rc, CHIP_H / 2, SLOT_EDGE);
+                    text(g, lbl, Gdiplus::RectF(rc.X + 7, rc.Y, rc.Width - 10, rc.Height), 10, ui::NAME);
+                    Gdiplus::RectF hit;
+                    if (Gdiplus::RectF::Intersect(hit, rc, view)) p.clicks.push_back({hit, {c}});
+                }
+                x += w + CHIP_GAP;
+                any = true;
+            }
+            if (any) y += CHIP_H + CHIP_GAP + 6;
+        }
+        y += 4;
+    }
+    const float content = y - y0 + 4;
+    if (measure) { g_ov_upg_content = content; return; }
+    g.SetClip(&saved, Gdiplus::CombineModeReplace);
+    p.view = view.Height;
+    p.content = content;
+    p.scroll = std::max(0.f, std::min(p.scroll, std::max(0.f, p.content - p.view)));
+    ov_scrollbar(g, p, view, W);
+}
+static void ov_upgrade_measure() {
+    static Gdiplus::Bitmap* bmp = new Gdiplus::Bitmap(4, 4, PixelFormat32bppPARGB);
+    Gdiplus::Graphics mg(bmp);
+    mg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+    OvWin tmp;
+    ov_paint_upgrade(mg, tmp, ov::UPG_W, 100000, g_ov_data, 1, true);
+}
+
 // ---- 布局：根据游戏客户区 G（屏幕坐标）与内容，算出各窗的屏幕矩形
 struct OvLayout { RECT rc[OVP_COUNT]{}; bool show[OVP_COUNT]{}; float hand_sw = ov::HAND_SW; };
 static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
@@ -4711,7 +5071,7 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
     // 起义 / 七十三联队：只在相关时显示（手里 / 牌库有这张牌、对方是波兰 / 日本等）。
     // 默认：起义与我方七十三联队在我方牌库窗右侧（上下排），对方七十三联队在对方牌库窗左侧
     const float col_my = SIDE_MARGIN + SIDE_W + 12;
-    float next_y = SIDE_Y;
+    float next_y = SIDE_Y, next_y_opp = SIDE_Y;
     if (g_ov[OVP_UPRISING].enabled && d.up.relevant) {
         const OvWin& p = g_ov[OVP_UPRISING];
         const float w = p.minimized ? MINI_W : UP_W, h = p.minimized ? MINI_H : UP_HEAD + UP_BODY;
@@ -4724,8 +5084,29 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         if (!p.enabled || !d.dr[s].relevant) continue;
         const float w = p.minimized ? MINI_W : D73_W,
                     h = p.minimized ? MINI_H : std::max(80.f, std::min(D73_HEAD + 10 + g_ov_d73_content[s], D73_MAX * Hd));
-        const float dx = s ? Wd - SIDE_MARGIN - SIDE_W - 12 - w : col_my, dy = s ? SIDE_Y : next_y;
+        const float dx = s ? Wd - SIDE_MARGIN - SIDE_W - 12 - w : col_my, dy = s ? next_y_opp : next_y;
         place(id, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? dy : p.fy * Hd, w, h);
+        if (p.fx < 0 && p.fy < 0) (s ? next_y_opp : next_y) = (L.rc[id].bottom - G.top) / k + 8;
+    }
+    // 上一个阵亡：接在同侧那一列下面（我方在我方牌库窗右侧，对方在对方牌库窗左侧）
+    for (int s = 0; s < 2; ++s) {
+        const int id = s ? OVP_LAST_OPP : OVP_LAST_MY;
+        const OvWin& p = g_ov[id];
+        if (!p.enabled || !d.last[s].relevant) continue;
+        const float w = p.minimized ? MINI_W : LAST_W, h = p.minimized ? MINI_H : ov_last_h(d.last[s]);
+        const float dx = s ? Wd - SIDE_MARGIN - SIDE_W - 12 - w : col_my, dy = s ? next_y_opp : next_y;
+        place(id, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? dy : p.fy * Hd, w, h);
+        if (p.fx < 0 && p.fy < 0) (s ? next_y_opp : next_y) = (L.rc[id].bottom - G.top) / k + 8;
+    }
+    // 乌拉尔类卡牌：手里有时显示，默认接在我方那一列下面
+    if (g_ov[OVP_UPGRADE].enabled && d.upg.relevant) {
+        const OvWin& p = g_ov[OVP_UPGRADE];
+        const float w = p.minimized ? MINI_W : UPG_W,
+                    h = p.minimized ? MINI_H
+                      : std::max(80.f, std::min({UPG_HEAD + 10 + g_ov_upg_content, UPG_MAX * Hd,
+                                                 p.fy < 0 ? std::max(160.f, Hd - next_y - 10) : Hd}));   // 默认位置：不压住上面的窗
+        place(OVP_UPGRADE, p.fx < 0 ? col_my : p.fx * Wd, p.fy < 0 ? next_y : p.fy * Hd, w, h);
+        if (p.fx < 0 && p.fy < 0) next_y = (L.rc[OVP_UPGRADE].bottom - G.top) / k + 8;
     }
     // 卡牌详情窗：贴在被点元素旁边——手牌条下方 / 我方牌库右侧 / 对方牌库左侧（放不下时翻到另一侧）
     if (!g_ov_detail.empty() && g_ov[OVP_DETAIL].enabled) {
@@ -4786,6 +5167,8 @@ static void ov_paint(int id) {
     else if (id == OVP_FAT_MY || id == OVP_FAT_OPP) ov_paint_fat(gfx, id, p, w / k, h / k, g_ov_data);
     else if (id == OVP_UPRISING) ov_paint_uprising(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_D73_MY || id == OVP_D73_OPP) ov_paint_d73(gfx, p, w / k, h / k, g_ov_data, id == OVP_D73_OPP, k, false);
+    else if (id == OVP_LAST_MY || id == OVP_LAST_OPP) ov_paint_last(gfx, p, w / k, h / k, g_ov_data, id == OVP_LAST_OPP, k);
+    else if (id == OVP_UPGRADE) ov_paint_upgrade(gfx, p, w / k, h / k, g_ov_data, k, false);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
 }
@@ -4810,7 +5193,7 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 // ---- 持久化（live/overlay.ini）
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
 static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"fat_my", L"fat_opp",
-                                          L"uprising", L"d73_my", L"d73_opp", L"detail"};
+                                          L"uprising", L"d73_my", L"d73_opp", L"last_my", L"last_opp", L"upgrade", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
@@ -4907,6 +5290,7 @@ static void overlay_tick(bool redraw) {
         g_ov_data = ov_collect();
         if (!g_ov_data.in_match) g_ov_detail.clear();        // 离开对局：关掉详情
         ov_d73_measure();
+        ov_upgrade_measure();
     }
     float k = std::max(0.5f, std::min((G.right - G.left) / ov::BASE_W, (G.bottom - G.top) / ov::BASE_H)) * ov::ZOOM;
     bool rescale = k != g_ov_k;
@@ -5022,6 +5406,7 @@ static const OvCat kOvCats[] = {
     {L"牌库与手牌", {OVP_HAND, OVP_MY, OVP_OPP, -1}},
     {L"场攻与疲劳", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP}},
     {L"卡牌计数", {OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP}},
+    {L"阵亡与升级", {OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, -1}},
     {L"卡牌详情", {OVP_DETAIL, -1, -1, -1}},
 };
 static const int OV_CAT_COUNT = (int)(sizeof(kOvCats) / sizeof(kOvCats[0]));
@@ -5053,6 +5438,9 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
         {L"起义", L"本局被消灭的波兰单位数；有起义或对方是波兰时出现"},
         {L"七十三联队 · 我方", L"会触发的亡计（含授予的）；手牌 / 牌库有它时出现"},
         {L"七十三联队 · 对方", L"对方打出它会触发的亡计；对方是日本时出现"},
+        {L"上一个阵亡 · 我方", L"上一个被消灭的友方单位 / 陆军（荣誉称号、特殊增援、KV-85、伊尔-10）；有这些牌时出现"},
+        {L"上一个阵亡 · 对方", L"对方上一个被消灭的单位 / 陆军；对方是苏联或打出过这些牌时出现"},
+        {L"乌拉尔类卡牌", L"手里有乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾时出现：我方场上单位会随机变成哪些单位"},
         {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后不再弹出"},
     };
     const int cat = std::max(0, std::min(g_ov_cat, OV_CAT_COUNT - 1));
@@ -5660,10 +6048,117 @@ int wmain(int argc, wchar_t** argv) {
                 UprisingInfo up = uprising_info(dv, dt);
                 check(up.relevant && up.total == 2 && up.side[0] == 2 && up.side[1] == 0,
                       "uprising: visible Polish units counted; hidden destroyed card not");
-                q.turn = 7;                                                                         // 我方第 4 个回合：窗口从第 5 回合起
+                LastDeadInfo lm = last_dead_info(dv, dt, dv.mine), lo = last_dead_info(dv, dt, dv.opp);
+                check(lm.count == 3 && lm.id == 306 && lm.name == "card_unit_15th_wolves_regiment" && lm.gid == 306 && !lm.relevant,
+                      "last dead: last friendly unit (infantry = also last ground); not relevant without Soviet cards");
+                check(lo.count == 2 && lo.id == 62 && lo.name.empty() && lo.gid == 50 && lo.ground_unsure && !lo.relevant,
+                      "last dead (opp): hidden-name unit is last, name stays empty; earlier known ground unit kept, flagged unsure");
+                q.turn = 7;                                                                        // 我方第 4 个回合：窗口从第 5 回合起
                 dv = dstep();
                 me = deathrattle_summary(dv, dt, dv.mine);
                 check(me.from_turn == 5 && me.rows.empty() && uprising_info(dv, dt).total == 2, "73rd: window moves; uprising stays");
+            }
+
+            // ---- 上一个阵亡 / 乌拉尔工厂 · 红色旗帜 ----
+            {
+                MatchTracker ut;
+                Snapshot q; q.local_side = 0; q.match_key = 0xD; q.turn = 3;
+                q.zones[0][LOC_HQ] = {{10, "card_unit_su_76", 0, true}, {11, "card_location_moscow", 1, true}};
+                q.zones[0][LOC_FRONT] = {{12, "card_unit_573rd_rifles", 0, true}};
+                q.zones[0][LOC_HAND] = {{13, "card_event_ural_factories", 0, true}, {14, "card_event_red_banner", 1, true},
+                                        {15, "card_unit_ilyushin_10", 2, true}};
+                q.zones[1][LOC_HAND] = {{40, "card_event_ural_factories", 0, false}};               // 对方隐藏手牌：不影响
+                TrackerView uv = make_tracker_view(q, TOP_FRONT);
+                ut.update(uv);
+                UpgradeInfo U = upgrade_info(uv, ut);
+                bool rules = U.relevant && U.secs.size() == 2 && U.secs[0].delta == 1 && U.secs[1].delta == 2
+                          && U.secs[0].targets.size() == 2 && !U.secs[0].targets[0].front && U.secs[0].targets[1].front;
+                for (const auto& S : U.secs)
+                    for (const auto& t : S.targets) {
+                        rules = rules && t.cost == 3 && !t.cands.empty();
+                        for (const auto& c : t.cands) {
+                            const PoolUnit* pu = pool_unit(c);
+                            rules = rules && pu && pu->active && pu->faction == pool_unit(t.name)->faction
+                                 && pu->cost == 3 + S.delta && !pu->reserved;
+                        }
+                    }
+                check(rules, "ural / red banner: per friendly unit, same-nation units costing +1 / +2; HQ card skipped; no reserved");
+                check(upgrade_title(U) == L"乌拉尔工厂 / 红色旗帜", "ural / red banner: title lists both when both in hand");
+                {   // 改装：只能指向坦克，+3 同国坦克（来源卡 reserved：含 reserved 的单位）；同仇敌忾：步兵 → 同花费苏联坦克
+                    Snapshot r = q;
+                    r.zones[0][LOC_HAND] = {{18, "card_event_refit", 0, true}, {19, "card_event_stand_together_brothers", 1, true}};
+                    const TrackerView rv = make_tracker_view(r, TOP_FRONT);
+                    const UpgradeInfo R = upgrade_info(rv, ut);
+                    bool ok = R.secs.size() == 2 && upgrade_title(R) == L"同仇敌忾 / 改装";
+                    for (const auto& S : R.secs) {
+                        const bool refit = S.delta == 3;
+                        ok = ok && S.targets.size() == 1 && S.targets[0].name == (refit ? "card_unit_su_76" : "card_unit_573rd_rifles")
+                             && !S.targets[0].cands.empty();
+                        for (const auto& t : S.targets)
+                            for (const auto& c : t.cands) {
+                                const PoolUnit* pu = pool_unit(c);
+                                ok = ok && pu->type == 3 && pu->faction == 4 && pu->cost == (refit ? 6 : 3);
+                            }
+                    }
+                    check(ok, "refit: tank -> same-nation tank +3; stand together: infantry -> Soviet tank of the same cost");
+                }
+                q.zones[0][LOC_HAND].erase(q.zones[0][LOC_HAND].begin(), q.zones[0][LOC_HAND].begin() + 2);
+                uv = make_tracker_view(q, TOP_FRONT);
+                check(!upgrade_info(uv, ut).relevant, "ural / red banner: hidden when not in my hand");
+                check(last_dead_info(uv, ut, uv.mine).relevant && last_dead_info(uv, ut, uv.mine).id < 0,
+                      "last dead: relevant with Il-10 in hand; nothing destroyed yet");
+                q.zones[0][LOC_HQ].erase(q.zones[0][LOC_HQ].begin());
+                q.zones[0][LOC_GRAVE] = {{10, "card_unit_su_76", 0, true}};
+                q.destroyed[0] = {10};
+                ut.update(make_tracker_view(q, TOP_FRONT));
+                q.turn = 4;
+                q.zones[0][LOC_HQ].push_back({16, "card_unit_ju_87_b2", 1, true});
+                ut.update(make_tracker_view(q, TOP_FRONT));
+                q.zones[0][LOC_HQ].pop_back();
+                q.zones[0][LOC_GRAVE].push_back({16, "card_unit_ju_87_b2", 1, true});
+                q.destroyed[0] = {10, 16};
+                uv = make_tracker_view(q, TOP_FRONT);
+                ut.update(uv);
+                LastDeadInfo L = last_dead_info(uv, ut, uv.mine);
+                check(L.count == 2 && L.id == 16 && L.turn == 4 && L.gid == 10 && L.gname == "card_unit_su_76" && L.gturn == 3,
+                      "last dead: bomber is last unit, earlier tank is last ground unit");
+                // 豹式防磁：行动 n 次后花费 = 3 + n(n+1)/2；回到手牌清零。花费 +1 没有候选的单位：衍生池不合法
+                q.zones[0][LOC_HAND].push_back({17, "card_event_ural_factories", 3, true});
+                ZoneCard zm{20, "card_unit_panther_a_zimm", 0, true}; zm.attack_count = 0;
+                q.zones[0][LOC_HQ] = {zm, {21, "card_unit_king_tiger_ii", 1, true}};
+                ut.update(make_tracker_view(q, TOP_FRONT));
+                auto zimm_cost = [&] {
+                    uv = make_tracker_view(q, TOP_FRONT);
+                    ut.update(uv);
+                    const UpgradeInfo ui = upgrade_info(uv, ut);                                      // 先存下：不要遍历临时对象的成员
+                    for (const auto& t : ui.secs[0].targets) if (t.id == 20) return t.cost;
+                    return -2;
+                };
+                check(zimm_cost() == 3, "zimmerit: printed cost before acting");
+                check(upgrade_title(upgrade_info(uv, ut)) == L"乌拉尔工厂" && upgrade_info(uv, ut).secs.size() == 1,
+                      "ural only in hand: title and sections show only Ural Factories");
+                q.zones[0][LOC_HQ].erase(q.zones[0][LOC_HQ].begin());
+                q.zones[0][LOC_FRONT] = {zm};                                                      // 移至前线：第 1 次
+                const int c1 = zimm_cost();
+                q.zones[0][LOC_FRONT][0].attack_count = 1;                                         // 攻击：第 2 次
+                const int c2 = zimm_cost();
+                q.turn = 5; q.zones[0][LOC_FRONT][0].attack_count = 0; zimm_cost();                // 新回合清零
+                q.turn = 6; q.zones[0][LOC_FRONT][0].attack_count = 1;                             // 第 3 次
+                const int c3 = zimm_cost();
+                bool cands_ok = true;
+                const UpgradeInfo u3 = upgrade_info(uv, ut);
+                for (const auto& t : u3.secs[0].targets)
+                    if (t.id == 20) for (const auto& c : t.cands) cands_ok = cands_ok && pool_unit(c)->cost == 10;
+                check(c1 == 4 && c2 == 6 && c3 == 9 && cands_ok, "zimmerit: cost grows by the action count (move + attacks), pool uses it");
+                bool invalid = false;
+                for (const auto& t : u3.secs[0].targets) if (t.id == 21) invalid = t.cost == 12 && t.cands.empty();
+                check(invalid, "ural: no legal candidate (12-cost +1) -> empty pool");
+                q.zones[0][LOC_FRONT].clear();
+                q.zones[0][LOC_HAND].push_back({20, "card_unit_panther_a_zimm", 4, true});           // 回到手牌：清零
+                ut.update(make_tracker_view(q, TOP_FRONT));
+                q.zones[0][LOC_HAND].pop_back();
+                q.zones[0][LOC_HQ].push_back(zm);
+                check(zimm_cost() == 3, "zimmerit: returning to hand resets the count");
             }
 
             // ---- MatchTracker：复制 / 来源 / 去向 / 换局 ----
@@ -7129,6 +7624,7 @@ int wmain(int argc, wchar_t** argv) {
             RECT G{0, 0, pw, ph};
             g_ov_data = ov_collect();
             ov_d73_measure();
+            ov_upgrade_measure();
             g_ov_game = G;
             g_ov_k = std::max(0.5f, std::min(pw / ov::BASE_W, ph / ov::BASE_H)) * ov::ZOOM;
             OvLayout L = ov_layout(G, g_ov_k, g_ov_data);
@@ -7213,7 +7709,8 @@ int wmain(int argc, wchar_t** argv) {
             for (int w = 0; w < OVP_SAVED; ++w) {
                 const OvWin& p = g_ov[w];
                 if ((w == OVP_UPRISING && !g_ov_data.up.relevant) || (w == OVP_D73_MY && !g_ov_data.dr[0].relevant)
-                    || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant)) {   // 只在相关时显示的窗
+                    || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant) || (w == OVP_LAST_MY && !g_ov_data.last[0].relevant)
+                    || (w == OVP_LAST_OPP && !g_ov_data.last[1].relevant) || (w == OVP_UPGRADE && !g_ov_data.upg.relevant)) {   // 只在相关时显示的窗
                     styles = styles && !IsWindowVisible(p.hwnd);
                     continue;
                 }
@@ -7237,6 +7734,12 @@ int wmain(int argc, wchar_t** argv) {
                 check(g_ov_data.up.relevant && g_ov_data.dr[0].relevant && !g_ov_data.dr[1].relevant
                       && up.rc.left >= md.rc.right && d7.rc.left == up.rc.left && d7.rc.top >= up.rc.bottom,
                       "uprising / 73rd: own windows right of my deck, stacked; opp 73rd hidden when not relevant");
+                const OvWin& lm = g_ov[OVP_LAST_MY]; const OvWin& lo = g_ov[OVP_LAST_OPP]; const OvWin& ug = g_ov[OVP_UPGRADE];
+                check(g_ov_data.last[0].relevant && g_ov_data.last[1].relevant && lm.rc.left == up.rc.left && lm.rc.top >= d7.rc.bottom
+                      && lo.rc.right <= od.rc.left && lo.rc.top == od.rc.top,
+                      "last dead: own windows, mine under the 73rd window, opp left of opp deck");
+                check(g_ov_data.upg.relevant && ug.rc.left == up.rc.left && ug.rc.top >= lm.rc.bottom && ug.rc.bottom <= G.bottom,
+                      "ural / red banner: own window under last-dead, fits on screen");
             }
             const LONG margin = lround(ov::SIDE_MARGIN * k);
             check(std::abs(my.rc.left - G.left - margin) <= 1 && H(my.rc) < H(G), "my deck: floating window, default at left");

@@ -209,6 +209,22 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   includeReserved 时收录，调用处传的是来源卡自己的 `IsCardReserved`。类默认对象的 `isReserved` 与网站数据一致
   （1238 张里只有 6 张不同，都是 stem 对错卡）。
 - 老兵卡（`*_vet`）的类没有函数，沿用本体的结果。只放到战场的生成不收录（战场是公开区）。
+- 例外：乌拉尔类卡牌的结果落在战场，但候选取决于被指向的单位，记牌器在出牌前预览候选。字节码（随机函数 + `CanPlayFromHand`）：
+  | 卡 | 目标 | 候选 |
+  | --- | --- | --- |
+  | 乌拉尔工厂 `Random Card` | 任意友方单位 | `FactionToSpawn = 目标.faction`、花费 = 目标 + 1、`IsUnit` |
+  | 红色旗帜 `Random Card` | 任意友方单位 | 同国、花费 + 2、`IsUnit` |
+  | 改装 `RandomChooseA_Tank` | 友方坦克（`IsTank`） | 同国、花费 + 3、`IsTank` |
+  | 同仇敌忾 `RandomlyChooseTank` | 友方步兵（`IsInfantry`） | `FactionToCheck = 4`（苏联）、花费 = 目标、`IsTank` |
+
+  都遍历 `GetAllActiveStaticCards(false, IsCardReserved(自己))`（改装、同仇敌忾本身 reserved，所以含 reserved 的单位），
+  `GetRandomCard` 等概率取一张；`CheckHasUnitToSpawn` 为假时不能指向该单位。`tools/extract_unit_pool.py` 按这个模式识别来源卡
+  （侵扰是转换手牌，不是这个模式，不收）并导出单位表（`data/unit_pool.json`）。
+  目标花费取卡牌原始花费：手牌里的减费 / 光环减费不影响结算（场上实例的 `kredits` 读出来也是 0，不用它）。
+  唯一例外是豹式坦克 A 型 防磁装甲型（`card_unit_panther_a_zimm`）：`OnAfterAttack` / `OnMoveToFrontline` 后
+  `operationCount + 1` 并 `ChangeKreditCost(自身, +operationCount)`，`OnCardReset` 清零，所以行动 n 次后花费 = 3 + n(n+1)/2。
+  记牌器在 `MatchTracker.track_ops` 里数我方场上这张牌的行动：支援阵线 → 前线记一次移动，`attackCountThisTurn` 增加记攻击，
+  回到手牌 / 牌库清零；中途接入时已在场上、或读不到攻击次数时标“可能偏少”。没有候选时卡牌无法指向该单位（`CheckHasUnitToSpawn`）。
 - 实测例：闪击战法 = 德国坦克且总花费 ≤3，竞争战法 = ≥4（4 费坦克归竞争战法）；贝克街分队第一次开发 =
   英国且带 `subtype.commando` 标签或 6 张指名伞兵，第二次 = 英国指令；PZL.37 = 波兰流亡牌（`IsExile`）。
 - **多段开发**（贝克街分队、直布罗陀巨岩、英国太平洋舰队）：`GetChooseSpawnCards` 开头读 JSON `oneChosen`，

@@ -68,6 +68,7 @@ if(Python3_FOUND)
                 ${APP_DIR}/data/generators.json
                 ${APP_DIR}/data/reserved.json
                 ${APP_DIR}/data/converters.json
+                ${APP_DIR}/data/unit_pool.json
         WORKING_DIRECTORY ${APP_DIR}
         COMMENT "gen_data_inc.py: data/*.json -> card_titles.inc, card_details.inc"
         VERBATIM)

@@ -1,0 +1,7202 @@
+{
+ "sources": {
+  "card_event_red_banner": {
+   "delta": 2,
+   "faction": -1,
+   "result_type": 0,
+   "target_type": 0,
+   "reserved": 0
+  },
+  "card_event_refit": {
+   "delta": 3,
+   "faction": -1,
+   "result_type": 3,
+   "target_type": 3,
+   "reserved": 1
+  },
+  "card_event_stand_together_brothers": {
+   "delta": 0,
+   "faction": 4,
+   "result_type": 3,
+   "target_type": 6,
+   "reserved": 1
+  },
+  "card_event_ural_factories": {
+   "delta": 1,
+   "faction": -1,
+   "result_type": 0,
+   "target_type": 0,
+   "reserved": 0
+  }
+ },
+ "units": {
+  "card_event_lysander_pl": {
+   "faction": 8,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1005th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1005th_rifles_cam1": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_101_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_101st_airborne": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_101st_bezhitsa": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_102_grenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_102_grenadier_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_102_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_102_rifles_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_103rd_cavalry_recon": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_104_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_104th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_106th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_106th_quartermasters": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1081th_smolensk": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_108_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1097_volksgrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_109th_combat_engineers": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_10_5_cm_lefh": {
+   "faction": 1,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_10th_engineering_battalion": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_10th_guards_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_10th_guards_regiment_cam1": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_10th_para_battalion": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_10th_recon": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_110_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_110e_regiment_motorize": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_110th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_111th_indian_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_112th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_113_schutzen": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_114th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_115th_regiment_tut": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_115th_separate_btn": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_116th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_117th_zhytomyr": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_118_mixed_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_119_grenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_119_grenadier_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 6,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_11th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_11th_signal_battalion": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_120mm_m1_gun": {
+   "faction": 5,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_121st_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_121st_regiment_tut": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_122nd_korsun": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_125_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_125th_la_spezia": {
+   "faction": 7,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1271st_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_128th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_12th_guards_mechanised": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_12th_guards_mechanised_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_12th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_12th_infantry_regiment_tut": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_12th_ulan": {
+   "faction": 8,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_132nd_omsk": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_133rd_ironman": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1357th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_136_gebirgsjager": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_139_gebirgsjager": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_13_gebirgsjager": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_13e_dragons": {
+   "faction": 6,
+   "type": 6,
+   "cost": 0,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_13th_engineers_battalion": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_13th_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_141_gebirgsjager": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_142nd_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_144th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_146th_infantry_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_14_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_14_panzergrenadier_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_14th_brigade_nz": {
+   "faction": 10,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_14th_guards_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_14th_guards_rifles_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_151st_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_152e_regiment": {
+   "faction": 6,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_152mm_howitzer_gun": {
+   "faction": 4,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_155_c_model_1917": {
+   "faction": 6,
+   "type": 7,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_158_nachschub": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_158th_bushmasters": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_15_aufklarungs": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_15_cm_autokanone": {
+   "faction": 1,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_15th_cavalry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_15th_engineers": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_15th_recon_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_15th_wolves_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_162nd_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_164th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_164th_infantry_regiment_cam1": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_169_grenadiers": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_16th_infantry_brigade": {
+   "faction": 10,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_16th_infantry_brigade_vet": {
+   "faction": 10,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_16th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_16th_tarnow_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_171_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_173rd_guard_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_174th_independent": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_175th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_175th_motorized": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_178th_guard_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_179th_tomahawks": {
+   "faction": 5,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_179th_tomahawks_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 7,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_17_pounder": {
+   "faction": 2,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_17th_infantry_brigade": {
+   "faction": 10,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_17th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_17th_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_182_landwehr": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_182_landwehr_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_185th_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_185th_folgore": {
+   "faction": 7,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_185th_folgore_cov": {
+   "faction": 7,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_186th_recon_company": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_18_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_18e_regiment": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_18th_bersaglieri": {
+   "faction": 7,
+   "type": 6,
+   "cost": 6,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_190th_guard_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_190th_guard_rifles_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_1918_155mm": {
+   "faction": 5,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_199th_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1e_bfl": {
+   "faction": 6,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1er_bcp": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1er_hussards": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1er_marins_commandos": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1er_regiment_etranger": {
+   "faction": 6,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_airborne": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1st_airlanding_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1st_cavalry_troop": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_defense_battalion": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_florida": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_grenadier_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_gurkha_rifles": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_infantry_regiment_cam1": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_1st_infantry_regiment_us": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_london_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_marines": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_pulk_piechoty": {
+   "faction": 8,
+   "type": 6,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_1st_recon": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_san_marco": {
+   "faction": 7,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_signal_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_1st_taipei_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1st_taipei_regiment_cam1": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_1st_texas_infantry": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_1st_yokosuka": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_204th_guards": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_20_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_20th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_211th_basargino": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_211th_tokyo": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_214th_amur": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_216th_guards": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_216th_guards_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_220th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_222th_guard_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 9,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_22_infantry": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_22nd_guards_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_22nd_guards_brigade_vet": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_22nd_marines": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_22nd_marines_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_238th_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_24th_cavalry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_24th_uhlan": {
+   "faction": 8,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_252nd_RIFLES": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_252nd_RIFLES_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_25_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_25_pounder": {
+   "faction": 2,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_25th_infantry_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_266th_guards_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_266th_guards_rifles_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_269th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_269th_rifles_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_26th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_272nd_guards": {
+   "faction": 4,
+   "type": 6,
+   "cost": 8,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_27_fusiliers": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_27e_dia": {
+   "faction": 6,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_27th_mg_battalion": {
+   "faction": 10,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_289th_gatchina": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_28_jager_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_28cm_coasttal_howitzer": {
+   "faction": 3,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_28th_infantry_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2_2nd_pioneers": {
+   "faction": 10,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2_5_marines": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_2_marine_division": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2_pounder": {
+   "faction": 2,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_2e_brigade": {
+   "faction": 6,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_2e_rima": {
+   "faction": 6,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_2e_zouaves": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2nd_alpini": {
+   "faction": 7,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2nd_california": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_2nd_infantry_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2nd_marines_battalion": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2nd_michigan": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2nd_motor": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_2nd_para_c": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_2nd_parachute": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_2nd_raiding_brigade": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_2nd_west_africa": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_304_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_306th_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_30_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_30th_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_30th_regiment_cam1": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_312th_novgorod": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_31e_algiers": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_321st_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_321st_rifles_cam1": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_327th_pathfinders": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_327th_pathfinders_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_32nd_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_332nd_engineers": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_334th_mountain_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_336th_guards_naval": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_33_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_33rd_livorno": {
+   "faction": 7,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_33rd_livorno_cam1": {
+   "faction": 7,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_33rd_recon": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_342_fusiliers": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_34th_guards": {
+   "faction": 4,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_34th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_35_grenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_35_grenadier_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 6,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_35th_infantry_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_35th_mountain_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_35th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_361_light_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_361_light_regiment_cam1": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_36_kradschutzen": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_36th_cavalry": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_37mm_bofors_gun": {
+   "faction": 8,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_37mm_m1_aa_gun": {
+   "faction": 5,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_388th_independent": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_38_jaeger_tut": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_38th_guards_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_38th_independent": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_392nd_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_392nd_rifles_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_394th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_39_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_39th_bologna": {
+   "faction": 7,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_39th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_39th_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_3_7_inch_aa_gun": {
+   "faction": 2,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3_7_inch_mountain_howitzer": {
+   "faction": 10,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3_fallschirmjager": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_3_fallschirmjager_cam1": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_3_inch_m5": {
+   "faction": 5,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_3_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3rd_alpini": {
+   "faction": 7,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3rd_canadian_division": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_3rd_carpathian": {
+   "faction": 8,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3rd_guards": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_3rd_kure_snlf": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3rd_maizuru_snlf": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_3rd_mixed_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3rd_morskoi_pekhoty": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_3rd_yokosuka": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_40_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_40_royal_marine": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_40th_cavalry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_414th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_41st_bicycle_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_41st_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_42nd_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_432_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_43_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_43e_regiment_motorise": {
+   "faction": 6,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_442nd_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_44th_silesia": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_456th_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_45mm_anti_tank_gun": {
+   "faction": 4,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_461st_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_463rd_battalion": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_46th_indian_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_47th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 8,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_47th_infantry_regiment_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 8,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_48e_regiment": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_48e_regiment_cam1": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_48th_armored_infantry": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_49th_infantry_regiment": {
+   "faction": 7,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_49th_karachev": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_4_5_inch_medium_gun": {
+   "faction": 2,
+   "type": 7,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_4_fallschirmjager": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_4_pioneer": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_4e_brigade": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_4th_alabama": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_4th_alpini_regiment": {
+   "faction": 7,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_4th_brigade_nz": {
+   "faction": 10,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_4th_guards_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 9,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_4th_marines": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_4tp": {
+   "faction": 8,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_503rd_motors": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_506th_airborne": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_507th_pir": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_50_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_50_infantry_regiment_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_511th_airborne": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_511th_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_511th_regiment_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_51e_regiment": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_51st_recon": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_51st_rifle_brigade": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_52_k": {
+   "faction": 4,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_54_jager_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_54th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_554th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 0,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_55th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_56th_recon": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_573rd_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_57mm_m1943": {
+   "faction": 4,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_57th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_58th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_5e_cuirassier": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5r_chasseurs": {
+   "faction": 6,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5th_bersaglieri": {
+   "faction": 7,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5th_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5th_brigade_blank": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_5th_legions_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5th_medical_battalion": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_5th_parachute_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_5th_rangers": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5th_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5th_sasebo_snlf": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_5th_wilno_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_60th_cavalry_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_60th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_61st_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_61st_kirkenes": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_62_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_62nd_armored_infantry": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_641st_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_641st_rifles_vet": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_64_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_64_panzergrenadier_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_654_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_66th_independent": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_676th_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_67th_baranovichi": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_6_pounder": {
+   "faction": 2,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_6th_airborne": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_6th_airlanding_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_6th_alpini_regiment": {
+   "faction": 7,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_6th_brigade_nz": {
+   "faction": 10,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_6th_brigade_nz_vet": {
+   "faction": 10,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_6th_infantry_brigade": {
+   "faction": 8,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_6th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_6th_infantry_regiment_usa": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_6th_infantry_regiment_usa_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_6th_marine_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_6th_motor_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_6th_motor_rifles_sov": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_6th_naval_brigade": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_70th_brigade": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_738_jager_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_73e_regiment_infanterie": {
+   "faction": 6,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_73rd_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_740th_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_74_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_74th_silesian_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_756th_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_75_mm_pack_howitzer": {
+   "faction": 5,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_75mm_field_artillery": {
+   "faction": 3,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_75mm_mountain_gun": {
+   "faction": 3,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_75th_rangers": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_75th_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_76mm_howitzer_1939": {
+   "faction": 4,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_76th_napoli": {
+   "faction": 7,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_77th_guards": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_77th_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_78th_steel_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_78th_yongsan": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_79th_infantry_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_7_schutzen": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_7_schutzen_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_7th_alpini": {
+   "faction": 7,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_7th_brigade_anzac": {
+   "faction": 10,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_7th_brigade_anzac_vet": {
+   "faction": 10,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_7th_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_7th_regiment_cam1": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_7th_scottish_borderers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_7tp": {
+   "faction": 8,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_80th_pasubio": {
+   "faction": 7,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_81_infanterie_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_83rd_naval_brigade": {
+   "faction": 4,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_845th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_84th_infantry": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_84th_infantry_cam1": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_85_pioneer_company": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_85mm_d44": {
+   "faction": 4,
+   "type": 7,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_866th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_87_grenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_88_mm_flak": {
+   "faction": 1,
+   "type": 7,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_89th_infantry": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_8e_tirailleurs_marocains": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_8th_cavalry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_8th_cavalry_regiment_blank": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_8th_marines": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_909th_roslavl": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_91st_astrakhan": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_92_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_92nd_naval_brigade": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_93rd_guards": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_93rd_messina": {
+   "faction": 7,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_957_volksgrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_95th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_95th_rifles_blank": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_96_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_97th_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_989_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_99th_infantry": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_99th_kholm": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_9th_bersaglieri": {
+   "faction": 7,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_9th_guards_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_a20_havoc": {
+   "faction": 5,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_a20_soviet": {
+   "faction": 4,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_a26_invader": {
+   "faction": 5,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_a5m4_claude": {
+   "faction": 3,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_a6m3_zeke": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_a_24_banshee": {
+   "faction": 5,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_a_36_apache": {
+   "faction": 5,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ace_of_spades": {
+   "faction": 1,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ace_of_spades_vet": {
+   "faction": 1,
+   "type": 6,
+   "cost": 6,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_adler_command_vehicle": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_aichi_b7a2": {
+   "faction": 3,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_aichi_d3a": {
+   "faction": 3,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_akita_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_albacore": {
+   "faction": 2,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_anzac_hurricane_ii_c_trop": {
+   "faction": 10,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_arado_ar_196": {
+   "faction": 1,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_argyllshire_highlanders": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_armored_car_home": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_armored_train": {
+   "faction": 4,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_avro_anson1": {
+   "faction": 2,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_b4_203mm_howitzer": {
+   "faction": 4,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_b6n_tenzan": {
+   "faction": 3,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_b_17": {
+   "faction": 5,
+   "type": 5,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_b_17_f": {
+   "faction": 5,
+   "type": 5,
+   "cost": 10,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_b_24": {
+   "faction": 5,
+   "type": 5,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_b_24_d": {
+   "faction": 5,
+   "type": 5,
+   "cost": 7,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_b_24_j": {
+   "faction": 5,
+   "type": 5,
+   "cost": 7,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_b_25_mitchell": {
+   "faction": 5,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_b_25h": {
+   "faction": 5,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_b_25h_cam1": {
+   "faction": 5,
+   "type": 5,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_b_26_bretagne": {
+   "faction": 6,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_b_26_marauder": {
+   "faction": 5,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_b_29_super_fortress": {
+   "faction": 5,
+   "type": 5,
+   "cost": 12,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_baltimore_mk_iii": {
+   "faction": 2,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_baluch_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_barracuda_21": {
+   "faction": 2,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_beaufighter_tf_mk_x": {
+   "faction": 2,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_beaufighter_vi_f": {
+   "faction": 2,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_bergmann_battalion": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_beriev_be_4": {
+   "faction": 4,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_big_red_one": {
+   "faction": 5,
+   "type": 6,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_black_prince": {
+   "faction": 2,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_black_watch": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_blenheim_mk_i": {
+   "faction": 2,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_blenheim_mk_iv": {
+   "faction": 2,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_bloch_mb_150": {
+   "faction": 6,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_bloody_eleventh": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_bloom_and_voss": {
+   "faction": 1,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_blue_and_gray": {
+   "faction": 5,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_blue_legion": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_bm_13n_us6": {
+   "faction": 4,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_breda_ba_65": {
+   "faction": 7,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_brewster_f2a": {
+   "faction": 5,
+   "type": 4,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_britain_25_pounder_home": {
+   "faction": 2,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_britain_promo1": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_british_buffalo": {
+   "faction": 2,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_british_sherman_firefly": {
+   "faction": 2,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_bryansk_irregulars": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_bt_7": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_bt_7_1937": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_bt_7_1937_vet": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_bt_7_cam1": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_buffs": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_c47_skytrain": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_c6n_saiun": {
+   "faction": 3,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_calliope": {
+   "faction": 5,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_cameronians": {
+   "faction": 2,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_cannone_da_47": {
+   "faction": 7,
+   "type": 7,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_caproni_ca_133": {
+   "faction": 7,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_cedar_division": {
+   "faction": 3,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_cedar_division_vet": {
+   "faction": 3,
+   "type": 6,
+   "cost": 6,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_char_b1_bis": {
+   "faction": 6,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_chesire_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_churchill": {
+   "faction": 2,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_churchill_mk_iii_avre": {
+   "faction": 2,
+   "type": 3,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_coastal_battalion_7": {
+   "faction": 9,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_coastal_gun": {
+   "faction": 2,
+   "type": 7,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_coastwatchers": {
+   "faction": 10,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_coldstream_guards": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_comet": {
+   "faction": 1,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_comet1": {
+   "faction": 2,
+   "type": 3,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_commandos": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_commandos_cam1": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_corsair_f4u": {
+   "faction": 5,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_corsair_f4u_1d": {
+   "faction": 5,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_cossack_cavalry": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_cromwell_mk_iv": {
+   "faction": 2,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_cruiser_mk_iii": {
+   "faction": 2,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_crusader_mk_ii": {
+   "faction": 2,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_cyclone_division": {
+   "faction": 5,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_cyclone_division_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 6,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_d4y_suisei": {
+   "faction": 3,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_daimler_mk_ii": {
+   "faction": 2,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_daimler_mk_ii_cam1": {
+   "faction": 2,
+   "type": 3,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_danuta": {
+   "faction": 8,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_defiant_mk_i": {
+   "faction": 2,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_detached_battalion_4": {
+   "faction": 9,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_devils_brigade": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_dewoitine_520": {
+   "faction": 6,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_dinah": {
+   "faction": 3,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_dinah_iii": {
+   "faction": 3,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_dingo_armored_car": {
+   "faction": 10,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_dornier_do_17": {
+   "faction": 1,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_dornier_do_18g": {
+   "faction": 1,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_dornier_do_217": {
+   "faction": 1,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_duck_us": {
+   "faction": 5,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_e13a_jake": {
+   "faction": 3,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_e7k": {
+   "faction": 3,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_east_surray_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_east_surray_regiment_cam1": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_f4f_3_wildcat": {
+   "faction": 5,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_f4f_3_wildcat_cam1": {
+   "faction": 5,
+   "type": 4,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_f4f_wildcat": {
+   "faction": 5,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_f4f_wildcat_cam1": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_f6f_hellcat_home": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fairey_battle_elit": {
+   "faction": 8,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_fallschirmjager": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_farman_222": {
+   "faction": 6,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_feldhernhalle_rifles": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fiat_br_20": {
+   "faction": 7,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_fiat_cr_32": {
+   "faction": 7,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_fiat_cr_42": {
+   "faction": 7,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fiat_g50": {
+   "faction": 7,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fiat_g55": {
+   "faction": 7,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fiat_g_50_fi": {
+   "faction": 9,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_fieseler_156": {
+   "faction": 1,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_fifth_ohio": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_finnish_boys": {
+   "faction": 9,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_flak_37_spg": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_flaming_matilda_anzac": {
+   "faction": 10,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_flammpanzer": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fokker_finland": {
+   "faction": 9,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_french_75": {
+   "faction": 6,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_french_expedition": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_french_expedition_campaign": {
+   "faction": 6,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_french_p_36": {
+   "faction": 6,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_frontier_force": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fukuoka_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fw189": {
+   "faction": 1,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fw_190": {
+   "faction": 1,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fw_190_f": {
+   "faction": 1,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fw_190_f8": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fw_190_ta_152": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_fw_190_ta_152_vet": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_fw_200_condor": {
+   "faction": 1,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_g4m1_betty": {
+   "faction": 3,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_garrison": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_gebirger_pionier_95": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_gifu_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_gladiator": {
+   "faction": 2,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_gladiator_escort": {
+   "faction": 2,
+   "type": 4,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_gordon_highlanders": {
+   "faction": 2,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_green_howards": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_grenadier_245": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_grenadier_245_blank": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_grenadier_guards": {
+   "faction": 2,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_grumman_goose": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_grumman_hellcat2": {
+   "faction": 5,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_h39_swg": {
+   "faction": 1,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_halifax": {
+   "faction": 2,
+   "type": 5,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_hampden": {
+   "faction": 2,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_hampshire_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_hayabusa": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_heinkel_he_111_waw": {
+   "faction": 1,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_heinkel_he_115_inv": {
+   "faction": 1,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_heinkel_he_219": {
+   "faction": 1,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_heinkel_he_59": {
+   "faction": 1,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_henschel_he_129": {
+   "faction": 1,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_henschel_hs_123": {
+   "faction": 1,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_henschel_hs_126": {
+   "faction": 1,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_himeji_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_himeji_regiment_cam1": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_hirosaki_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_hotchkiss_35": {
+   "faction": 6,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_hudson": {
+   "faction": 2,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_humber_mk_iv": {
+   "faction": 2,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_hummel": {
+   "faction": 1,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_hurricane": {
+   "faction": 2,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_hurricane_mk_ii_c_trop": {
+   "faction": 2,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_hurricane_mk_ii_c_trop_vet": {
+   "faction": 2,
+   "type": 4,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_hurricane_vs2": {
+   "faction": 2,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_i_15_chaika": {
+   "faction": 4,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_i_16_ishak": {
+   "faction": 4,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_i_stridsgruppan": {
+   "faction": 9,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ii_rmt": {
+   "faction": 6,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ilyushin_10": {
+   "faction": 4,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ilyushin_il_2": {
+   "faction": 4,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_infantry_regiment_11": {
+   "faction": 9,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_infantry_regiment_13": {
+   "faction": 9,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_infantry_regiment_2": {
+   "faction": 9,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_infantry_regiment_25": {
+   "faction": 9,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_infantry_regiment_36": {
+   "faction": 9,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_infantry_regiment_56": {
+   "faction": 9,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_infantry_regiment_61": {
+   "faction": 9,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_intel_fusiliers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_iosef_stalin_ii_1944": {
+   "faction": 4,
+   "type": 3,
+   "cost": 10,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_irish_guards": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_iron_division": {
+   "faction": 8,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_is_i": {
+   "faction": 4,
+   "type": 3,
+   "cost": 10,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_isu_152": {
+   "faction": 4,
+   "type": 3,
+   "cost": 9,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_italian_cavalry": {
+   "faction": 7,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_j1n1_gekko": {
+   "faction": 3,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_j2m_raiden": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_jade_division": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_jagdpanther": {
+   "faction": 1,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_jagdpanzer_iv": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_jager_battalion_2": {
+   "faction": 9,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_jager_regiment_75": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_japan_ki_100_goshiken": {
+   "faction": 3,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_japan_ki_67_peggy": {
+   "faction": 3,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_japan_promo1": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_jazz_band": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_jet_protoype_a": {
+   "faction": 1,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ju_87_b2": {
+   "faction": 1,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ju_87_stuka": {
+   "faction": 1,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ju_88_g6": {
+   "faction": 1,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_junkers_ju_188": {
+   "faction": 1,
+   "type": 5,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_junkers_ju_88": {
+   "faction": 1,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_kagoshima_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kanazawa_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_katalina": {
+   "faction": 4,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_katyusha": {
+   "faction": 4,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_katyusha_cam1": {
+   "faction": 4,
+   "type": 7,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_katzmann": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kawanishi_h6k": {
+   "faction": 3,
+   "type": 5,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_kawanishi_h8k": {
+   "faction": 3,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kawasaki_ki_10": {
+   "faction": 3,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ki_27_nate": {
+   "faction": 3,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ki_30_ann": {
+   "faction": 3,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ki_42_ii_ko": {
+   "faction": 3,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ki_44_tojo": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ki_45_dragon_slayer": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ki_45_dragon_slayer_vet": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_ki_49_donryu": {
+   "faction": 3,
+   "type": 5,
+   "cost": 9,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ki_51_sonia": {
+   "faction": 3,
+   "type": 5,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ki_61_hien": {
+   "faction": 3,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ki_61_i_tei": {
+   "faction": 3,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ki_61_tony": {
+   "faction": 3,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ki_83": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_ki_84_frank": {
+   "faction": 3,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kikka_jet": {
+   "faction": 3,
+   "type": 4,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_king_tiger_ii": {
+   "faction": 1,
+   "type": 3,
+   "cost": 12,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kingfisher_us": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kings_african_rifles": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kings_own_scottish": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_kofu_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kokuras_sword": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_kumamoto_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kumamoto_regiment_cam1": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_kurmark_aufklarungs": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_kurume_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kv_1": {
+   "faction": 4,
+   "type": 3,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kv_1_1941": {
+   "faction": 4,
+   "type": 3,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kv_1s": {
+   "faction": 4,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kv_85": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kv_ii": {
+   "faction": 4,
+   "type": 3,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kyoto_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_kyushu_j7w3": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_l4_grasshopper": {
+   "faction": 5,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_l6_40": {
+   "faction": 7,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_la_3": {
+   "faction": 4,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_la_decima": {
+   "faction": 7,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_la_division_leclerc": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_lancashire_fusiliers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_lancashire_fusiliers_cam1": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_lancaster": {
+   "faction": 2,
+   "type": 5,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_lancaster_biii": {
+   "faction": 2,
+   "type": 5,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_layforce": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_legion_pol": {
+   "faction": 8,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_les_terribles": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_light_anti_air_battery": {
+   "faction": 4,
+   "type": 7,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_light_detachment_15": {
+   "faction": 9,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_light_infantry": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_light_infantry_cam1": {
+   "faction": 4,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_list_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_london_irish_rifles": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_lovat_scouts": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_lublin_r_xiii": {
+   "faction": 8,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m10_a1": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_m10_destroyer": {
+   "faction": 5,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_m13_40": {
+   "faction": 7,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m16_halftrack": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m18_hellcat": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m1_155mm_long_tom": {
+   "faction": 5,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_m1_240mm_howitzer": {
+   "faction": 5,
+   "type": 7,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_m20_scout_car": {
+   "faction": 5,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m24_chaffee": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_m26_pershing": {
+   "faction": 5,
+   "type": 3,
+   "cost": 10,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m2a4": {
+   "faction": 5,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m36_destroyer": {
+   "faction": 5,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_m3_grant_brit": {
+   "faction": 2,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m3_lee_home": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m3_stuart": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m3_stuart_cam1": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_m3a3_honey_desert": {
+   "faction": 2,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m4_sherman": {
+   "faction": 5,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m4_sherman_flam": {
+   "faction": 5,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_m4a1": {
+   "faction": 5,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m4a1_sherman_tut": {
+   "faction": 5,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_m4a2": {
+   "faction": 5,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m5a1_stuart_tut": {
+   "faction": 5,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_m6": {
+   "faction": 5,
+   "type": 3,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m7_priest": {
+   "faction": 5,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m8_greyhound": {
+   "faction": 5,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_m8_howitzer": {
+   "faction": 5,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_macchi_c202": {
+   "faction": 7,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_macchi_c205": {
+   "faction": 7,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_macchi_c_200": {
+   "faction": 7,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_magnificent_seven": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_manchester_ia": {
+   "faction": 2,
+   "type": 5,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_maori_battalion": {
+   "faction": 10,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_marder_iii_h": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_marines": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_marines_cam1": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_mathilda_mk_ii": {
+   "faction": 2,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_matilda_mk_iv": {
+   "faction": 2,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_matilda_mk_iv_vet": {
+   "faction": 2,
+   "type": 3,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_matsue_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_matsumoto_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_maus": {
+   "faction": 1,
+   "type": 3,
+   "cost": 12,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_me_262_schwalbe": {
+   "faction": 1,
+   "type": 4,
+   "cost": 9,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_me_410_hornisse": {
+   "faction": 1,
+   "type": 4,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_me_bf_109_brothers": {
+   "faction": 1,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_me_bf_109_fin": {
+   "faction": 9,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_me_bf_109_g": {
+   "faction": 1,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_me_bf_109_v2": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_me_bf_110": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_me_bf_110_brothers": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_me_bf_110_waw": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_meteor": {
+   "faction": 2,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_middlesex_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_mig_3": {
+   "faction": 4,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_mikawa_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_mito_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_model_25": {
+   "faction": 3,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_mosquito": {
+   "faction": 2,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_mosquito_bomber": {
+   "faction": 2,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_mosquito_fighter": {
+   "faction": 2,
+   "type": 4,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_motorized_infantry": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ms_460": {
+   "faction": 6,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_murase_battalion": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_n1k1_kyofu": {
+   "faction": 3,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_nakajima_b5n": {
+   "faction": 3,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_nakajima_b5n2": {
+   "faction": 3,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_nara_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_nebelwerfer": {
+   "faction": 1,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_no1_commando": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_no43_commando": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_no_3_commando": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_no_46_commando": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_no_9_commando": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_obice_da_75_13": {
+   "faction": 7,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_oita_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_okayama_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_osaka_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ox_and_bucks": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_oxford": {
+   "faction": 2,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p1y2_kasho": {
+   "faction": 3,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p1y_ginga": {
+   "faction": 3,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p37los": {
+   "faction": 8,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p38_lightning": {
+   "faction": 5,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p38_lightning_raf": {
+   "faction": 10,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p39_airacobra": {
+   "faction": 5,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p40_kittyhawk": {
+   "faction": 2,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p40_warhawk": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p40n": {
+   "faction": 5,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p47d_25_waw": {
+   "faction": 5,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p47d_thunderbolt": {
+   "faction": 5,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p51_b": {
+   "faction": 5,
+   "type": 4,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p51_mustang": {
+   "faction": 5,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p_38_lightning_home": {
+   "faction": 5,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p_39_airacobra": {
+   "faction": 4,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p_40_k": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_p_40b_tomahawk": {
+   "faction": 4,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_p_61_black_widow": {
+   "faction": 5,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_pak_36": {
+   "faction": 1,
+   "type": 7,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_pak_36_fl": {
+   "faction": 9,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_pak_38_vs_2": {
+   "faction": 1,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_pak_40": {
+   "faction": 1,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panther": {
+   "faction": 1,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panther_a": {
+   "faction": 1,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panther_a_zimm": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panther_d_winter": {
+   "faction": 1,
+   "type": 3,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panzer_35_t": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_35_t_cam1": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_35_t_tut": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_35t_commander": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panzer_38_t": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_i_a": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_i_brothers": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panzer_i_brothers_vet": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_i_dak": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_ii_a": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_ii_a_cam1": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_ii_c": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_e": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_f": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_g_desert": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panzer_iii_h": {
+   "faction": 1,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_j": {
+   "faction": 1,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_j_early": {
+   "faction": 1,
+   "type": 3,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_j_late": {
+   "faction": 1,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_j_late_vet": {
+   "faction": 1,
+   "type": 3,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_iii_l": {
+   "faction": 1,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panzer_iv_f2": {
+   "faction": 1,
+   "type": 3,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panzer_iv_g": {
+   "faction": 1,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_panzer_iv_g_cam1": {
+   "faction": 1,
+   "type": 3,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_iv_h": {
+   "faction": 1,
+   "type": 3,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzer_iv_h_vet": {
+   "faction": 1,
+   "type": 3,
+   "cost": 7,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_panzer_iv_home": {
+   "faction": 1,
+   "type": 3,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panzerzug_6": {
+   "faction": 1,
+   "type": 3,
+   "cost": 9,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_pb2y_coronado": {
+   "faction": 5,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_pb4y_2_privateer": {
+   "faction": 5,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_pby_catalina": {
+   "faction": 5,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_pete": {
+   "faction": 3,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_petlyakov_pe_2": {
+   "faction": 4,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_petlyakov_pe_2ft": {
+   "faction": 4,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_polikarpov_po_2": {
+   "faction": 4,
+   "type": 5,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_polikarpov_po_2_ii": {
+   "faction": 4,
+   "type": 5,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_polish_hurricane": {
+   "faction": 8,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_polish_sherman": {
+   "faction": 8,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_potez_63_11": {
+   "faction": 6,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_pzl_11": {
+   "faction": 8,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_pzl_23_karas": {
+   "faction": 8,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_pzl_7": {
+   "faction": 8,
+   "type": 4,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_qf_40mm_mk_iii": {
+   "faction": 2,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_queens_own": {
+   "faction": 2,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_raaf_walrus": {
+   "faction": 10,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_raaf_walrus_vet": {
+   "faction": 10,
+   "type": 4,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_raf_ground_crew": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_raf_mitchell": {
+   "faction": 2,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_raf_mustang": {
+   "faction": 2,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_railway_gun_leopold": {
+   "faction": 1,
+   "type": 7,
+   "cost": 10,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_red_bull": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_red_devils": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_rnzaf_kittyhawk": {
+   "faction": 10,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_routed_troops": {
+   "faction": 12,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_royal_engineers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_royal_fusiliers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_royal_scots": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_royal_sussex": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_royal_sussex_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_royal_ulster_rifles": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_royal_west_kents": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ruffians": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_ryhma_susi": {
+   "faction": 9,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sabae_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sakura_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_salamander": {
+   "faction": 1,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sally": {
+   "faction": 3,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_sally_cam1": {
+   "faction": 3,
+   "type": 5,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_sapporo_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sb2c_helldiver": {
+   "faction": 5,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_sbd3_dauntless": {
+   "faction": 5,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sbd3_dauntless_cam1": {
+   "faction": 5,
+   "type": 5,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_sd_kfz222x": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sd_kfz_10_38": {
+   "faction": 1,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sdf": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_seabees": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_seaforth_highlanders": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_seagull": {
+   "faction": 5,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_seahawk": {
+   "faction": 5,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_semovente_75_18": {
+   "faction": 7,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sendai_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sexton": {
+   "faction": 2,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_shark_mk_iii": {
+   "faction": 2,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sherman_firefly_pl": {
+   "faction": 8,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sherwood_foresters": {
+   "faction": 2,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_shibata_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_shiden": {
+   "faction": 3,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_shoge_detachment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_short_sunderland": {
+   "faction": 2,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_short_wellington": {
+   "faction": 2,
+   "type": 5,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_sissi": {
+   "faction": 9,
+   "type": 6,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_sissiosasto_5d": {
+   "faction": 9,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_skua_mk_ii": {
+   "faction": 2,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_slashers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sm_79": {
+   "faction": 7,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_somoa_s35": {
+   "faction": 6,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sonia": {
+   "faction": 3,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_soviet_promo1": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_spitfire": {
+   "faction": 2,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_spitfire_mk_ii": {
+   "faction": 2,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_spitfire_mk_iia": {
+   "faction": 2,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_spitfire_mk_v_pol": {
+   "faction": 8,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_spitfire_v": {
+   "faction": 2,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_stirling": {
+   "faction": 2,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_stirling_mk_iii": {
+   "faction": 2,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_storm_division": {
+   "faction": 3,
+   "type": 6,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_stug_iii": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_stug_iii_g": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_stug_iii_g_fin": {
+   "faction": 9,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_stug_iii_g_schurzen": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_stug_iv": {
+   "faction": 1,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_stuka_brothers": {
+   "faction": 1,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_stuka_brothers_vet": {
+   "faction": 1,
+   "type": 5,
+   "cost": 4,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_sturm_brigade_rhodos": {
+   "faction": 1,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_sturmovik": {
+   "faction": 4,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sturmovik_pol": {
+   "faction": 8,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_stz_5_katyusha": {
+   "faction": 4,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_su_100": {
+   "faction": 4,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_su_152": {
+   "faction": 4,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_su_76": {
+   "faction": 4,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_su_85": {
+   "faction": 4,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sunrise_division": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_superman": {
+   "faction": 5,
+   "type": 6,
+   "cost": 0,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_swordfish": {
+   "faction": 2,
+   "type": 5,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_sykes_regulars": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t19_howitzer": {
+   "faction": 5,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t19_howitzer_cam1": {
+   "faction": 5,
+   "type": 7,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_t_26_fl": {
+   "faction": 9,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_28_pincer": {
+   "faction": 4,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_t_34": {
+   "faction": 4,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_34_76d": {
+   "faction": 4,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_34_85": {
+   "faction": 4,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_t_34_85_1944": {
+   "faction": 4,
+   "type": 3,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_34_85_1945": {
+   "faction": 4,
+   "type": 3,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_34_cam1": {
+   "faction": 4,
+   "type": 3,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_t_34_flame": {
+   "faction": 4,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_34_pol": {
+   "faction": 8,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_34eot": {
+   "faction": 4,
+   "type": 3,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_t_35_winter": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_t_60": {
+   "faction": 4,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_70": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_t_70eot": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_t_80": {
+   "faction": 4,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_takasagi_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tbf_avanger": {
+   "faction": 5,
+   "type": 5,
+   "cost": 8,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_tempest_mk_v": {
+   "faction": 2,
+   "type": 4,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_the_123s": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_american_guard": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_biscuit_boys": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_bleeders": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_deuce": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_the_glamour_boys": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_the_holy_boys": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_polar_bears": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_pompadours": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_professionals": {
+   "faction": 5,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_rangers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_silent_seventh": {
+   "faction": 10,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_silent_seventh_vet": {
+   "faction": 10,
+   "type": 6,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_the_tigers": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_thunder_division": {
+   "faction": 3,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_thunderbolt": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tiger_i": {
+   "faction": 1,
+   "type": 3,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tiger_i_e": {
+   "faction": 1,
+   "type": 3,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tiger_moth": {
+   "faction": 2,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tigercat": {
+   "faction": 5,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tks": {
+   "faction": 8,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_toyama_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_trento_division": {
+   "faction": 7,
+   "type": 6,
+   "cost": 8,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tropic_lightning": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tropic_lightning_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_tsu_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_tsuruga_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_tupolev_sb_2": {
+   "faction": 4,
+   "type": 5,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_tupolev_tb_3": {
+   "faction": 4,
+   "type": 5,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tupolev_tu_2": {
+   "faction": 4,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type94_tk": {
+   "faction": 3,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type94_tk_cam1": {
+   "faction": 3,
+   "type": 3,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_type_1_37mm": {
+   "faction": 3,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_type_1_chi_he": {
+   "faction": 3,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_type_3_chi_nu": {
+   "faction": 3,
+   "type": 3,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_4": {
+   "faction": 3,
+   "type": 7,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_4_chi_to": {
+   "faction": 3,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_88_aa_gun": {
+   "faction": 3,
+   "type": 7,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_89": {
+   "faction": 3,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_type_92_105mm_field_gun": {
+   "faction": 3,
+   "type": 7,
+   "cost": 5,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_type_92_jyu_shokasa": {
+   "faction": 3,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_93": {
+   "faction": 3,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_93_cam1": {
+   "faction": 3,
+   "type": 3,
+   "cost": 1,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_type_95": {
+   "faction": 3,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_96_25mm_aa_gun": {
+   "faction": 3,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_type_97": {
+   "faction": 3,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_97_cam1": {
+   "faction": 3,
+   "type": 3,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_type_97_kai": {
+   "faction": 3,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_type_97_te_ke": {
+   "faction": 3,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_type_98_ke_ni": {
+   "faction": 3,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_typhoon_mk_ib": {
+   "faction": 2,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_universal_carrier": {
+   "faction": 2,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_us_signal_corps": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_usa_promo1": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_usaaf_spitfire_ix": {
+   "faction": 5,
+   "type": 4,
+   "cost": 7,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_utsunomiya_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_uusimaa_regiment": {
+   "faction": 9,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_valentine_mk_ii": {
+   "faction": 2,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_valentine_mk_iii": {
+   "faction": 2,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_valentine_mk_iii_cam1": {
+   "faction": 2,
+   "type": 3,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_vildebeest": {
+   "faction": 2,
+   "type": 5,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_wakamatsu_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_welsh_guards": {
+   "faction": 2,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_welsh_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_wespe_desert": {
+   "faction": 1,
+   "type": 7,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_whirlwind": {
+   "faction": 2,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_white_guard": {
+   "faction": 9,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_windhund_division": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_winter_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_wirbelwind": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_wolfhounds": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_wolfhounds_vet": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_wolves_of_tuscany": {
+   "faction": 7,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_yak_3": {
+   "faction": 4,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_yak_7": {
+   "faction": 4,
+   "type": 4,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_yak_9": {
+   "faction": 4,
+   "type": 4,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_yak_9_pl": {
+   "faction": 8,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_yamagata_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_yokosuka_e14y": {
+   "faction": 3,
+   "type": 4,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_zaza_division": {
+   "faction": 8,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_zero": {
+   "faction": 3,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_zero_a6m2_21": {
+   "faction": 3,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 1
+  },
+  "card_unit_zero_blank": {
+   "faction": 3,
+   "type": 4,
+   "cost": 5,
+   "active": 0,
+   "reserved": 0
+  }
+ }
+}

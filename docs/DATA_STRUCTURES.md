@@ -152,6 +152,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `recent_pub`, `plays`, `pub_seen_all`, `gen_vis`, `order_src`, `seen_names`, `sig_prev`, `spawn_events` | 归因用的中间状态 |
 | `reserve_mode`, `reserve_evidence` | 预备模式判定（同时写全局 `g_reserve_mode`） |
 | `dead`, `dead_ids[2]`, `attach_turn` | 被消灭的单位 `DeadUnit{id, side(左右下标), name, turn, grants, stripped}`（来自 `Snapshot.destroyed`，`turn = -1` 为接入前；`name` 只取 `seen_names`），消灭时身上的授予亡计一并拷下 |
+| `ops`, `ops_prev`, `ops_unsure` | 我方场上豹式坦克 A 型 防磁装甲型的本局行动次数（`track_ops`：移至前线 + 攻击次数增量；回到手牌 / 牌库清零），乌拉尔类卡牌用它算目标花费 |
 | `dr_grants`, `dr_stripped`, `dr_board_prev`, `dr_pending`, `dr_unresolved`, `dr_gen_zero` | 本局授予的亡计（`DrGrant{src, turn, twice, nation}`，按 `kDrGrantCards` 登记）；从场上回到手牌 / 牌库时清除。指定目标的授予等打出牌的 `target`，约 3 秒读不到记入 `dr_unresolved`。`track_deaths` 每帧更新 |
 
 `Origin`：`ORIGIN_UNKNOWN` 0 · `ORIGIN_DECK` 1 · `ORIGIN_DECK_GUESS` 2（中途接入、基线不精确）· `ORIGIN_GENERATED` 3；`origin_of(id)` 主要看 id 规则。
@@ -191,7 +192,13 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `HandSlot`（`opp_hand_slots`，按对方手牌顺序）：`{id, name, why, gen, src, turn, wx}`；`name` 空 = 未知。
 - `HandGroup`（`group_hand`）：`kind` = `HG_UNKNOWN` 未知卡牌 ×N · `HG_NAMED` 明置的卡牌（同名合并）· `HG_DERIVED` 由来源卡 A 衍生（按来源 + 天气系别合并）。
 - `OvData`（`ov_collect`）：`in_match`、`hand`、`hand_groups`、`my_rows` / `opp_rows`（`OvRow`：`SECTION` / `CARD` / `NOTE`，带 `badge` / `card` / `name` / `sub` / `right` / `count`）、
-  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 / 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）。
+  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 / 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）、`last[2]`（`LastDeadInfo`，0 我方 1 对方）、`upg`（`UpgradeInfo`）。
+- `LastDeadInfo`（`last_dead_info(v, tr, side)`，side 为左右下标）：`count`、上一个单位 `id/name/turn`（`id = -1` 还没有，`name` 空 = 卡名未知）、
+  上一个陆军 `gid/gname/gturn`（`gid == id` 表示同一个）、`ground_unsure`（之后还有卡名未知的单位被消灭）。来自 `MatchTracker.dead`（消灭顺序）。
+- `UpgradeInfo`（`upgrade_info(v, tr)`）：我方手牌里每种乌拉尔类来源卡一段 `UpgradeSection{src, delta, faction, result_type, target_type, targets}`；
+  `UpgradeTarget{id, name, front, cost, extra, cost_unsure, nation, cands}` 是我方场上（支援阵线 + 前线，不含总部卡）能被指向的单位（类型符合 `target_type`），`cost` 为结算花费 = 卡面花费 + `extra`（豹式防磁自身加的费，`cost_unsure` = 可能偏少；-1 = 不在 `kPoolUnits`），
+  `nation` = 候选国家（`faction` -1 时同目标），`cands` = 该国家、类型 `result_type`（0 任意）、卡面花费 `cost + delta` 的可获得单位
+  （空 = 衍生池不合法）。`upgrade_pool` 按（国家, 类型, 花费, 含 reserved）缓存。`upgrade_title` = 窗口标题（只列手牌里有的卡）。
 - `UprisingInfo{relevant, total, side[2]}`：本局被消灭的波兰单位（双方）。`DrSummary`：步兵第七十三联队的窗口（`from_turn`）、
   `rows`（`DrEntry{id, name, turn, lines(DrLine{text, src}), extra}`，`src` 空 = 卡面自带）、`triggers`、`doubled` / `matsumoto` / `oita`、`unresolved`、`pre_attach`。
 - `OvWin`：持久 `fx` / `fy` / `fh`（游戏客户区比例，<0 = 默认）+ 运行时滚动、屏幕矩形、DIB、拖动区。

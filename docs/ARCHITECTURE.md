@@ -14,13 +14,14 @@ app_cpp/
   reader.hpp            读取层（namespace kards）。只依赖 Win32 + bcrypt，不含任何界面 / 记牌逻辑
   main.cpp              其余全部：卡牌数据查询、信息隔离、记牌、对局记录、轮询线程、主窗口、悬浮窗、自检 / 诊断入口
   card_titles.inc       生成：kCardTitles[]（内部名 → 中文名），main.cpp 直接 #include
-  card_details.inc      生成：kCardDetails[] / kCardKeys[] / kCardGens[] / kReservedCards[]
+  card_details.inc      生成：kCardDetails[] / kCardKeys[] / kCardGens[] / kReservedCards[] / kPoolUnits[] / kUpgradeSources[]
   gen_data_inc.py       data/*.json → 两个 .inc
   build.cmd             构建入口：vswhere 定位 MSVC → cmake --preset（定义在仓库根 CMakeLists.txt / CMakePresets.json）
   app_version.h.in      版本号模板，CMake 生成 build/<preset>/generated/app_version.h
   tools/                一次性数据提取脚本（结果已提交，构建不需要）
     extract_card_details.py   cards.db + kards-reverse → card_details.json / generators.json 底稿
     extract_generators.py     card_data.json（游戏导出）→ 校正 card_details.json 数值、改写 generators.json、写 reserved.json / converters.json
+    extract_unit_pool.py      card_data.json → unit_pool.json（单位卡池 + 乌拉尔类来源卡的目标 / 候选规则）
     kismet.py                 UE5 蓝图字节码（EExprToken）反汇编
     kismet_pools.py           解释 GetAllActiveStaticCards 循环体，算候选池（PoolFinder / spawn_info）
     fill_card_art.py          网站卡面 AVIF → assets/cards/*.png（只补缺失）
@@ -98,8 +99,8 @@ app_cpp/
 | `// ---- 主窗口 / 游戏内叠加层共用的汇总` | `OppDeckSummary` / `opp_deck_summary`, `HandSlot` / `opp_hand_slots`, `HandGroup` / `group_hand` | **主窗口与悬浮窗的共同数据源**，改显示内容优先改这里 |
 | `draw` | | 主窗口整帧绘制（持 `g.mtx`） |
 | `save_png` | | 离屏渲染输出 |
-| `// ---- 局内计数（悬浮窗用）` | `opp_ally_info`, `board_threat`, `mine_has` / `opp_played` / `opp_nation`, `UprisingInfo` / `uprising_info`, `active_lr`, `DrSummary` / `deathrattle_summary` | 盟国、场攻、起义、步兵第七十三联队的汇总 |
-| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_atk` / `ov_paint_fat`（场攻 / 疲劳）, `ov_small_head`, `ov_paint_uprising`, `ov_paint_d73` / `ov_d73_measure`（七十三联队）, `kOvCats` / `g_ov_cat` / `draw_overlay_page`（设置页分类栏）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
+| `// ---- 局内计数（悬浮窗用）` | `opp_ally_info`, `board_threat`, `mine_has` / `opp_played` / `opp_nation`, `UprisingInfo` / `uprising_info`, `active_lr`, `DrSummary` / `deathrattle_summary`, `LastDeadInfo` / `last_dead_info`, `pool_unit` / `upgrade_source` / `upgrade_pool` / `UpgradeInfo` / `upgrade_info` / `upgrade_title`, `unit_type_zh` | 盟国、场攻、起义、步兵第七十三联队、上一个阵亡、乌拉尔类卡牌候选的汇总 |
+| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_atk` / `ov_paint_fat`（场攻 / 疲劳）, `ov_small_head`, `ov_paint_uprising`, `ov_paint_d73` / `ov_d73_measure`（七十三联队）, `ov_paint_last`（上一个阵亡）, `ov_paint_upgrade` / `ov_upgrade_measure`（乌拉尔类卡牌）, `kOvCats` / `g_ov_cat` / `draw_overlay_page`（设置页分类栏）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
 | `// ---- wndproc` | `button_at`, `logical`, `wndproc` | 主窗口消息 |
 | `wmain` | | 命令行分支 → 初始化目录 / GDI+ → 窗口 + 线程 |
 

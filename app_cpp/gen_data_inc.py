@@ -56,6 +56,7 @@ DETAILS_JSON = os.path.join(HERE, "data", "card_details.json")
 GENS_JSON = os.path.join(HERE, "data", "generators.json")
 RESERVED_JSON = os.path.join(HERE, "data", "reserved.json")
 CONVERTERS_JSON = os.path.join(HERE, "data", "converters.json")
+UNIT_POOL_JSON = os.path.join(HERE, "data", "unit_pool.json")
 DST_DETAILS = os.path.join(HERE, "card_details.inc")
 
 
@@ -158,6 +159,30 @@ def gen_details() -> None:
         L.append('"",')
     L.append("};")
     L.append("inline constexpr size_t kReservedCardsCount = %d;" % len(reserved))
+    # 单位卡池（tools/extract_unit_pool.py）：乌拉尔类卡牌（乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾）的候选按目标单位运行时过滤。
+    # faction = EFactionEnum；type = ETypeEnum；cost = 卡面花费；active = 在 GetAllActiveStaticCards 里；按 id 排序
+    pool = json.load(open(UNIT_POOL_JSON, encoding="utf-8")) if os.path.isfile(UNIT_POOL_JSON) else {}
+    units, sources = pool.get("units", {}), pool.get("sources", {})
+    L.append("struct PoolUnit { const char* id; int faction; int type; int cost; int active; int reserved; };")
+    L.append("inline constexpr PoolUnit kPoolUnits[] = {")
+    for k in sorted(units):
+        u = units[k]
+        L.append("{%s, %d, %d, %d, %d, %d}," % (c_str(k), u["faction"], u["type"], u["cost"], u["active"], u["reserved"]))
+    if not units:
+        L.append('{"", 0, 0, 0, 0, 0},')
+    L.append("};")
+    L.append("inline constexpr size_t kPoolUnitsCount = %d;" % len(units))
+    L.append("// 乌拉尔类来源卡：消灭 1 个友方单位（target_type：0 任意，否则 ETypeEnum），随机加入 1 个")
+    L.append("// 花费 = 目标花费 + delta、国家 = faction（-1 同目标）、类型 = result_type（0 任意单位）的单位；reserved = 来源卡自己是否 reserved")
+    L.append("struct UpgradeSource { const char* id; int delta; int faction; int result_type; int target_type; int reserved; };")
+    L.append("inline constexpr UpgradeSource kUpgradeSources[] = {")
+    for k in sorted(sources):
+        r = sources[k]
+        L.append("{%s, %d, %d, %d, %d, %d}," % (c_str(k), r["delta"], r["faction"], r["result_type"], r["target_type"], r["reserved"]))
+    if not sources:
+        L.append('{"", 0, 0, 0, 0, 0},')
+    L.append("};")
+    L.append("inline constexpr size_t kUpgradeSourcesCount = %d;" % len(sources))
     with open(DST_DETAILS, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     print("details:", len(details), "generators:", len(gens), "->", DST_DETAILS)
