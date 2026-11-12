@@ -41,9 +41,11 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本
   `WINSDK_VER` 与 `CMakeLists.txt` 的 `KARDS_MSVC_VERSION` 同步改）。VS 2022 17.14 默认就是 14.44；
   VS 2026 要在 VS Installer 里加装“MSVC v143 - VS 2022 C++ x64/x86 生成工具(v14.44)”。用错编译器时 CMake 配置报错；
   刚换过工具集要删掉 `build\<preset>\` 再构建。
-- Release 用 `/Brepro` 可重现构建：同一提交在本地和 CI 编出的 `KardsReplica.exe` 逐字节相同，可用 SHA-256 比对。
-- 已在 VS 开发者命令行（`vcvars64.bat 10.0.26100.0 -vcvars_ver=14.44`）里时也可直接
-  `cmake --preset release`、`cmake --build --preset release`、`ctest --preset release`、`cpack --preset release`。
+- **可重现构建**：同一提交在本地和 CI 编出的 `KardsReplica.exe` 逐字节相同，可用 SHA-256 比对。做法是 Release 加 `/Brepro`
+  （去时间戳），并且 `build.cmd` 构建期间用 `subst` 把仓库临时挂到 `K:\`、从 `K:\` 构建、结束后卸载——MSVC 的输出受源码
+  路径长度影响（`/pathmap` 也消不掉），必须固定路径。`K:` 被别的东西占用时 `build.cmd` 报错退出；构建被中断留下的
+  `K:` 映射（指向本仓库）下次会复用并清理。
+- 因为构建目录是从 `K:\` 配置的，**统一用 `build.cmd`**，不要在仓库原路径下直接运行 `cmake --preset`（会报源码目录不匹配）。
 - 中间文件在 `build\<preset>\`，exe 仍输出到 `app_cpp\bin\`。
 - `card_titles.inc` / `card_details.inc` 已提交。装了 Python 3 时，`data/*.json` 或 `gen_data_inc.py` 一改，
   构建会自动重新生成；没有 Python 时直接用已提交的版本。

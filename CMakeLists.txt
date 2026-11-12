@@ -19,7 +19,7 @@ endif()
 set(KARDS_MSVC_VERSION 19.44)
 if(NOT CMAKE_CXX_COMPILER_VERSION MATCHES "^${KARDS_MSVC_VERSION}\\.")
     message(FATAL_ERROR "编译器是 cl ${CMAKE_CXX_COMPILER_VERSION}，要求 ${KARDS_MSVC_VERSION}.x（MSVC 14.44）。"
-                        "用 app_cpp\\build.cmd 构建；若刚换过工具集，删除 ${CMAKE_BINARY_DIR} 后重试")
+                        "用 app_cpp\\build.cmd 构建；若刚换过工具集，删除 build 下对应目录后重试")
 endif()
 message(STATUS "cl ${CMAKE_CXX_COMPILER_VERSION}, Windows SDK $ENV{WindowsSDKVersion}")
 
@@ -78,7 +78,10 @@ set_target_properties(KardsReplica PROPERTIES
 target_compile_definitions(KardsReplica PRIVATE UNICODE _UNICODE)
 target_compile_options(KardsReplica PRIVATE /utf-8 /EHsc /W3 /WX)   # /W3 已清零，警告即错误（/W4 另有约 47 条，多为变量遮蔽，待清理）
 target_link_options(KardsReplica PRIVATE /ENTRY:wmainCRTStartup)
-# 可重现构建：去掉 obj / exe 里的时间戳，同源码 + 同工具链 → 同哈希（本地与 CI 可比对）。Debug 用增量链接，不加
+# 可重现构建：同源码 + 同工具链 + 同路径 → 同哈希（本地与 CI 可比对）。Debug 用增量链接，不加。
+#   /Brepro  去掉 obj / exe 里的时间戳
+#   同路径   MSVC 的输出受源码路径影响（路径长度会改变符号排列，/pathmap 也消不掉），
+#            所以 build.cmd 总是把仓库 subst 到 K:\ 再构建
 target_compile_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
 target_link_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
 target_link_libraries(KardsReplica PRIVATE
