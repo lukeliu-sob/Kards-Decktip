@@ -47,6 +47,18 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本
   配置时检查与本文件顶部“当前版本”一致。
 - 离线数据工具的 Python 依赖见 `requirements.txt`（只有 `tools/fill_card_art.py` 需要 Pillow）。
 
+## 需求与发版
+
+- 新需求 / 已知问题登记到 [docs/BACKLOG.md](docs/BACKLOG.md)，做完把“完成版本”填成“未发布”，
+  并在 [CHANGELOG.md](CHANGELOG.md) 的“未发布”段加一条。
+- 发版：
+  ```cmd
+  python app_cpp\tools\bump_version.py 2.7     改 CMakeLists / README / CHANGELOG / BACKLOG（先加 --dry-run 预览）
+  app_cpp\build.cmd package                   构建 + 自检 + 打包 → dist\记牌器V2.7.zip
+  git commit -am "V2.7：..." && git tag v2.7
+  ```
+  `bump_version.py` 会拒绝不大于当前的版本号、README 与 CMake 不一致、“未发布”段为空的情况。
+
 ## 目录
 
 ```
@@ -56,10 +68,9 @@ Kards-Decktip/
   CMakeLists.txt            构建定义（版本号、.inc 生成、自检测试、发布包）
   CMakePresets.json         release / debug 预设（Ninja + MSVC）
   requirements.txt          离线数据工具的 Python 依赖
-  CMakeLists.txt            构建定义（版本号、.inc 生成、自检测试、发布包）
-  CMakePresets.json         release / debug 预设（Ninja + MSVC）
-  requirements.txt          离线数据工具的 Python 依赖
+  CHANGELOG.md              更新日志（每个版本面向用户的变化，发布说明取自这里）
   docs/README.md            文档索引（按要做的事找文档）
+  docs/BACKLOG.md           需求池（登记 / 状态 / 完成版本）
   docs/ARCHITECTURE.md      代码地图：分节、线程 / 锁、数据流、常见改动落点
   docs/DATA_STRUCTURES.md   核心结构体、side 下标约定、卡牌 id 规则
   docs/DATA_FORMATS.md      data/*.json、.inc、snapshot.json、overlay.ini 等文件格式
@@ -80,6 +91,7 @@ Kards-Decktip/
     build.cmd               构建入口：定位 MSVC 后调用 CMake 预设（release / debug / test / package）
     app_version.h.in        版本号头文件模板（CMake 生成 app_version.h）
     data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json（sources.json 为遗留，未使用）
+    tools/bump_version.py   发版：推进版本号（CMakeLists / README / CHANGELOG / BACKLOG 一起改）
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
                             （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）
     assets/cards/           2,213 张卡图（128×128 PNG，运行时读取）

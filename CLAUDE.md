@@ -15,7 +15,9 @@ KARDS（UE5 卡牌游戏）对局记牌器：Windows 单文件 C++ 程序，只�
 | `docs/DATA_STRUCTURES.md` | `Snapshot` → `TrackerView` → `MatchTracker` / `MatchRecorder` → 界面汇总的字段与不变量；**四套 side 下标约定**、牌区编码、卡牌 id 与卡名规则 |
 | `docs/DATA_FORMATS.md` | `data/*.json`、生成的 `.inc`、`--dump-card-data` 导出、`live/snapshot.json`（schema 3）、`overlay.ini`、对局记录 jsonl |
 | `docs/MAINTENANCE.md` | 读取层事实：门禁 / 特征码、非标准 FField 布局、偏移、枚举、对局字段语义、蓝图字节码候选池、预备模式 |
-| `README.md` | 用户视角的功能说明、命令行诊断参数表、对局记录事件定义 |
+| `README.md` | 用户视角的功能说明、命令行诊断参数表、对局记录事件定义；构建、需求与发版流程 |
+| `docs/BACKLOG.md` | 需求池（编号 `B-xxx`、优先级、状态、完成版本） |
+| `CHANGELOG.md` | 更新日志（按版本记录面向用户的变化，顶部“未发布”段） |
 
 文档里给的是符号名和代码分节注释（如 `// ---- tracker filter`），不是行号——用 Grep 定位。改了结构体、文件格式或分节后同步更新对应文档。
 
@@ -103,4 +105,11 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 
 - 当前版本写在两处：`CMakeLists.txt` 的 `project(KardsReplica VERSION x.y)`（生成 `app_version.h` → `main.cpp` 的 `APP_VERSION`，侧栏底部显示）
   和 `README.md` 顶部“当前版本”；两处不一致时 CMake 配置直接报错。发布包用 `app_cpp\build.cmd package` 生成 `dist\记牌器V2.x.zip`。
-- 完成一项面向用户的功能 / 修复后，汇报时提示用户是否推进版本号（如 V2.4 → V2.5），给出建议的新版本号；用户同意后再同时改这两处，不要自行改版本号。
+- 完成一项面向用户的功能 / 修复后，汇报时提示用户是否推进版本号（如 V2.4 → V2.5），给出建议的新版本号；用户同意后再
+  运行 `python app_cpp/tools/bump_version.py <新版本>`（一起改 CMakeLists / README / CHANGELOG / BACKLOG），不要自行改版本号，也不要手改这几处。
+
+## 需求与更新日志
+
+- 用户提出新需求 / 报告问题时，先在 `docs/BACKLOG.md` 末尾登记一行（编号顺延，状态“待办”）；开工改“进行中”。
+- 做完：BACKLOG 该行改“已完成”、完成版本填“未发布”，并在 `CHANGELOG.md`“未发布”段按“新增 / 改进 / 修复 / 开发”加一条；
+  与代码改动放在同一个提交里。只影响构建 / 文档 / 工具的改动归“开发”。
