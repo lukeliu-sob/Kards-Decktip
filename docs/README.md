@@ -20,5 +20,6 @@
 - 改主窗口 / 悬浮窗 → ARCHITECTURE.md 第 5 / 6 节
 - 加对局记录事件 → DATA_STRUCTURES.md 第 5 节（`MatchRecorder`）+ README“对局记录”
 - 加卡牌数据 / 卡图 → DATA_FORMATS.md 第 1 节 + MAINTENANCE.md 第 5 节
-- 构建 / 打包 / 发版 → README“构建”“需求与发版”（`build.cmd`、`bump_version.py`）
+- 构建 / 打包 / 发版 → README“构建”“需求与发版”（`build.cmd`、`bump_version.py`）；发版后核对草稿 Release 的 exe 哈希与本地一致
+- 升级编译器 / VS 2022 → 仓库根 `toolchain.ini` 顶部注释 + README“构建”（本机 VS 2022 不要单独更新）
 - 接到新需求 → BACKLOG.md 登记 → 做完填“未发布”并写 CHANGELOG“未发布”段

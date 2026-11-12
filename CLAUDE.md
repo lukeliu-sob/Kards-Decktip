@@ -36,6 +36,9 @@ app_cpp\bin\KardsReplica.exe --demo       合成数据预览界面，不需要�
 - 工具链锁定在 `toolchain.ini`（唯一来源，纯 ASCII；VS 2022 Build Tools 17.14.45 / MSVC 14.44 / cl 19.44.35230 / SDK 10.0.26100.0），
   `build.cmd`、CMake、CI 都读它；cl 补丁号不符时 CMake 只警告（`KARDS_STRICT_TOOLCHAIN=1` 时报错）。Release 加 `/Brepro`，且 `build.cmd` 构建时把仓库 `subst` 到 `K:\`
   （MSVC 输出受源码路径长度影响），本地与 CI 的 exe SHA-256 相同。只用 `build.cmd` 构建，不要在原路径直接跑 `cmake --preset`。
+- **本机 VS 2022 不要单独更新**（17.14 约两周一个服务更新，cl 补丁号会变）。升级工具链：本地更新 VS 2022 → `build.cmd` 看 CMake 打印的 cl 版本 →
+  改 `toolchain.ini` 的 `VS_VERSION` / `VS_BUILD` / `CL_VERSION` / `VS_BOOTSTRAPPER`（固定版本安装程序见微软 VS 2022 发布历史页）→
+  手动“发版预演”确认 CI 哈希与本地一致 → 提交。改工具链相关代码时不要绕开这个文件另写版本号。
 - CI：`.github/workflows/ci.yml`（windows-2022，带 VS 2022；windows-2025 已是 VS 2026）。push / PR 用镜像工具链跑 `build.cmd test` 并检查 `.inc` 已提交；`v*` tag
   （或手动“发版预演”）按 `toolchain.ini` 装锁定版本 Build Tools，严格模式 `build.cmd package`，tag 时建草稿 Release。
   推送前先在本地跑 `build.cmd test`。
@@ -113,6 +116,8 @@ assets/cards_by_set/*.avif + assets/db/cards.db
   和 `README.md` 顶部“当前版本”；两处不一致时 CMake 配置直接报错。发布包用 `app_cpp\build.cmd package` 生成 `dist\记牌器V2.x.zip`。
 - 完成一项面向用户的功能 / 修复后，汇报时提示用户是否推进版本号（如 V2.4 → V2.5），给出建议的新版本号；用户同意后再
   运行 `python app_cpp/tools/bump_version.py <新版本>`（一起改 CMakeLists / README / CHANGELOG / BACKLOG），不要自行改版本号，也不要手改这几处。
+- 发版流程：`bump_version.py` → 本地 `build.cmd package` 并实测 → 提交 → 推送 `v*` tag → CI 建草稿 Release →
+  核对草稿里的 exe SHA-256 与本地测过的 `app_cpp\bin\KardsReplica.exe` 一致 → 由用户在 GitHub 上点发布（不要替用户发布）。
 
 ## 需求与更新日志
 
