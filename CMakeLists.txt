@@ -14,14 +14,33 @@ if(NOT MSVC)
     message(FATAL_ERROR "只支持 MSVC（cl.exe）")
 endif()
 
-# ---- 锁定工具链：本地与 CI 必须同一编译器，Release exe 才能逐字节一致（与 build.cmd 的 MSVC_VER 同步）
-# MSVC 工具集 14.44（v143）= cl 19.44。换工具集时 build/<preset> 里缓存了旧编译器路径，要删掉该目录重新配置。
-set(KARDS_MSVC_VERSION 19.44)
-if(NOT CMAKE_CXX_COMPILER_VERSION MATCHES "^${KARDS_MSVC_VERSION}\\.")
-    message(FATAL_ERROR "编译器是 cl ${CMAKE_CXX_COMPILER_VERSION}，要求 ${KARDS_MSVC_VERSION}.x（MSVC 14.44）。"
+# ---- 锁定工具链：版本来自仓库根 toolchain.ini（build.cmd / CI 也读它）
+#   cl 主次版本（19.44 = MSVC 14.44）不符 → 报错；
+#   补丁号与 CL_VERSION 不符 → 警告（日常开发照常，但 exe 哈希会与 CI 发版不同）；
+#   环境变量 KARDS_STRICT_TOOLCHAIN=1（CI 发版）时补丁号不符也报错。
+# 换工具集时 build/<preset> 里缓存了旧编译器路径，要删掉该目录重新配置。
+set(_tc_file ${CMAKE_CURRENT_SOURCE_DIR}/toolchain.ini)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_tc_file})
+file(STRINGS ${_tc_file} _tc_line REGEX "^CL_VERSION=")
+string(REGEX REPLACE "^CL_VERSION=([0-9.]+).*" "\\1" KARDS_CL_VERSION "${_tc_line}")
+if(NOT KARDS_CL_VERSION MATCHES "^([0-9]+\\.[0-9]+)\\.[0-9]+$")
+    message(FATAL_ERROR "toolchain.ini 缺少 CL_VERSION=主.次.补丁")
+endif()
+set(_cl_major_minor ${CMAKE_MATCH_1})
+if(NOT CMAKE_CXX_COMPILER_VERSION MATCHES "^${_cl_major_minor}\\.")
+    message(FATAL_ERROR "编译器是 cl ${CMAKE_CXX_COMPILER_VERSION}，要求 ${_cl_major_minor}.x（见 toolchain.ini）。"
                         "用 app_cpp\\build.cmd 构建；若刚换过工具集，删除 build 下对应目录后重试")
 endif()
-message(STATUS "cl ${CMAKE_CXX_COMPILER_VERSION}, Windows SDK $ENV{WindowsSDKVersion}")
+if(NOT CMAKE_CXX_COMPILER_VERSION MATCHES "^${KARDS_CL_VERSION}(\\.|$)")
+    set(_tc_msg "cl ${CMAKE_CXX_COMPILER_VERSION} 与 toolchain.ini 锁定的 ${KARDS_CL_VERSION} 补丁号不同："
+                "能正常构建，但 exe 哈希会与 CI 发版的不同。对齐方法见 toolchain.ini 顶部注释")
+    if("$ENV{KARDS_STRICT_TOOLCHAIN}" STREQUAL "1")
+        message(FATAL_ERROR ${_tc_msg})
+    else()
+        message(WARNING ${_tc_msg})
+    endif()
+endif()
+message(STATUS "cl ${CMAKE_CXX_COMPILER_VERSION}（锁定 ${KARDS_CL_VERSION}）, Windows SDK $ENV{WindowsSDKVersion}")
 
 set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/app_cpp)
 set(APP_VERSION_TEXT "V${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")

@@ -35,13 +35,16 @@ app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest
 app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本>.zip（只含 exe 与 assets/cards）
 ```
 
-- 需要 Visual Studio 2022 及以上（Build Tools 即可），勾选“使用 C++ 的桌面开发”和“适用于 Windows 的 C++ CMake 工具”
-  （后者自带 CMake 与 Ninja）。`build.cmd` 用 `vswhere` 自动定位，任何版本 / 安装路径都可以。
-- **工具链锁定为 MSVC 14.44（v143）+ Windows SDK 10.0.26100.0**，与 CI 相同（`build.cmd` 的 `MSVC_VER` /
-  `WINSDK_VER` 与 `CMakeLists.txt` 的 `KARDS_MSVC_VERSION` 同步改）。VS 2022 17.14 默认就是 14.44；
-  VS 2026 要在 VS Installer 里加装“MSVC v143 - VS 2022 C++ x64/x86 生成工具(v14.44)”。用错编译器时 CMake 配置报错；
+- 需要 **Visual Studio 2022 Build Tools 17.14**，组件：“MSVC v143 x64/x86 生成工具”“Windows 11 SDK (10.0.26100.0)”
+  “适用于 Windows 的 C++ CMake 工具”（自带 CMake 与 Ninja）。可与 VS 2026 并存，`build.cmd` 只在 17.14 里找（vswhere）。
+  建议直接用 toolchain.ini 里 `VS_BOOTSTRAPPER` 的固定版本安装程序安装，版本就是锁定的那个。
+- **工具链锁定在仓库根 `toolchain.ini`**（唯一来源，`build.cmd` / CMake / CI 都读它，必须保持纯 ASCII）：
+  `MSVC_VER=14.44`、`WINSDK_VER=10.0.26100.0`，以及精确版本 `VS_VERSION=17.14.45` / `CL_VERSION=19.44.35230`。
+  cl 主次版本不符 → 配置报错；补丁号不符 → 只警告（照常开发，但 exe 哈希会与 CI 发版的不同）。
   刚换过工具集要删掉 `build\<preset>\` 再构建。
-- **可重现构建**：同一提交在本地和 CI 编出的 `KardsReplica.exe` 逐字节相同，可用 SHA-256 比对。做法是 Release 加 `/Brepro`
+- **不要单独更新本地的 VS 2022**：17.14 大约每两周出一个服务更新，cl 补丁号随之变化。要升级时按 `toolchain.ini`
+  顶部的步骤：本地更新 → 记下新的 cl 版本 → 改 `toolchain.ini` 的四个精确版本字段 → 提交。
+- **可重现构建**：同一提交、同一 cl 版本在本地和 CI 编出的 `KardsReplica.exe` 逐字节相同，可用 SHA-256 比对。做法是 Release 加 `/Brepro`
   （去时间戳），并且 `build.cmd` 构建期间用 `subst` 把仓库临时挂到 `K:\`、从 `K:\` 构建、结束后卸载——MSVC 的输出受源码
   路径长度影响（`/pathmap` 也消不掉），必须固定路径。`K:` 被别的东西占用时 `build.cmd` 报错退出；构建被中断留下的
   `K:` 映射（指向本仓库）下次会复用并清理。
@@ -65,16 +68,22 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本
   git commit -am "V2.7：..." && git tag v2.7
   ```
   `bump_version.py` 会拒绝不大于当前的版本号、README 与 CMake 不一致、“未发布”段为空的情况。
-- 推送 tag（`git push origin main v2.7`）后，CI 会构建、自检、打包，并建一个**草稿** Release（zip + CHANGELOG 对应段落 +
-  exe 的 SHA-256）。下载草稿里的 zip 在游戏里实测（或核对哈希与本地测过的 exe 一致）后，在 GitHub 上点发布。
+- 推送 tag（`git push origin main v2.7`）后，CI 按 `toolchain.ini` 装好锁定版本的 Build Tools，构建、自检、打包，
+  并建一个**草稿** Release（zip + CHANGELOG 对应段落 + exe 的 SHA-256）。核对草稿里的哈希与本地测过的
+  `app_cpp\bin\KardsReplica.exe` 一致（`Get-FileHash`），再在 GitHub 上点发布。
+- 想先演练一遍：GitHub → Actions → CI → Run workflow，勾选“发版预演”（或 `gh workflow run ci.yml -f pinned_build=true`），
+  走同样的安装锁定工具链 + 打包流程，只输出哈希，不建 Release。
 
 ## CI
 
 `.github/workflows/ci.yml`（GitHub Actions，`windows-2025` 托管机）：
 
-- **push 到 main / PR**：`build.cmd test`（编译 `/W3 /WX` + `--filter-selftest`）；检查已提交的 `.inc` 与 `data/*.json`
-  一致；摘要里列出编译器版本和 `KardsReplica.exe` 的 SHA-256，exe 作为产物保留 7 天。
-- **推送 `v*` tag**：再用 `release_notes.py` 检查 tag 与版本号一致并取出 CHANGELOG 段落，`build.cmd package` 后建草稿 Release。
+- **push 到 main / PR**（build 任务，约 2 分钟）：用镜像自带的 VS 2022 17.14 跑 `build.cmd test`（编译 `/W3 /WX` +
+  `--filter-selftest`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
+  （镜像版本常滞后或超前，不等时哈希不可比对，不算失败），exe 作为产物保留 7 天。
+- **推送 `v*` tag / 手动“发版预演”**（release 任务，约 10–15 分钟）：下载 `toolchain.ini` 的固定版本安装程序（校验微软签名
+  与版本号）装到 `C:\vs-pinned`，以 `KARDS_STRICT_TOOLCHAIN=1`（cl 补丁号不符即失败）跑 `build.cmd package`；
+  tag 时再用 `release_notes.py` 校验版本号、取 CHANGELOG 段落，建草稿 Release。摘要脚本在 `.github/scripts/summary.ps1`。
 - 需要游戏的诊断（`--attach-test`、`--overlay-test` 等）CI 跑不了，发版前仍需本地实测。
 
 ## 目录
@@ -85,6 +94,7 @@ Kards-Decktip/
   start.cmd                 启动器（参数原样传给 exe，如 start.cmd --demo）
   CMakeLists.txt            构建定义（版本号、.inc 生成、自检测试、发布包）
   CMakePresets.json         release / debug 预设（Ninja + MSVC）
+  toolchain.ini             锁定的工具链版本（唯一来源，纯 ASCII）
   requirements.txt          离线数据工具的 Python 依赖
   .github/workflows/ci.yml  CI：构建 + 自检；tag 时打包建草稿 Release
   CHANGELOG.md              更新日志（每个版本面向用户的变化，发布说明取自这里）

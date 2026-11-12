@@ -16,23 +16,33 @@ set "PRESET=release"
 if /i "%MODE%"=="debug" set "PRESET=debug"
 if /i not "%MODE%"=="release" if /i not "%MODE%"=="debug" if /i not "%MODE%"=="test" if /i not "%MODE%"=="package" goto :usage
 
-rem ---- pinned toolchain (keep in sync with KARDS_MSVC_VERSION in CMakeLists.txt)
-rem      local and CI must use the same compiler + SDK so the exe is byte-identical.
-rem      MSVC 14.44 = v143 (VS 2022 17.14); on VS 2026 install the side-by-side component
-rem      "MSVC v143 - VS 2022 C++ x64/x86 build tools (v14.44)".
-set "MSVC_VER=14.44"
-set "WINSDK_VER=10.0.26100.0"
+rem ---- pinned toolchain: read toolchain.ini (repo root; single source, also read by CMake and CI)
+rem      MSVC_VER / WINSDK_VER pick the vcvars toolset + SDK, VS_RANGE limits vswhere to VS 2022 17.14
+rem      (VS 2026 may be installed side by side and is deliberately not used); CL_VERSION is checked by CMake.
+if not exist toolchain.ini goto :noini
+for /f "usebackq eol=; tokens=1,* delims==" %%a in ("toolchain.ini") do set "%%a=%%b"
+if not defined MSVC_VER goto :noini
+if not defined WINSDK_VER goto :noini
+if not defined VS_RANGE goto :noini
 
-rem ---- locate MSVC (any VS 2022+ edition with the C++ x64 tools) via vswhere
+rem ---- locate VS: KARDS_VSDIR (set by CI after installing the pinned Build Tools) wins; otherwise vswhere.
 rem      skipped when already inside a developer prompt with the pinned toolset
 rem (%VAR:~0,5% breaks when VAR is undefined, so copy into a never-empty helper first)
 set "_VCT=x%VCToolsVersion%"
 if "%_VCT:~1,5%"=="%MSVC_VER%" goto :havevc
+set "VSDIR="
+if defined KARDS_VSDIR set "VSDIR=%KARDS_VSDIR%"
+if defined VSDIR goto :callvc
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" goto :novs
-set "VSDIR="
-for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+rem (via a temp file: the ")" in the range and nested quotes break a for /f command line)
+set "VSDIR_TMP=%TEMP%\kards_vsdir_%RANDOM%.txt"
+"%VSWHERE%" -latest -products * -version "%VS_RANGE%" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%VSDIR_TMP%"
+set /p VSDIR=<"%VSDIR_TMP%"
+del "%VSDIR_TMP%" >nul 2>nul
 if not defined VSDIR goto :novs
+:callvc
+echo [vs] %VSDIR%
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" %WINSDK_VER% -vcvars_ver=%MSVC_VER% >nul
 if errorlevel 1 goto :novcver
 set "_VCT=x%VCToolsVersion%"
@@ -92,13 +102,17 @@ exit /b 1
 echo usage: build.cmd [release^|debug^|test^|package]
 exit /b 2
 
+:noini
+echo [error] toolchain.ini missing or incomplete (needs MSVC_VER, WINSDK_VER, VS_RANGE)
+exit /b 1
+
 :novs
-echo [error] MSVC x64 tools not found (install VS Build Tools with "Desktop development with C++")
+echo [error] VS 2022 17.14 with MSVC x64 tools not found (install VS 2022 Build Tools: "Desktop development with C++")
 exit /b 1
 
 :novcver
 echo [error] MSVC %MSVC_VER% or Windows SDK %WINSDK_VER% not installed in "%VSDIR%"
-echo         add components: "MSVC v143 - VS 2022 C++ x64/x86 build tools (v14.44)" and "Windows 11 SDK (10.0.26100.0)"
+echo         add components: "MSVC v143 - VS 2022 C++ x64/x86 build tools" and "Windows 11 SDK (10.0.26100.0)"
 exit /b 1
 
 :nocmake

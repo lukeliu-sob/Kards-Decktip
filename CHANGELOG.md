@@ -15,7 +15,8 @@
 - 版本号只在 `CMakeLists.txt` 维护，与 README 不一致时构建报错。
 - 新增本文件、`docs/BACKLOG.md` 与 `app_cpp/tools/bump_version.py`。
 - CI（GitHub Actions）：每次 push / PR 构建并跑自检；推送 tag 时打包并建草稿 Release。
-- 工具链锁定 MSVC 14.44 + Windows SDK 10.0.26100.0，Release 可重现构建（本地与 CI 的 exe 哈希一致）。
+- 工具链锁定在 `toolchain.ini`（VS 2022 Build Tools 17.14.45 / cl 19.44.35230 / SDK 10.0.26100.0）；Release 可重现构建，
+  发版时 CI 安装锁定版本，草稿 Release 的 exe 与本地测过的逐字节相同。
 
 ## V2.6（2026-11-12）
 
