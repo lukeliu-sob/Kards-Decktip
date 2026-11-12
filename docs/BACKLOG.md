@@ -27,3 +27,4 @@
 | B-010 | 发布包附面向玩家的使用说明（只讲用法，不含技术细节），发布说明顶部给出下载使用指引；发布包改用 ASCII 名 | P2 | 已完成 | 2026-11-12 | V2.9 | 仓库根 `使用说明.txt`（UTF-8 BOM + CRLF），CPack 打包后由 `tools/zip_add_guide.py` 按 UTF-8 追加进 zip（CPack 按本机代码页写文件名，中文会乱码）；包名 `Kards-Decktip-V<版本>.zip`；CI 发布说明加开头段；README 顶部链接 |
 | B-011 | 双方“坟场”悬浮窗：已打出的指令 / 反制、阵亡单位、弃置 / 移出对局的牌，按费用从低到高、标来源、合并计数；使总部获得能力的指令提示生效中 | P2 | 已完成 | 2026-11-12 | V2.10 | `OVP_GRAVE_MY/OPP`，`grave_info`；类别按进弃牌区前所在的区（`MatchTracker::track_grave`）；生效中只提示卡面含“总部获得：”的指令（`hq_grant_card`），限时效果不提示。从手牌弃掉的指令与打出无法区分，按打出算 |
 | B-012 | 循环读取导致卡牌一直复制（同一 id 在各区重复数百次，坟场显示 ×几百） | P1 | 已完成 | 2026-11-12 | V2.10 | 启动时对局蓝图类未加载 → `AllCardsInBattle` 没反射到且布局不再重试；兜底 `scan_all_cards` 把全表扫描追加到上一帧上。改为布局不完整时每约 5 秒重新 `resolve_layout`，删掉兜底扫描（保留上一帧、不追加），组装 `Snapshot` 时按 id 去重 |
+| B-013 | GitHub Release 自动附带的源码包只保留构建所需文件（C++ 源码与数据、构建脚本、使用说明、启动脚本） | P3 | 已完成 | 2026-11-12 | 未发布 | `.gitattributes` 用 `export-ignore` 排除 `.github/`、`docs/`、`CHANGELOG.md`、`CLAUDE.md`、`requirements.txt` 等；源码包仍能构建和打包 |
