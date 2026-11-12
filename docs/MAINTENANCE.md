@@ -168,6 +168,9 @@ ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Rig
 - 路径：GObjects 找 `BP_Logic_C` → `GameStateRef` → `BP_GameState_Battle_C.AllCardsInBattle`
   （TMap<cardID, BaseCardObject*>，`--diag-map` 可观察：key=cardID，value@+8=UObject*）。
   不要遍历全部 BaseCardObject：菜单和卡组编辑器里残留大量实例。
+- 在菜单里启动时 `BP_GameState_Battle_C` 等对局蓝图类可能还没加载，`resolve_layout` 反射不到 `AllCardsInBattle`。
+  `take_snapshot` 在布局不完整（`gs_map` / `gs_cls` / `card_cls` / `logic_cls` 缺失）时每 `LOGIC_RESCAN_FRAMES` 帧重新解析；
+  这期间 `read_match` 保留上一帧、不读卡牌（旧版兜底遍历全部对象并追加到上一帧，导致每帧每张牌多一份）。组装 `Snapshot` 时按卡牌 id 去重。
 - `BaseCardObject.Name`（+80，FName）是卡牌内部名 `card_xxx`，不是 UObject 实例名。
   CDO（`Default__*`）要排除。
 - 卡牌对象是蓝图子类 `card_xxx_C`：判定要沿 SuperStruct 继承链做 instance-of，

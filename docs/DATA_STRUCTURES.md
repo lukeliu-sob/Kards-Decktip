@@ -152,6 +152,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `recent_pub`, `plays`, `pub_seen_all`, `gen_vis`, `order_src`, `seen_names`, `sig_prev`, `spawn_events` | 归因用的中间状态 |
 | `reserve_mode`, `reserve_evidence` | 预备模式判定（同时写全局 `g_reserve_mode`） |
 | `dead`, `dead_ids[2]`, `attach_turn` | 被消灭的单位 `DeadUnit{id, side(左右下标), name, turn, grants, stripped}`（来自 `Snapshot.destroyed`，`turn = -1` 为接入前；`name` 只取 `seen_names`），消灭时身上的授予亡计一并拷下 |
+| `gv_prev`, `gv_grave`, `gv_missing`, `gv_gone` | 坟场（`track_grave`，只在稳定帧更新）：上一帧每个 id 的位置 `GvLoc{side, loc, name}`（对方隐藏区的牌 `name` 取 `known_name`，不认得为空）；进弃牌区的 id → `GvRec{side, from, name, turn, frame}`（`from` = 进入前所在区，-1 未知；`turn` -1 = 接入前）；不在任何区的 id 先进 `gv_missing`，`GV_GONE_FRAMES`（4）帧后进 `gv_gone`，重新出现即删除 |
 | `ops`, `ops_prev`, `ops_unsure` | 我方场上豹式坦克 A 型 防磁装甲型的本局行动次数（`track_ops`：移至前线 + 攻击次数增量；回到手牌 / 牌库清零），乌拉尔类卡牌用它算目标花费 |
 | `dr_grants`, `dr_stripped`, `dr_board_prev`, `dr_pending`, `dr_unresolved`, `dr_gen_zero` | 本局授予的亡计（`DrGrant{src, turn, twice, nation}`，按 `kDrGrantCards` 登记）；从场上回到手牌 / 牌库时清除。指定目标的授予等打出牌的 `target`，约 3 秒读不到记入 `dr_unresolved`。`track_deaths` 每帧更新 |
 
@@ -192,9 +193,14 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `HandSlot`（`opp_hand_slots`，按对方手牌顺序）：`{id, name, why, gen, src, turn, wx}`；`name` 空 = 未知。
 - `HandGroup`（`group_hand`）：`kind` = `HG_UNKNOWN` 未知卡牌 ×N · `HG_NAMED` 明置的卡牌（同名合并）· `HG_DERIVED` 由来源卡 A 衍生（按来源 + 天气系别合并）。
 - `OvData`（`ov_collect`）：`in_match`、`hand`、`hand_groups`、`my_rows` / `opp_rows`（`OvRow`：`SECTION` / `CARD` / `NOTE`，带 `badge` / `card` / `name` / `sub` / `right` / `count`）、
-  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 / 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）、`last[2]`（`LastDeadInfo`，0 我方 1 对方）、`upg`（`UpgradeInfo`）。
+  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 / 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）、`last[2]`（`LastDeadInfo`，0 我方 1 对方）、`upg`（`UpgradeInfo`）、`grave[2]` / `grave_rows[2]`（`GraveInfo` 与坟场窗的 `OvRow` 列表，0 我方 1 对方）。
 - `LastDeadInfo`（`last_dead_info(v, tr, side)`，side 为左右下标）：`count`、上一个单位 `id/name/turn`（`id = -1` 还没有，`name` 空 = 卡名未知）、
   上一个陆军 `gid/gname/gturn`（`gid == id` 表示同一个）、`ground_unsure`（之后还有卡名未知的单位被消灭）。来自 `MatchTracker.dead`（消灭顺序）。
+- `GraveInfo`（`grave_info(v, tr, side)`，side 为左右下标）：`n[GC_COUNT]` / `total`、`rows`（`GraveRow{name, cat, count, cost, gen, src, how, exact, conv, turn}`，
+  `cat` = `GC_PLAYED` 打出 · `GC_DEAD` 阵亡 · `GC_DISCARD` 弃置 · `GC_GONE` 移出对局 / 被转换；按类别、卡面花费、卡名排序，同类别同名同来源合并）、
+  `auras`（`AuraRow{name, count, turn}`：打出过的使总部获得能力的指令，`hq_grant_card` 按卡面“总部获得：”判定，本局持续，同名合并）。
+  从手牌消失的反制（已放下、未触发）不列。弃牌区取当前 `v.s.zones[side][LOC_GRAVE]`，移出对局取 `MatchTracker.gv_gone`（只列有卡名的）。
+  `gen`：我方按 id 规则，对方按 `origin_of`（与“对方本局已出牌”一致）。
 - `UpgradeInfo`（`upgrade_info(v, tr)`）：我方手牌里每种乌拉尔类来源卡一段 `UpgradeSection{src, delta, faction, result_type, target_type, targets}`；
   `UpgradeTarget{id, name, front, cost, extra, cost_unsure, nation, cands}` 是我方场上（支援阵线 + 前线，不含总部卡）能被指向的单位（类型符合 `target_type`），`cost` 为结算花费 = 卡面花费 + `extra`（豹式防磁自身加的费，`cost_unsure` = 可能偏少；-1 = 不在 `kPoolUnits`），
   `nation` = 候选国家（`faction` -1 时同目标），`cands` = 该国家、类型 `result_type`（0 任意）、卡面花费 `cost + delta` 的可获得单位

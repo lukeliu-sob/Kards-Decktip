@@ -800,6 +800,16 @@ struct MatchTracker {
     std::map<int32_t, OpPrev> ops_prev;          // 我方场上的豹式防磁：上一帧的区 / 本回合攻击次数
     std::map<int32_t, int> ops;                  // id → 本局（上场后）行动次数
     std::set<int32_t> ops_unsure;                // 次数可能偏少：接入时已在场上 / 读不到攻击次数
+    // 坟场（坟场窗用，track_grave）：进弃牌区的牌进入前在哪个区（定类别：打出 / 阵亡 / 弃置）、哪个回合进入；
+    // 以及消失的牌（不在任何区，持续 GV_GONE_FRAMES 帧才算移出对局，重新出现即删除）。
+    // 只记玩家看得到的卡名：对方隐藏区的牌取 known_name，不认得的为空（界面不列出）
+    struct GvLoc { int side; int loc; std::string name; };                         // side：左右下标
+    struct GvRec { int side; int from; std::string name; int turn; int frame; };   // from：进入前所在区（-1 = 未知）；turn -1 = 接入前
+    static const int GV_GONE_FRAMES = 4;         // 约 1 秒（只数稳定帧之间的帧号差）
+    std::map<int32_t, GvLoc> gv_prev;            // 上一稳定帧每个 id 的位置
+    std::map<int32_t, GvRec> gv_grave;           // 进过弃牌区的 id → 最近一次进入的记录
+    std::map<int32_t, GvRec> gv_missing;         // 刚消失、等待确认
+    std::map<int32_t, GvRec> gv_gone;            // 已移出对局（from = 消失前所在区）
 
     void reset(uint64_t k) {
         key = k; last_turn = -1; opp_copies.clear(); index.clear(); known_name.clear(); known_why.clear();
@@ -815,6 +825,48 @@ struct MatchTracker {
         dr_grants.clear(); dr_stripped.clear(); dr_board_prev.clear(); dr_pending.clear();
         dr_unresolved.clear(); dr_gen_zero.clear();
         ops_prev.clear(); ops.clear(); ops_unsure.clear();
+        gv_prev.clear(); gv_grave.clear(); gv_missing.clear(); gv_gone.clear();
+    }
+
+    // 坟场：每个稳定帧比较全部 id 的位置。进弃牌区时记下之前所在区与回合；不在任何区的 id 等几帧后记为移出对局。
+    // 对方隐藏区只有 id（卡名取 known_name），我方牌库取权威 DeckCardIDs。不稳定帧不判断（动画期间卡牌对象在变）
+    void track_grave(const TrackerView& v, int ev_turn) {
+        const Snapshot& s = v.s;
+        if (!s.stable) return;
+        std::map<int32_t, GvLoc> cur;
+        for (int side = 0; side < 2; ++side)
+            for (int l = 0; l <= LOC_FRONT; ++l)
+                for (const auto& c : s.zones[side][l]) if (!is_hq_card(c.name)) cur[c.id] = {side, l, c.name};
+        auto hidden = [&](int32_t id, int side, int l, const std::string& nm) { if (!cur.count(id)) cur[id] = {side, l, nm}; };
+        auto known_nm = [&](int32_t id) { auto kn = known_name.find(id); return kn != known_name.end() ? kn->second : std::string(); };
+        for (int32_t id : v.opp_hand_ids) hidden(id, v.opp, LOC_HAND, known_nm(id));
+        for (int32_t id : v.opp_deck_ids_top_first) hidden(id, v.opp, LOC_DECK, known_nm(id));
+        for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right)) hidden(c.id, v.mine, LOC_DECK, c.name);
+        const bool first = gv_prev.empty();      // 接入第一帧：已在弃牌区的牌来历 / 回合未知
+        for (const auto& [id, c] : cur) {
+            int from = -2;                       // -2：位置没变
+            auto pv = gv_prev.find(id);
+            if (pv != gv_prev.end()) { if (pv->second.loc != c.loc) from = pv->second.loc; }
+            else {                               // 刚消失又出现（如我方放下的反制触发后进弃牌区）：沿用消失前的区
+                auto ms = gv_missing.find(id);
+                auto gn = gv_gone.find(id);
+                from = ms != gv_missing.end() ? ms->second.from : gn != gv_gone.end() ? gn->second.from : -1;
+            }
+            gv_missing.erase(id);
+            gv_gone.erase(id);
+            if (c.loc != LOC_GRAVE) continue;
+            auto it = gv_grave.find(id);
+            if (it == gv_grave.end() || from != -2)
+                gv_grave[id] = {c.side, from == -2 ? -1 : from, c.name, first ? -1 : ev_turn, frame};
+            else if (!c.name.empty()) it->second.name = c.name;
+        }
+        for (const auto& [id, p] : gv_prev)
+            if (!cur.count(id) && !gv_missing.count(id) && !gv_gone.count(id)) gv_missing[id] = {p.side, p.loc, p.name, ev_turn, frame};
+        for (auto it = gv_missing.begin(); it != gv_missing.end();) {
+            if (frame - it->second.frame >= GV_GONE_FRAMES) { gv_gone[it->first] = it->second; it = gv_missing.erase(it); }
+            else ++it;
+        }
+        gv_prev = std::move(cur);
     }
 
     // 我方实例费用的规则修正。ChangeKreditCost 改过的费用经 setAndEncryptKredit / setAndEncryptKreditBuff 加密存放
@@ -1335,6 +1387,7 @@ struct MatchTracker {
             for (const auto& kc : v.opp_deck_shuffled) see(kc.id, kc.name);   // 洗入且卡名可见的（如巨人计算机）
         }
         track_converts(v);
+        track_grave(v, turn_edge ? prev_turn : s.turn);
         align_by_order();
         resolve_my_sources(v);
 
@@ -2484,6 +2537,11 @@ static void fill_demo() {
     f.zones[1][LOC_GRAVE].push_back({905, "card_unit_panzer_ii_a", 8, true});
     f.zones[1][LOC_GRAVE].push_back({907, "card_unit_ju_87_b2", 9, true});
     f.destroyed[1] = {905, 907};
+    step();
+    // 坟场：我方打出女武神的骑行、对方打出统治天空（都是使敌方总部获得能力 → 持续生效）；对方暴风雪是限时效果，不提示
+    f.zones[0][LOC_GRAVE].push_back({141, "card_event_ride_of_the_valkyries", 3, true});
+    f.zones[1][LOC_GRAVE].push_back({908, "card_event_snowstorm", 10, true});
+    f.zones[1][LOC_GRAVE].push_back({909, "card_event_rule_the_skies", 11, true});
     step();
     g.status =L"已连接 · steam 客户端 · PID 4242"; g.status_kind = 1;
 }
@@ -3960,6 +4018,124 @@ static DrSummary deathrattle_summary(const TrackerView& v, const MatchTracker& t
     return S;
 }
 
+// ---- 坟场：一方已打出的指令 / 反制、阵亡的单位、弃置的牌、移出对局（含被转换掉）的牌，以及持续生效的总部能力。
+// 弃牌区是公开区；移出对局只列玩家认得卡名的牌（对方隐藏区里不认得的牌消失时不列，也不提示）。
+// 类别按进弃牌区之前所在的区（MatchTracker::track_grave）：
+//   单位：已被消灭（DestroyedCardsIDs）或从场上进入 → 阵亡；从手牌 / 牌库进入 → 弃置；接入前 / 来历未知 → 阵亡
+//   指令 / 反制：从牌库进入 → 弃置；其余 → 打出（从手牌弃掉的指令与打出无法区分，按打出算）
+//   不在任何区：被消灭的单位 → 阵亡；从手牌消失的反制（已放下、未触发）不列；其余 → 移出对局
+enum GraveCat { GC_PLAYED = 0, GC_DEAD, GC_DISCARD, GC_GONE, GC_COUNT };
+static const wchar_t* const GRAVE_CAT_ZH[GC_COUNT] = {L"打出的指令 / 反制", L"阵亡的单位", L"弃置", L"移出对局 / 被转换"};
+// 持续生效：只提示“使友方 / 敌方总部获得：“……””的指令（女武神的骑行、跳岛战术、洋基周刊、方面军等），打出后本局一直有效。
+// 其他限时效果（直到回合结束等）与授予单位的能力不提示
+static bool hq_grant_card(const std::string& name) {
+    static std::mutex mu;
+    static std::map<std::string, bool> cache;
+    std::lock_guard<std::mutex> lk(mu);
+    auto hit = cache.find(name);
+    if (hit != cache.end()) return hit->second;
+    const CardDetail* d = detail_of(name);
+    bool ok = false;
+    if (d && !strcmp(d->type, "指令")) {
+        std::wstring t = widen(d->text);
+        size_t nl = t.find(L'\n');
+        if (nl != std::wstring::npos) t.resize(nl);                // 之后是关键词说明
+        ok =t.find(L"总部获得：“") != std::wstring::npos;
+    }
+    cache[name] = ok;
+    return ok;
+}
+struct GraveRow {
+    std::string name; int cat = GC_PLAYED; int count = 0; int cost = -1;   // cost：卡面花费（-1 = 未知）
+    bool gen = false;                    // 局内生成
+    std::string src; int how = HOW_TIME; bool exact = false;               // 来源（衍生牌）；conv = true 时为执行转换的卡
+    bool conv = false;                   // 被转换掉的原卡
+    int turn = -1;                       // 最近一张进入的回合（-1 = 接入前 / 未知）
+};
+struct AuraRow { std::string name; int count = 0; int turn = -1; };       // 持续生效的总部能力；turn：最近一张打出的回合
+struct GraveInfo {
+    bool relevant = false;               // 在对局中
+    int total = 0, n[GC_COUNT] = {0, 0, 0, 0};
+    std::vector<GraveRow> rows;          // 按类别，类别内按卡面花费从低到高（同费按卡名，套牌在衍生前）
+    std::vector<AuraRow> auras;          // 持续生效：使总部获得能力的指令（同名合并）
+};
+static GraveInfo grave_info(const TrackerView& v, const MatchTracker& tr, int side) {
+    GraveInfo G;
+    if (!v.in_match) return G;
+    G.relevant = true;
+    const bool mine = side == v.mine;
+    std::map<int32_t, std::string> conv_by;      // 被转换掉的原卡 → 执行转换的卡
+    for (const auto& [nid, cr] : tr.conv) conv_by[cr.from] = cr.src;
+    std::map<std::string, size_t> at;            // 合并键 → rows 下标
+    std::map<std::string, size_t> aura_at;
+    auto add = [&](int32_t id, const std::string& name, int cat, int turn, bool converted) {
+        GraveRow r;
+        r.name = name; r.cat = cat; r.turn = turn; r.conv = converted;
+        const CardDetail* d = detail_of(name);
+        r.cost = d ? d->cost : -1;
+        r.gen = mine ? id_generated(id) : tr.origin_of(id) == ORIGIN_GENERATED;   // 基线只有对方的 id；我方按 id 规则
+        if (converted) {
+            auto cb = conv_by.find(id);
+            if (cb != conv_by.end()) { r.src = cb->second; r.how = HOW_CONVERT; r.exact = true; }
+        } else if (r.gen) {
+            auto cv = tr.conv.find(id);
+            auto ms = tr.my_src.find(id);
+            auto gr = tr.gen_rec.find(id);
+            auto od = tr.order_src.find(id);
+            if (cv != tr.conv.end()) { r.src = cv->second.src; r.how = HOW_CONVERT; r.exact = true; }
+            else if (mine && ms != tr.my_src.end() && !ms->second.src.empty()) { r.src = ms->second.src; r.how = ms->second.how; r.exact = ms->second.exact; }
+            else if (!mine && gr != tr.gen_rec.end() && !gr->second.src.empty()) { r.src = gr->second.src; r.how = gr->second.how; r.exact = gr->second.exact; }
+            else if (od != tr.order_src.end()) { r.src = od->second; r.how = HOW_ORDER; r.exact = true; }
+        }
+        const std::string key = std::to_string(cat) + "|" + name + "|" + (r.gen ? "g" : "d") + (converted ? "c" : "") + "|"
+                              + std::to_string(r.how) + (r.exact ? "1" : "0") + "|" + r.src;
+        auto it = at.find(key);
+        if (it == at.end()) { at[key] = G.rows.size(); r.count = 1; G.rows.push_back(r); }
+        else { GraveRow& e = G.rows[it->second]; e.count++; e.turn = std::max(e.turn, turn); }
+        G.n[cat]++;
+        G.total++;
+    };
+    auto aura = [&](const std::string& name, int turn) {
+        auto it = aura_at.find(name);
+        if (it != aura_at.end()) { AuraRow& a = G.auras[it->second]; a.count++; a.turn = std::max(a.turn, turn); return; }
+        aura_at[name] = G.auras.size();
+        G.auras.push_back({name, 1, turn});
+    };
+    auto is_type = [](const CardDetail* d, const char* t) { return d && !strcmp(d->type, t); };
+    for (const auto& c : v.s.zones[side][LOC_GRAVE]) {
+        if (c.name.empty() || is_hq_card(c.name)) continue;
+        auto gr = tr.gv_grave.find(c.id);
+        const int from = gr != tr.gv_grave.end() ? gr->second.from : -1;
+        const int turn = gr != tr.gv_grave.end() ? gr->second.turn : -1;
+        const CardDetail* d = detail_of(c.name);
+        const bool converted = tr.converted_from.count(c.id) > 0;
+        int cat;
+        if (converted) cat = GC_GONE;
+        else if (is_unit_detail(d))
+            cat = tr.dead_ids[side].count(c.id) || from == LOC_HQ || from == LOC_FRONT || from < 0 ? GC_DEAD : GC_DISCARD;
+        else cat = from == LOC_DECK ? GC_DISCARD : GC_PLAYED;
+        add(c.id, c.name, cat, turn, converted);
+        if (cat == GC_PLAYED && hq_grant_card(c.name)) aura(c.name, turn);
+    }
+    for (const auto& [id, r] : tr.gv_gone) {
+        if (r.side != side || r.name.empty() || is_hq_card(r.name)) continue;
+        const CardDetail* d = detail_of(r.name);
+        if (r.from == LOC_HAND && is_type(d, "反制")) continue;   // 放下的反制：离开手牌、不进公开区，触发后才进弃牌区
+        const bool converted = tr.converted_from.count(id) > 0;
+        add(id, r.name, !converted && tr.dead_ids[side].count(id) ? GC_DEAD : GC_GONE, r.turn, converted);
+    }
+    std::stable_sort(G.rows.begin(), G.rows.end(), [](const GraveRow& a, const GraveRow& b) {
+        if (a.cat != b.cat) return a.cat < b.cat;
+        const int ca = a.cost >= 0 ? a.cost : INT_MAX, cb = b.cost >= 0 ? b.cost : INT_MAX;
+        if (ca != cb) return ca < cb;
+        const std::string za = zh_of(a.name), zb = zh_of(b.name);
+        if (za != zb) return za < zb;
+        if (a.gen != b.gen) return !a.gen;                         // 同名：开局套牌在前
+        return a.count > b.count;
+    });
+    std::stable_sort(G.auras.begin(), G.auras.end(), [](const AuraRow& a, const AuraRow& b) { return a.turn > b.turn; });
+    return G;
+}
 // ================================================================ 游戏内悬浮窗
 // 三个独立的悬浮窗（分层窗口，按像素 alpha）：对方手牌条、我方牌库、对方牌库。
 // 另有第四个窗：点击卡牌弹出的卡牌详情（描述 + 衍生 / 开发的可能卡牌，可继续点开）。
@@ -3974,7 +4150,14 @@ using Gdiplus::Color;
 static const Color PANEL(0xEE191418), EDGE(0xFF3B2D36), ROWBG(0xFF261E24), SLOT(0xFF2A2128), SLOT_EDGE(0xFF43333D),
     SHADE(0xFF1C161B);
 static const float BASE_W = 1920, BASE_H = 1080, ZOOM = 1.1f;   // ZOOM：在等比缩放之上整体放大，游戏里更易读
-static const float SIDE_W = 280, HEAD_H = 46, FLOAT_MAX = 0.72f;
+// ---- 悬浮窗的三种样式（尺寸 / 圆角统一由这里给出，绘制用 ov_counter / ov_card_begin / ov_list_begin）
+//  计数器 COUNTER：单行胶囊，强调色竖条 + 左标签 + 右数值，状态用边框 / 数值颜色表示（场攻 / 疲劳）
+//  信息卡 CARD：小标题栏（CARD_HEAD）+ 内容，圆角 CARD_R（炸槽 / 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔类卡牌）
+//  列表面板 LIST：大标题栏（HEAD_H：标题 + 张数胶囊 + 最小化）+ 可滚动列表 + 底边调高，圆角 LIST_R（牌库 / 坟场）
+//  信息卡与列表面板同宽（PANEL_W），同一列上下对齐
+static const float PANEL_W = 280, COUNTER_W = 210, COUNTER_H = 32;
+static const float CARD_R = 12, LIST_R = 14, CARD_HEAD = 34;
+static const float SIDE_W = PANEL_W, HEAD_H = 46, FLOAT_MAX = 0.72f;
 static const float SIDE_MARGIN = 14, SIDE_Y = 120;                 // 牌库窗默认位置：距左 / 右边缘、距顶
 static const float GRIP_H = 12, MIN_H = 150;                       // 牌库窗底边调高区 / 最小高度
 static const float ROW_H = 36, ROW_SUB_H = 42, ROW_GAP = 4, SEC_H = 24, NOTE_H = 24, STATS_H = 60;
@@ -3983,14 +4166,15 @@ static const float STATUS_W = 270, STATUS_H = 30;
 static const float CNT_LINE = 22, CNT_PAD = 6, CNT_GAP = 6;        // 局内计数块：每行高 / 上下内边距 / 与下方间距
 static const float DET_W = 340, DET_HEAD = 70, DET_MIN_H = 150;   // 卡牌详情窗：宽 / 头部高 / 最小高
 static const float MINI_W = 196, MINI_H = 32;                     // 最小化后的胶囊条
-static const float SLOTS_W = 250, SLOTS_HEAD = 34, SLOTS_LINE = 24; // 炸槽计数窗：宽 / 标题高 / 每行高
-static const float ATK_W = 150, ATK_H = 32;                       // 场攻胶囊
-static const float FAT_W = 220, FAT_H = 32;                       // 疲劳胶囊
-static const float UP_W = 300, UP_HEAD = 34, UP_BODY = 48;        // 起义窗：宽 / 标题高 / 内容高
-static const float D73_W = 300, D73_HEAD = 34, D73_MAX = 0.6f;    // 七十三联队窗：宽 / 标题高 / 最高占画面比例
-static const float LAST_W = 300, LAST_HEAD = 34;                  // 上一个阵亡窗：宽 / 标题高
-static const float UPG_W = 300, UPG_HEAD = 34, UPG_MAX = 0.6f;    // 乌拉尔类卡牌窗：宽 / 标题高 / 最高占画面比例
+static const float SLOTS_W = PANEL_W, SLOTS_HEAD = CARD_HEAD, SLOTS_LINE = 24;   // 炸槽计数（信息卡）：每行高
+static const float ATK_W = COUNTER_W, ATK_H = COUNTER_H;          // 场攻（计数器）
+static const float FAT_W = COUNTER_W, FAT_H = COUNTER_H;          // 疲劳（计数器）
+static const float UP_W = PANEL_W, UP_HEAD = CARD_HEAD, UP_BODY = 48;        // 起义（信息卡）：内容高
+static const float D73_W = PANEL_W, D73_HEAD = CARD_HEAD, D73_MAX = 0.6f;    // 七十三联队（信息卡）：最高占画面比例
+static const float LAST_W = PANEL_W, LAST_HEAD = CARD_HEAD;                  // 上一个阵亡（信息卡）
+static const float UPG_W = PANEL_W, UPG_HEAD = CARD_HEAD, UPG_MAX = 0.6f;    // 乌拉尔类卡牌（信息卡）：最高占画面比例
 static const float CHIP_H = 20, CHIP_GAP = 4;                     // 候选卡名小标签：高 / 间距
+static const float GRAVE_W = PANEL_W, GRAVE_MAX = 0.5f;           // 坟场（列表面板）：默认最高占画面比例
 }
 
 struct OvRow {
@@ -4050,6 +4234,8 @@ struct OvData {
     DrSummary dr[2];                       // 步兵第七十三联队：0 我方 1 对方
     LastDeadInfo last[2];                  // 上一个被消灭的友方单位：0 我方 1 对方
     UpgradeInfo upg;                       // 乌拉尔类卡牌：我方场上各单位的候选
+    GraveInfo grave[2];                    // 坟场：0 我方 1 对方
+    std::vector<OvRow> grave_rows[2];      // 坟场窗的列表（生效中 + 各类别）
     int turn = -1;
 };
 static float ov_counts_h(const std::vector<OvCount>& cs) {
@@ -4100,6 +4286,41 @@ static OvData ov_collect() {
         d.last[1] = last_dead_info(v, tr, v.opp);
         d.upg = upgrade_info(v, tr);
         d.turn = v.s.turn;
+        // 坟场：生效中的持续效果在前，之后按类别分段（段内按费用从低到高），同名同来源合并计数
+        for (int s = 0; s < 2; ++s) {
+            const GraveInfo& G = d.grave[s] = grave_info(v, tr, s ? v.opp : v.mine);
+            auto& rows = d.grave_rows[s];
+            if (!G.auras.empty()) {
+                rows.push_back(ov_section(L"生效中", std::to_wstring(G.auras.size()) + L" 项"));
+                for (const auto& a : G.auras) {
+                    OvRow r;
+                    r.card = a.name;
+                    r.name = card_label(a.name, 0) + (a.count > 1 ? L" ×" + std::to_wstring(a.count) : L"");
+                    r.sub = L"总部获得能力 · 本局持续";
+                    if (a.turn >= 0) r.sub += L" · T" + std::to_wstring(a.turn);
+                    r.right = L"生效中";
+                    r.strong = true;
+                    rows.push_back(r);
+                }
+            }
+            int cat = -1;
+            for (const auto& e : G.rows) {
+                if (e.cat != cat) {
+                    cat = e.cat;
+                    rows.push_back(ov_section(GRAVE_CAT_ZH[cat], std::to_wstring(G.n[cat]) + L" 张"));
+                }
+                OvRow r;
+                r.card = e.name;
+                r.name = card_label(e.name, 0);
+                std::wstring src = e.conv ? (e.src.empty() ? L"被转换" : L"被 " + card_label(e.src, 0) + L" 转换")
+                                 : !e.gen ? L"套牌" : e.src.empty() ? L"局内衍生 · 来源未知" : src_text(e.src, e.how, e.exact);
+                if (e.conv && e.gen) src = join_sub(L"局内衍生", src);
+                r.sub = join_sub(src, e.turn >= 0 ? L"最近 T" + std::to_wstring(e.turn) : L"");
+                r.count = e.count;
+                rows.push_back(r);
+            }
+            if (G.rows.empty() && G.auras.empty()) rows.push_back(ov_note(L"还没有牌进入坟场"));
+        }
     }
     // 我方牌库
     {
@@ -4222,9 +4443,10 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
 // 炸槽计数（双方失去过的指挥点槽）、场攻 / 疲劳（我方 / 对方各一个“友方 / 敌方场攻：X”+“下一次疲劳伤害：X”）是独立的小窗，可单独开关
 // 疲劳（我方 / 对方各一个“下一次疲劳伤害：X”）、起义（被消灭的波兰单位数）、步兵第七十三联队（我方 / 对方各一个，
 // 会触发的亡计）、上一个阵亡（我方 / 对方各一个）、乌拉尔类卡牌（我方场上单位的候选）也都是独立小窗；
-// 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示
+// 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示；坟场（我方 / 对方各一个）在对局中一直显示，可拖底边调高
 enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP,
-                 OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_DETAIL, OVP_COUNT };
+                 OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_GRAVE_MY, OVP_GRAVE_OPP,
+                 OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
 static bool ov_pill(int id) { return id == OVP_ATK_MY || id == OVP_ATK_OPP || id == OVP_FAT_MY || id == OVP_FAT_OPP; }
 static bool ov_minimizable(int id) { return !ov_pill(id); }   // 场攻 / 疲劳只有一行，不需要最小化
@@ -4333,6 +4555,11 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         title = id == OVP_LAST_OPP ? L"上一个阵亡 · 对方" : L"上一个阵亡 · 我方";
         right = L.id < 0 ? L"无" : L.name.empty() ? L"未知单位" : card_label(L.name, L.id);
     }
+    else if (id == OVP_GRAVE_MY || id == OVP_GRAVE_OPP) {
+        const GraveInfo& G = d.grave[id == OVP_GRAVE_OPP];
+        title = id == OVP_GRAVE_OPP ? L"坟场 · 对方" : L"坟场 · 我方";
+        right = std::to_wstring(G.total) + L" 张" + (G.auras.empty() ? L"" : L" · 生效中 " + std::to_wstring(G.auras.size()));
+    }
     else if (id == OVP_UPGRADE) {
         title = upgrade_title(d.upg);   // 胶囊条
         right = d.upg.secs.empty() ? L"" : std::to_wstring(d.upg.secs[0].targets.size()) + L" 个目标";
@@ -4358,19 +4585,65 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         text(g, right, Gdiplus::RectF(22 + tw + 8, 0, ic.X - (22 + tw + 8) - 4, H), 10.5f, ui::SUB, false);
 }
 
-// 炸槽计数：双方本局因卡牌效果失去过的指挥点槽（与回合数无关，额外获得的槽不抵消）；有估算时附当前槽数
-static void ov_paint_slots(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d) {
-    using namespace ov;
+// ---- 三种样式的公共绘制（见 namespace ov 开头的说明）
+// 外框：面板底色 + 描边
+static void ov_frame(Gdiplus::Graphics& g, float W, float H, float r, Gdiplus::Color edge = ov::EDGE) {
+    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
+    fill_round(g, b, r, ov::PANEL);
+    stroke_round(g, b, r, edge);
+}
+// 独立小窗的标题栏：强调色竖条 + 标题 +（可选）右侧小字 + 最小化按钮
+static void ov_small_head(Gdiplus::Graphics& g, OvWin& p, float W, float head_h, const std::wstring& title, const std::wstring& right) {
+    p.head = Gdiplus::RectF(0, 0, W, head_h);
+    fill_round_grad(g, Gdiplus::RectF(12, 10, 3, 14), 1.5f, ui::ACCENT2, ui::ACCENT);
+    const float tw = text_width(g, title, 11.5f, true);
+    text(g, title, Gdiplus::RectF(21, 4, tw + 4, head_h - 6), 11.5f, ui::HEAD, true);
+    if (!right.empty()) text(g, right, Gdiplus::RectF(21 + tw + 8, 4, W - 36 - (21 + tw + 8), head_h - 6), 10, ui::SMALL, false, 2);
+    ov_min_button(g, p, Gdiplus::RectF(W - 28, 7, 20, 20));
+    hline(g, 10, W - 10, head_h - 0.5f, ui::HAIR);
+}
+// 计数器：单行胶囊（整条可拖动）。tone：普通（dim = 数值为 0 / 未知，用浅色）· 强调 · 警告（标红）
+enum OvTone { TONE_NORMAL = 0, TONE_ACCENT, TONE_WARN };
+static void ov_counter(Gdiplus::Graphics& g, OvWin& p, float W, float H, const std::wstring& label, const std::wstring& value,
+                       int tone, bool dim = false) {
     p.head = Gdiplus::RectF(0, 0, W, H);
     p.grip = p.sbar = p.thumb = Gdiplus::RectF();
     p.clicks.clear();
-    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, b, 12, PANEL);
-    stroke_round(g, b, 12, EDGE);
-    fill_round_grad(g, Gdiplus::RectF(12, 10, 3, 14), 1.5f, ui::ACCENT2, ui::ACCENT);
-    text(g, L"指挥点槽 · 炸槽", Gdiplus::RectF(21, 4, W - 60, SLOTS_HEAD - 6), 11.5f, ui::HEAD, true);
-    ov_min_button(g, p, Gdiplus::RectF(W - 28, 7, 20, 20));
-    hline(g, 10, W - 10, SLOTS_HEAD - 0.5f, ui::HAIR);
+    const Gdiplus::Color edge = tone == TONE_WARN ? ui::ERR : tone == TONE_ACCENT ? ui::ACCENT : ov::EDGE;
+    ov_frame(g, W, H, H / 2, edge);
+    fill_round_grad(g, Gdiplus::RectF(12, H / 2 - 7, 3, 14), 1.5f, ui::ACCENT2, ui::ACCENT);
+    const Gdiplus::Color vc = tone == TONE_WARN ? ui::ERR : tone == TONE_ACCENT ? ui::ACCENT_TXT : dim ? ui::LIGHT_TXT : ui::TITLE;
+    const float vw = text_width(g, value, 14, true) + 4;
+    text(g, value, Gdiplus::RectF(W - 14 - vw, 0, vw, H), 14, vc, true, 2);
+    text(g, label, Gdiplus::RectF(21, 0, W - 21 - 14 - vw - 6, H), 11, ui::SUB, true);
+}
+// 信息卡：外框 + 小标题栏（标题、右侧小字、最小化）。内容从 CARD_HEAD 之下开始
+static void ov_card_begin(Gdiplus::Graphics& g, OvWin& p, float W, float H, const std::wstring& title, const std::wstring& right) {
+    p.clicks.clear();
+    ov_frame(g, W, H, ov::CARD_R);
+    ov_small_head(g, p, W, ov::CARD_HEAD, title, right);
+}
+// 列表面板：外框 + 大标题栏（标题、张数胶囊、最小化）+ 底边调高手柄。返回内容区上沿
+static float ov_list_begin(Gdiplus::Graphics& g, OvWin& p, float W, float H, const std::wstring& title, const std::wstring& badge) {
+    using namespace ov;
+    p.clicks.clear();
+    ov_frame(g, W, H, LIST_R);
+    p.head = Gdiplus::RectF(0, 0, W, HEAD_H);
+    p.grip = Gdiplus::RectF(0, H - GRIP_H, W, GRIP_H);
+    fill_round_grad(g, Gdiplus::RectF(14, 16, 3.5f, 15), 1.75f, ui::ACCENT2, ui::ACCENT);
+    text(g, title, Gdiplus::RectF(24, 9, W - 110, 28), 14.5f, ui::HEAD, true);
+    float px = pill(g, badge, W - 12, 23, ui::MUTED_BG, ui::MUTED_TXT, 10.5f);
+    ov_min_button(g, p, Gdiplus::RectF(px - 28, 12, 22, 22));
+    hline(g, 12, W - 12, HEAD_H - 3.5f, ui::HAIR);
+    fill_round(g, Gdiplus::RectF(W / 2 - 18, H - 7, 36, 3), 1.5f, ui::SCROLL);   // 底边调高手柄
+    return HEAD_H + 4;
+}
+
+// 炸槽计数：双方本局因卡牌效果失去过的指挥点槽（与回合数无关，额外获得的槽不抵消）；有估算时附当前槽数
+static void ov_paint_slots(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d) {
+    using namespace ov;
+    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
+    ov_card_begin(g, p, W, H, L"指挥点槽 · 炸槽", L"");
     for (int k = 0; k < 2; ++k) {
         Gdiplus::RectF r(14, SLOTS_HEAD + 3 + k * SLOTS_LINE, W - 28, SLOTS_LINE);
         text(g, k ? L"对方" : L"我方", r, 10.5f, ui::SUB, true);
@@ -4387,29 +4660,16 @@ static void ov_paint_slots(Gdiplus::Graphics& g, OvWin& p, float W, float H, con
 }
 // 场攻：“友方场攻：X” / “敌方场攻：X”（够斩杀敌方总部时标红）
 static void ov_paint_atk(Gdiplus::Graphics& g, int id, OvWin& p, float W, float H, const OvData& d) {
-    p.head = Gdiplus::RectF(0, 0, W, H);
-    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
-    p.clicks.clear();
     const int k = id == OVP_ATK_OPP ? 1 : 0;
-    const bool lethal = d.atk_lethal[k];
-    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, b, H / 2, ov::PANEL);
-    stroke_round(g, b, H / 2, lethal ? ui::ERR : ov::EDGE);
-    text(g, (k ? L"敌方场攻：" : L"友方场攻：") + std::to_wstring(d.atk[k]), b, 13,
-         lethal ? ui::ERR : d.atk[k] > 0 ? ui::TITLE : ui::LIGHT_TXT, true, 1);
+    ov_counter(g, p, W, H, k ? L"敌方场攻" : L"友方场攻", std::to_wstring(d.atk[k]),
+               d.atk_lethal[k] ? TONE_WARN : TONE_NORMAL, d.atk[k] <= 0);
 }
 // 疲劳：“友方下一次疲劳伤害：X” / “敌方……”（该方牌库已空时强调）
 static void ov_paint_fat(Gdiplus::Graphics& g, int id, OvWin& p, float W, float H, const OvData& d) {
-    p.head = Gdiplus::RectF(0, 0, W, H);
-    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
-    p.clicks.clear();
     const int k = id == OVP_FAT_OPP ? 1 : 0;
-    const bool empty = d.deck_left[k] == 0;
-    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, b, H / 2, ov::PANEL);
-    stroke_round(g, b, H / 2, empty ? ui::ACCENT : ov::EDGE);
-    text(g, (k ? L"敌方下一次疲劳伤害：" : L"友方下一次疲劳伤害：") + (d.fatigue[k] >= 0 ? std::to_wstring(d.fatigue[k]) : std::wstring(L"—")),
-         b, 12, empty ? ui::ACCENT_TXT : ui::TITLE, true, 1);
+    ov_counter(g, p, W, H, k ? L"敌方下一次疲劳伤害" : L"友方下一次疲劳伤害",
+               d.fatigue[k] >= 0 ? std::to_wstring(d.fatigue[k]) : std::wstring(L"—"),
+               d.deck_left[k] == 0 ? TONE_ACCENT : TONE_NORMAL, d.fatigue[k] < 0);
 }
 
 static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k) {
@@ -4517,20 +4777,7 @@ static void ov_paint_side(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
     const std::wstring title = left ? L"我方牌库" : L"对方牌库";
     const int total = left ? d.my_total : d.opp_total;
     const auto& rows = left ? d.my_rows : d.opp_rows;
-    Gdiplus::RectF body(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, body, 14, PANEL);
-    stroke_round(g, body, 14, EDGE);
-    p.head = Gdiplus::RectF(0, 0, W, HEAD_H);
-    p.grip = Gdiplus::RectF(0, H - GRIP_H, W, GRIP_H);
-    fill_round_grad(g, Gdiplus::RectF(14, 16, 3.5f, 15), 1.75f, ui::ACCENT2, ui::ACCENT);
-    text(g, title, Gdiplus::RectF(24, 9, W - 110, 28), 14.5f, ui::HEAD, true);
-    p.clicks.clear();
-    float px = pill(g, std::to_wstring(total) + L" 张", W - 12, 23, ui::MUTED_BG, ui::MUTED_TXT, 10.5f);
-    ov_min_button(g, p, Gdiplus::RectF(px - 28, 12, 22, 22));
-    hline(g, 12, W - 12, HEAD_H - 3.5f, ui::HAIR);
-    // 底边调高手柄
-    fill_round(g, Gdiplus::RectF(W / 2 - 18, H - 7, 36, 3), 1.5f, ui::SCROLL);
-    float cy = HEAD_H + 4;
+    float cy = ov_list_begin(g, p, W, H, title, std::to_wstring(total) + L" 张");
     {   // 局内计数块
         const auto& cs = left ? d.my_counts : d.opp_counts;
         if (!cs.empty()) {
@@ -4766,25 +5013,11 @@ static void ov_detail_measure() {
     p.content = g_ov_det_content;
 }
 
-// 独立小窗的标题栏：强调色竖条 + 标题 +（可选）右侧小字 + 最小化按钮
-static void ov_small_head(Gdiplus::Graphics& g, OvWin& p, float W, float head_h, const std::wstring& title, const std::wstring& right) {
-    p.head = Gdiplus::RectF(0, 0, W, head_h);
-    fill_round_grad(g, Gdiplus::RectF(12, 10, 3, 14), 1.5f, ui::ACCENT2, ui::ACCENT);
-    const float tw = text_width(g, title, 11.5f, true);
-    text(g, title, Gdiplus::RectF(21, 4, tw + 4, head_h - 6), 11.5f, ui::HEAD, true);
-    if (!right.empty()) text(g, right, Gdiplus::RectF(21 + tw + 8, 4, W - 36 - (21 + tw + 8), head_h - 6), 10, ui::SMALL, false, 2);
-    ov_min_button(g, p, Gdiplus::RectF(W - 28, 7, 20, 20));
-    hline(g, 10, W - 10, head_h - 0.5f, ui::HAIR);
-}
 // ---- 起义窗：本局双方被消灭的波兰单位数（= 现在打出起义的伤害）
 static void ov_paint_uprising(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d) {
     using namespace ov;
     p.grip = p.sbar = p.thumb = Gdiplus::RectF();
-    p.clicks.clear();
-    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, b, 12, PANEL);
-    stroke_round(g, b, 12, EDGE);
-    ov_small_head(g, p, W, UP_HEAD, L"起义 · 被消灭的波兰单位", L"");
+    ov_card_begin(g, p, W, H, L"起义 · 被消灭的波兰单位", L"");
     const float y = UP_HEAD + 4, h = UP_BODY - 8;
     const std::wstring n = std::to_wstring(d.up.total);
     text(g, n, Gdiplus::RectF(10, y, 56, h), 22, d.up.total ? ui::ACCENT_TXT : ui::LIGHT_TXT, true, 1);
@@ -4799,11 +5032,7 @@ static void ov_paint_d73(Gdiplus::Graphics& g, OvWin& p, float W, float H, const
     const DrSummary& S = d.dr[s];
     if (!measure) {
         p.grip = Gdiplus::RectF();
-        p.clicks.clear();
-        Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-        fill_round(g, b, 12, PANEL);
-        stroke_round(g, b, 12, EDGE);
-        ov_small_head(g, p, W, D73_HEAD, s ? L"七十三联队 · 对方若打出" : L"七十三联队 · 我方打出",
+        ov_card_begin(g, p, W, H, s ? L"七十三联队 · 对方若打出" : L"七十三联队 · 我方打出",
                       L"第 " + std::to_wstring(S.from_turn) + L" 回合起");
     }
     Gdiplus::RectF view(8, D73_HEAD + 4, W - 16, std::max(0.f, H - D73_HEAD - 10));
@@ -4898,11 +5127,7 @@ static void ov_paint_last(Gdiplus::Graphics& g, OvWin& p, float W, float H, cons
     using namespace ov;
     const LastDeadInfo& L = d.last[s];
     p.grip = p.sbar = p.thumb = Gdiplus::RectF();
-    p.clicks.clear();
-    Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-    fill_round(g, b, 12, PANEL);
-    stroke_round(g, b, 12, EDGE);
-    ov_small_head(g, p, W, LAST_HEAD, s ? L"上一个阵亡 · 对方" : L"上一个阵亡 · 我方",
+    ov_card_begin(g, p, W, H, s ? L"上一个阵亡 · 对方" : L"上一个阵亡 · 我方",
                   L.count ? L"共 " + std::to_wstring(L.count) + L" 个" : L"");
     float y = LAST_HEAD + 6;
     for (const auto& r : ov_last_rows(L)) {
@@ -4919,11 +5144,7 @@ static void ov_paint_upgrade(Gdiplus::Graphics& g, OvWin& p, float W, float H, c
     const UpgradeInfo& U = d.upg;
     if (!measure) {
         p.grip = Gdiplus::RectF();
-        p.clicks.clear();
-        Gdiplus::RectF b(0.5f, 0.5f, W - 1, H - 1);
-        fill_round(g, b, 12, PANEL);
-        stroke_round(g, b, 12, EDGE);
-        ov_small_head(g, p, W, UPG_HEAD, upgrade_title(U), L"随机候选");
+        ov_card_begin(g, p, W, H, upgrade_title(U), L"随机候选");
     }
     Gdiplus::RectF view(8, UPG_HEAD + 4, W - 16, std::max(0.f, H - UPG_HEAD - 10));
     Gdiplus::Region saved;
@@ -5001,6 +5222,37 @@ static void ov_upgrade_measure() {
     mg.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
     OvWin tmp;
     ov_paint_upgrade(mg, tmp, ov::UPG_W, 100000, g_ov_data, 1, true);
+}
+
+// ---- 坟场窗（s：0 我方 1 对方）：生效中的持续效果 + 打出 / 阵亡 / 弃置 / 移出对局，段内按费用从低到高；
+// 列表可滚动，拖底边调高（同牌库窗，高度存 fh）
+static float ov_grave_h(const OvData& d, int s) { return ov::HEAD_H + 4 + ov_rows_h(d.grave_rows[s]) + ov::GRIP_H + 2; }
+static void ov_paint_grave(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, int s, float k) {
+    using namespace ov;
+    const GraveInfo& G = d.grave[s];
+    const auto& rows = d.grave_rows[s];
+    const float cy = ov_list_begin(g, p, W, H, s ? L"坟场 · 对方" : L"坟场 · 我方", std::to_wstring(G.total) + L" 张");
+    Gdiplus::RectF view(8, cy, W - 16, std::max(0.f, H - cy - GRIP_H - 2));
+    p.view = view.Height;
+    p.content = ov_rows_h(rows);
+    p.scroll = std::max(0.f, std::min(p.scroll, std::max(0.f, p.content - p.view)));
+    Gdiplus::Region saved; g.GetClip(&saved);
+    g.SetClip(view, Gdiplus::CombineModeIntersect);
+    float y = view.Y - p.scroll;
+    const float rw = view.Width - (p.content > p.view + 0.5f ? 8 : 0);
+    for (const auto& r : rows) {
+        const float h = r.height();
+        if (y + h > view.Y && y < view.Y + view.Height) {
+            ov_row(g, r, view.X, y, rw, k);
+            Gdiplus::RectF hit;
+            if (r.kind == OvRow::CARD && !r.card.empty()
+                && Gdiplus::RectF::Intersect(hit, Gdiplus::RectF(view.X, y, rw, h - ROW_GAP), view))
+                p.clicks.push_back({hit, {r.card}});
+        }
+        y += h;
+    }
+    g.SetClip(&saved, Gdiplus::CombineModeReplace);
+    ov_scrollbar(g, p, view, W);
 }
 
 // ---- 布局：根据游戏客户区 G（屏幕坐标）与内容，算出各窗的屏幕矩形
@@ -5120,15 +5372,34 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         place(id, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? dy : p.fy * Hd, w, h);
         if (p.fx < 0 && p.fy < 0) (s ? next_y_opp : next_y) = (L.rc[id].bottom - G.top) / k + 8;
     }
-    // 乌拉尔类卡牌：手里有时显示，默认接在我方那一列下面
+    // 乌拉尔类卡牌：手里有时显示，默认接在我方那一列下面（我方坟场在默认位置时给它留出下面的空间）
+    const OvWin& gm = g_ov[OVP_GRAVE_MY];
+    const float grave_reserve = gm.enabled && d.grave[0].relevant && gm.fx < 0 && gm.fy < 0
+        ? (gm.minimized ? MINI_H : std::min(ov_grave_h(d, 0), 0.3f * Hd)) + 8 : 0.f;
     if (g_ov[OVP_UPGRADE].enabled && d.upg.relevant) {
         const OvWin& p = g_ov[OVP_UPGRADE];
         const float w = p.minimized ? MINI_W : UPG_W,
                     h = p.minimized ? MINI_H
                       : std::max(80.f, std::min({UPG_HEAD + 10 + g_ov_upg_content, UPG_MAX * Hd,
-                                                 p.fy < 0 ? std::max(160.f, Hd - next_y - 10) : Hd}));   // 默认位置：不压住上面的窗
+                                                 p.fy < 0 ? std::max(160.f, Hd - next_y - 10 - grave_reserve) : Hd}));   // 默认位置：不压住上面的窗
         place(OVP_UPGRADE, p.fx < 0 ? col_my : p.fx * Wd, p.fy < 0 ? next_y : p.fy * Hd, w, h);
         if (p.fx < 0 && p.fy < 0) next_y = (L.rc[OVP_UPGRADE].bottom - G.top) / k + 8;
+    }
+    // 坟场：对局中一直显示，接在同侧那一列最下面；默认高度按内容（不超过 GRAVE_MAX、不压出画面），调过高度的按比例
+    for (int s = 0; s < 2; ++s) {
+        const int id = s ? OVP_GRAVE_OPP : OVP_GRAVE_MY;
+        const OvWin& p = g_ov[id];
+        if (!p.enabled || !d.grave[s].relevant) continue;
+        const float w = p.minimized ? MINI_W : GRAVE_W;
+        const float dx = s ? Wd - SIDE_MARGIN - SIDE_W - 12 - w : col_my, dy = s ? next_y_opp : next_y;
+        const float y = p.fy < 0 ? dy : p.fy * Hd;
+        float h = MINI_H;
+        if (!p.minimized) {
+            h = p.fh >= 0 ? p.fh * Hd : std::min(ov_grave_h(d, s), GRAVE_MAX * Hd);
+            h = std::max(std::min(MIN_H, Hd - y), std::min(h, Hd - y - 10));
+        }
+        place(id, p.fx < 0 ? dx : p.fx * Wd, y, w, h);
+        if (p.fx < 0 && p.fy < 0) (s ? next_y_opp : next_y) = (L.rc[id].bottom - G.top) / k + 8;
     }
     // 卡牌详情窗：贴在被点元素旁边——手牌条下方 / 我方牌库右侧 / 对方牌库左侧（放不下时翻到另一侧）
     if (!g_ov_detail.empty() && g_ov[OVP_DETAIL].enabled) {
@@ -5146,7 +5417,7 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
             y = (src.bottom - G.top) / k + 8;
             if (y + h > Hd) y = g_ov_det_ay - 8 - h;                   // 手牌条在下方时翻到上面
         } else {
-            const bool right = g_ov_det_from == OVP_MY;
+            const bool right = g_ov_det_from == OVP_MY || g_ov_det_from == OVP_GRAVE_MY;
             x = right ? dx(src.right) + 8 : dx(src.left) - 8 - w;
             if (right && x + w > Wd) x = dx(src.left) - 8 - w;
             if (!right && x < 0) x = dx(src.right) + 8;
@@ -5191,6 +5462,7 @@ static void ov_paint(int id) {
     else if (id == OVP_D73_MY || id == OVP_D73_OPP) ov_paint_d73(gfx, p, w / k, h / k, g_ov_data, id == OVP_D73_OPP, k, false);
     else if (id == OVP_LAST_MY || id == OVP_LAST_OPP) ov_paint_last(gfx, p, w / k, h / k, g_ov_data, id == OVP_LAST_OPP, k);
     else if (id == OVP_UPGRADE) ov_paint_upgrade(gfx, p, w / k, h / k, g_ov_data, k, false);
+    else if (id == OVP_GRAVE_MY || id == OVP_GRAVE_OPP) ov_paint_grave(gfx, p, w / k, h / k, g_ov_data, id == OVP_GRAVE_OPP, k);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
 }
@@ -5215,7 +5487,8 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 // ---- 持久化（live/overlay.ini）
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
 static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"fat_my", L"fat_opp",
-                                          L"uprising", L"d73_my", L"d73_opp", L"last_my", L"last_opp", L"upgrade", L"detail"};
+                                          L"uprising", L"d73_my", L"d73_opp", L"last_my", L"last_opp", L"upgrade",
+                                          L"grave_my", L"grave_opp", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
@@ -5429,6 +5702,7 @@ static const OvCat kOvCats[] = {
     {L"场攻与疲劳", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP}},
     {L"卡牌计数", {OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP}},
     {L"阵亡与升级", {OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, -1}},
+    {L"坟场", {OVP_GRAVE_MY, OVP_GRAVE_OPP, -1, -1}},
     {L"卡牌详情", {OVP_DETAIL, -1, -1, -1}},
 };
 static const int OV_CAT_COUNT = (int)(sizeof(kOvCats) / sizeof(kOvCats[0]));
@@ -5463,6 +5737,8 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
         {L"上一个阵亡 · 我方", L"上一个被消灭的友方单位 / 陆军（荣誉称号、特殊增援、KV-85、伊尔-10）；有这些牌时出现"},
         {L"上一个阵亡 · 对方", L"对方上一个被消灭的单位 / 陆军；对方是苏联或打出过这些牌时出现"},
         {L"乌拉尔类卡牌", L"手里有乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾时出现：我方场上单位会随机变成哪些单位"},
+        {L"坟场 · 我方", L"打出的指令 / 反制、阵亡、弃置、移出对局的牌（按费用、合并计数、标来源），生效中的持续效果"},
+        {L"坟场 · 对方", L"对方的坟场：只列公开过的牌；对方仍在生效的持续效果"},
         {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后不再弹出"},
     };
     const int cat = std::max(0, std::min(g_ov_cat, OV_CAT_COUNT - 1));
@@ -5654,6 +5930,8 @@ static void overlay_create(HINSTANCE inst) {
                                        L"KARDS 记牌器 · 炸槽计数", L"KARDS 记牌器 · 我方场攻", L"KARDS 记牌器 · 对方场攻",
                                        L"KARDS 记牌器 · 我方疲劳", L"KARDS 记牌器 · 对方疲劳", L"KARDS 记牌器 · 起义",
                                        L"KARDS 记牌器 · 七十三联队（我方）", L"KARDS 记牌器 · 七十三联队（对方）",
+                                       L"KARDS 记牌器 · 上一个阵亡（我方）", L"KARDS 记牌器 · 上一个阵亡（对方）",
+                                       L"KARDS 记牌器 · 乌拉尔类卡牌", L"KARDS 记牌器 · 坟场（我方）", L"KARDS 记牌器 · 坟场（对方）",
                                        L"KARDS 记牌器 · 卡牌详情"};
     for (int i = 0; i < OVP_COUNT; ++i)
         g_ov[i].hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
@@ -6183,8 +6461,85 @@ int wmain(int argc, wchar_t** argv) {
                 check(zimm_cost() == 3, "zimmerit: returning to hand resets the count");
             }
 
+            // ---- 坟场：类别（打出 / 阵亡 / 弃置 / 移出）、按费用排序、合并计数、来源、持续效果；对方不认得的牌不列出 ----
+            {
+                MatchTracker gt;
+                Snapshot q; q.local_side = 0; q.match_key = 0xE; q.turn = 3;
+                q.zones[0][LOC_HAND] = {{10, "card_event_blitzkrieg", 0, true}, {11, "card_unit_panzer_iii_f", 1, true},
+                                        {15, "card_event_blitzkrieg", 2, true}, {16, "card_event_ride_of_the_valkyries", 3, true},
+                                        {14, "card_event_scatter_tactics", 4, true}};
+                q.zones[0][LOC_HQ] = {{12, "card_unit_su_76", 0, true}};
+                q.deck_ids_left = {{13, "card_event_barrage", 0, false}, {17, "card_unit_panzer_ii_a", 1, false}};
+                q.zones[0][LOC_DECK] = q.deck_ids_left;
+                q.zones[1][LOC_HAND] = {{40, "card_event_ambush", 0, false}, {42, "card_event_snowstorm", 1, false}};
+                q.zones[1][LOC_HQ] = {{41, "card_unit_panzer_ii_a", 0, true}};
+                q.deck_ids_right = {{43, "card_event_air_superiority", 0, false}};
+                q.zones[1][LOC_DECK] = q.deck_ids_right;
+                auto gstep = [&] { TrackerView gv = make_tracker_view(q, TOP_FRONT); gt.update(gv); return gv; };
+                gstep();
+                // 我方：打出两张闪电战、女武神的骑行；放下分散战术（离开手牌、不进公开区）；SU-76 被消灭；
+                // 牌库里的二号坦克被弃掉；一张局内生成的单位直接进弃牌区。对方：打出猛烈伏击、单位被消灭、一张不认得的手牌消失
+                q.zones[0][LOC_HAND] = {{11, "card_unit_panzer_iii_f", 0, true}};
+                q.zones[0][LOC_HQ].clear();
+                q.zones[0][LOC_GRAVE] = {{10, "card_event_blitzkrieg", 0, true}, {15, "card_event_blitzkrieg", 1, true},
+                                         {16, "card_event_ride_of_the_valkyries", 2, true}, {12, "card_unit_su_76", 3, true},
+                                         {17, "card_unit_panzer_ii_a", 4, true}, {3001, "card_unit_panzer_ii_a", 5, true}};
+                q.destroyed[0] = {12};
+                q.deck_ids_left = {{13, "card_event_barrage", 0, false}};
+                q.zones[0][LOC_DECK] = q.deck_ids_left;
+                q.zones[1][LOC_HAND].clear();
+                q.zones[1][LOC_HQ].clear();
+                q.zones[1][LOC_GRAVE] = {{40, "card_event_ambush", 0, true}, {41, "card_unit_panzer_ii_a", 1, true}};
+                q.destroyed[1] = {41};
+                gstep();
+                // 手牌里的三号坦克被弃掉；牌库里的弹幕被移出对局
+                q.zones[0][LOC_HAND].clear();
+                q.zones[0][LOC_GRAVE].push_back({11, "card_unit_panzer_iii_f", 6, true});
+                q.deck_ids_left.clear();
+                q.zones[0][LOC_DECK].clear();
+                TrackerView gv = gstep();
+                {   // 不稳定帧：卡牌暂时读不到也不算移出
+                    Snapshot u = q; u.stable = false; u.zones[0][LOC_GRAVE].clear();
+                    gt.update(make_tracker_view(u, TOP_FRONT));
+                }
+                check(grave_info(gv, gt, gv.mine).n[GC_GONE] == 0, "grave: just-missing card not yet gone (debounce)");
+                for (int t = 0; t < 4; ++t) gv = gstep();
+                const GraveInfo M = grave_info(gv, gt, gv.mine), O = grave_info(gv, gt, gv.opp);
+                check(M.relevant && M.total == 8 && M.n[GC_PLAYED] == 3 && M.n[GC_DEAD] == 2 && M.n[GC_DISCARD] == 2 && M.n[GC_GONE] == 1,
+                      "grave (mine): played / dead / discarded / removed by previous zone; placed countermeasure not listed");
+                std::vector<std::string> order;
+                for (const auto& r : M.rows) order.push_back(r.name + "x" + std::to_string(r.count));
+                check(order.size() == 7 && order[0] == "card_event_ride_of_the_valkyriesx1" && order[1] == "card_event_blitzkriegx2"
+                      && order[4] == "card_unit_panzer_ii_ax1" && order[5] == "card_unit_panzer_iii_fx1" && order[6] == "card_event_barragex1",
+                      "grave: grouped by category, cost ascending inside, same name + source merged");
+                bool gen_row = false, deck_row = false;
+                for (const auto& r : M.rows)
+                    if (r.cat == GC_DEAD && r.name == "card_unit_panzer_ii_a") gen_row = r.gen;
+                    else if (r.cat == GC_DEAD && r.name == "card_unit_su_76") deck_row = !r.gen && r.turn == 3;
+                check(gen_row && deck_row, "grave: source marked (deck vs generated), entry turn kept");
+                check(M.auras.size() == 1 && M.auras[0].name == "card_event_ride_of_the_valkyries" && M.auras[0].turn == 3,
+                      "grave auras: only the HQ-grant order; this-turn buff and placed countermeasure not shown");
+                check(O.total == 2 && O.n[GC_PLAYED] == 1 && O.n[GC_DEAD] == 1 && O.auras.empty(),
+                      "grave (opp): public cards only; vanished unknown hand card not listed");
+                bool leak = false;
+                for (const auto& r : O.rows) leak = leak || r.name == "card_event_snowstorm" || r.name == "card_event_air_superiority";
+                check(!leak, "grave (opp): hidden card names never appear");
+                check(hq_grant_card("card_event_island_hopping") && hq_grant_card("card_event_yank_the_army_weekly")
+                      && hq_grant_card("card_event_front_formation") && !hq_grant_card("card_event_snowstorm")
+                      && !hq_grant_card("card_event_frontal_defense") && !hq_grant_card("card_event_supply_shortage")
+                      && !hq_grant_card("card_unit_su_76"),
+                      "persistent: only orders giving an HQ an ability; timed effects / unit grants / units not");
+                q.turn = 4;
+                gv = gstep();
+                const GraveInfo M4 = grave_info(gv, gt, gv.mine);
+                check(M4.auras.size() == 1, "grave auras: HQ grant stays on later turns");
+                q.zones[0][LOC_HAND] = {{13, "card_event_barrage", 0, true}};                    // 回到手牌：不再算移出
+                gv = gstep();
+                check(grave_info(gv, gt, gv.mine).n[GC_GONE] == 0, "grave: removed card reappears -> no longer listed");
+            }
+
             // ---- MatchTracker：复制 / 来源 / 去向 / 换局 ----
-            auto deck_of = [](int from, int n) { Zone z; for (int k = 0; k < n; ++k) z.push_back({from + k, "", k, false}); return z; };
+            auto deck_of =[](int from, int n) { Zone z; for (int k = 0; k < n; ++k) z.push_back({from + k, "", k, false}); return z; };
             MatchTracker tr;
             Snapshot f1; f1.local_side = 1; f1.match_key = 0xA; f1.turn = 1;
             f1.deck_ids_left = deck_of(100, 12);                         // 对方套牌 id 100..111
@@ -7762,6 +8117,12 @@ int wmain(int argc, wchar_t** argv) {
                       "last dead: own windows, mine under the 73rd window, opp left of opp deck");
                 check(g_ov_data.upg.relevant && ug.rc.left == up.rc.left && ug.rc.top >= lm.rc.bottom && ug.rc.bottom <= G.bottom,
                       "ural / red banner: own window under last-dead, fits on screen");
+                const OvWin& gm = g_ov[OVP_GRAVE_MY]; const OvWin& go = g_ov[OVP_GRAVE_OPP];
+                check(g_ov_data.grave[0].total > 0 && g_ov_data.grave[1].total > 0 && gm.shown && go.shown
+                      && gm.rc.left == up.rc.left && gm.rc.top >= ug.rc.bottom && gm.rc.bottom <= G.bottom && H(gm.rc) >= lround(ov::MIN_H * k) - 1
+                      && go.rc.right <= od.rc.left && go.rc.top >= lo.rc.bottom && go.rc.bottom <= G.bottom,
+                      "grave: own windows (mine / opp) at the bottom of each column, fit on screen");
+                check(!g_ov_data.grave[0].auras.empty() && !g_ov_data.grave[1].auras.empty(), "grave: active auras listed (demo)");
             }
             const LONG margin = lround(ov::SIDE_MARGIN * k);
             check(std::abs(my.rc.left - G.left - margin) <= 1 && H(my.rc) < H(G), "my deck: floating window, default at left");

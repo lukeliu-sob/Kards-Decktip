@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <map>
 #include <set>
 #include <cstdio>
@@ -360,7 +361,12 @@ public:
     // 每帧连读两次，一致才采用（原版 stable_between_reads / "Card changed during read"）。
     static constexpr int LOGIC_RESCAN_FRAMES = 20;   // 250ms × 20 ≈ 5s 重新定位 Logic
     Snapshot take_snapshot() {
-        if (!layout_.resolved) resolve_layout();
+        // 布局不完整（启动时还在菜单，对局蓝图类未加载 → AllCardsInBattle 等反射不到）：每约 5 秒重新解析一次
+        const bool incomplete = layout_.resolved && (layout_.gs_map < 0 || !layout_.gs_cls || !layout_.card_cls || !layout_.logic_cls);
+        if (!layout_.resolved || (incomplete && frame_ - last_layout_try_ >= LOGIC_RESCAN_FRAMES)) {
+            resolve_layout();
+            last_layout_try_ = frame_;
+        }
         ++frame_;
         if (!logic_alive() || frame_ - last_logic_scan_ >= LOGIC_RESCAN_FRAMES) find_logic();
         read_match();
@@ -385,9 +391,11 @@ public:
             id2rev[c.card_id] = c.revealed;
             if (c.spawner >= 0) id2spawner[c.card_id] = c.spawner;
         }
+        std::unordered_set<int32_t> placed_ids;   // 一个 id 只进一个区一次（防御：读数里出现重复时只取第一份）
         for (const Card& c : cards_) {
             int owner, zone;
             if (!map_card_zone(c.side, c.location, owner, zone)) continue;
+            if (!placed_ids.insert(c.card_id).second) continue;
             s.zones[owner][zone].push_back({c.card_id, c.name, c.slot, c.seen, c.revealed, c.spawner, c.spawn_sig,
                                             c.max_attack, c.max_defense, c.attack_count, c.target, c.cost, c.cost_buff});
             s.total_cards++;
@@ -1791,20 +1799,6 @@ private:
         return true;
     }
 
-    // 旧路径兜底：反射找不到 AllCardsInBattle 时遍历全部 BaseCardObject
-    void scan_all_cards(std::vector<Card>& out) {
-        for_each_object([&](int32_t, uint64_t ptr) {
-            UObjectHead u;
-            if (!uobject(ptr, u) || !u.cls) return;
-            if (layout_.card_cls ? u.cls != layout_.card_cls : class_name_cached(u.cls) != "BaseCardObject") return;
-            std::string on;
-            try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
-            if (on.rfind("Default__", 0) == 0) return;
-            Card c;
-            if (read_card(ptr, c)) out.push_back(std::move(c));
-        });
-    }
-
     void read_match() {
         std::vector<Card> previous = std::move(cards_);   // 失败时保留上帧，不闪空
         cards_.clear();
@@ -1823,9 +1817,11 @@ private:
             if (layout_.gs_deck_l >= 0) deck_left_ = i32(gs_ + layout_.gs_deck_l + 8);
             if (layout_.gs_deck_r >= 0) deck_right_ = i32(gs_ + layout_.gs_deck_r + 8);
         } catch (const ReaderError&) {}
+        // AllCardsInBattle 还没反射到（启动时对局类未加载；take_snapshot 会定期重新解析布局）：保留上一帧、不追加。
+        // 以前这里遍历全部 BaseCardObject 并追加到上一帧上，每帧每张牌多一份，且会带进菜单残留实例
         if (layout_.gs_map < 0) {
             cards_ = std::move(previous);
-            scan_all_cards(cards_); stable_ = false; read_error_ = "AllCardsInBattle unresolved";
+            stable_ = false; read_error_ = "AllCardsInBattle unresolved";
             return;
         }
         std::vector<Card> a, b;
@@ -1856,6 +1852,7 @@ private:
     int last_bc_scan_ = -1000, last_bc_resolve_ = -1000;
     int32_t hud_my_off_ = -1, hud_enemy_off_ = -1;
     int frame_ = 0, last_logic_scan_ = -1000;
+    int last_layout_try_ = -1000;              // 上次（因布局不完整）重新解析布局的帧
     bool stable_ = true;
     std::string read_error_;
     std::unordered_map<uint64_t, std::string> cls_name_cache_;
