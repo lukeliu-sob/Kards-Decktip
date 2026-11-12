@@ -14,6 +14,15 @@ if(NOT MSVC)
     message(FATAL_ERROR "只支持 MSVC（cl.exe）")
 endif()
 
+# ---- 锁定工具链：本地与 CI 必须同一编译器，Release exe 才能逐字节一致（与 build.cmd 的 MSVC_VER 同步）
+# MSVC 工具集 14.44（v143）= cl 19.44。换工具集时 build/<preset> 里缓存了旧编译器路径，要删掉该目录重新配置。
+set(KARDS_MSVC_VERSION 19.44)
+if(NOT CMAKE_CXX_COMPILER_VERSION MATCHES "^${KARDS_MSVC_VERSION}\\.")
+    message(FATAL_ERROR "编译器是 cl ${CMAKE_CXX_COMPILER_VERSION}，要求 ${KARDS_MSVC_VERSION}.x（MSVC 14.44）。"
+                        "用 app_cpp\\build.cmd 构建；若刚换过工具集，删除 ${CMAKE_BINARY_DIR} 后重试")
+endif()
+message(STATUS "cl ${CMAKE_CXX_COMPILER_VERSION}, Windows SDK $ENV{WindowsSDKVersion}")
+
 set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/app_cpp)
 set(APP_VERSION_TEXT "V${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
@@ -69,6 +78,9 @@ set_target_properties(KardsReplica PROPERTIES
 target_compile_definitions(KardsReplica PRIVATE UNICODE _UNICODE)
 target_compile_options(KardsReplica PRIVATE /utf-8 /EHsc /W3 /WX)   # /W3 已清零，警告即错误（/W4 另有约 47 条，多为变量遮蔽，待清理）
 target_link_options(KardsReplica PRIVATE /ENTRY:wmainCRTStartup)
+# 可重现构建：去掉 obj / exe 里的时间戳，同源码 + 同工具链 → 同哈希（本地与 CI 可比对）。Debug 用增量链接，不加
+target_compile_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
+target_link_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
 target_link_libraries(KardsReplica PRIVATE
     user32 gdi32 gdiplus comctl32 shell32 bcrypt dwmapi)
 

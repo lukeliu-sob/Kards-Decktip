@@ -36,9 +36,14 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本
 ```
 
 - 需要 Visual Studio 2022 及以上（Build Tools 即可），勾选“使用 C++ 的桌面开发”和“适用于 Windows 的 C++ CMake 工具”
-  （后者自带 CMake 与 Ninja）。`build.cmd` 用 `vswhere` 自动定位，任何版本 / 安装路径都可以；
-  已在 VS 开发者命令行里时也可直接 `cmake --preset release`、`cmake --build --preset release`、
-  `ctest --preset release`、`cpack --preset release`。
+  （后者自带 CMake 与 Ninja）。`build.cmd` 用 `vswhere` 自动定位，任何版本 / 安装路径都可以。
+- **工具链锁定为 MSVC 14.44（v143）+ Windows SDK 10.0.26100.0**，与 CI 相同（`build.cmd` 的 `MSVC_VER` /
+  `WINSDK_VER` 与 `CMakeLists.txt` 的 `KARDS_MSVC_VERSION` 同步改）。VS 2022 17.14 默认就是 14.44；
+  VS 2026 要在 VS Installer 里加装“MSVC v143 - VS 2022 C++ x64/x86 生成工具(v14.44)”。用错编译器时 CMake 配置报错；
+  刚换过工具集要删掉 `build\<preset>\` 再构建。
+- Release 用 `/Brepro` 可重现构建：同一提交在本地和 CI 编出的 `KardsReplica.exe` 逐字节相同，可用 SHA-256 比对。
+- 已在 VS 开发者命令行（`vcvars64.bat 10.0.26100.0 -vcvars_ver=14.44`）里时也可直接
+  `cmake --preset release`、`cmake --build --preset release`、`ctest --preset release`、`cpack --preset release`。
 - 中间文件在 `build\<preset>\`，exe 仍输出到 `app_cpp\bin\`。
 - `card_titles.inc` / `card_details.inc` 已提交。装了 Python 3 时，`data/*.json` 或 `gen_data_inc.py` 一改，
   构建会自动重新生成；没有 Python 时直接用已提交的版本。
@@ -58,6 +63,17 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\记牌器V<版本
   git commit -am "V2.7：..." && git tag v2.7
   ```
   `bump_version.py` 会拒绝不大于当前的版本号、README 与 CMake 不一致、“未发布”段为空的情况。
+- 推送 tag（`git push origin main v2.7`）后，CI 会构建、自检、打包，并建一个**草稿** Release（zip + CHANGELOG 对应段落 +
+  exe 的 SHA-256）。下载草稿里的 zip 在游戏里实测（或核对哈希与本地测过的 exe 一致）后，在 GitHub 上点发布。
+
+## CI
+
+`.github/workflows/ci.yml`（GitHub Actions，`windows-2025` 托管机）：
+
+- **push 到 main / PR**：`build.cmd test`（编译 `/W3 /WX` + `--filter-selftest`）；检查已提交的 `.inc` 与 `data/*.json`
+  一致；摘要里列出编译器版本和 `KardsReplica.exe` 的 SHA-256，exe 作为产物保留 7 天。
+- **推送 `v*` tag**：再用 `release_notes.py` 检查 tag 与版本号一致并取出 CHANGELOG 段落，`build.cmd package` 后建草稿 Release。
+- 需要游戏的诊断（`--attach-test`、`--overlay-test` 等）CI 跑不了，发版前仍需本地实测。
 
 ## 目录
 
@@ -68,6 +84,7 @@ Kards-Decktip/
   CMakeLists.txt            构建定义（版本号、.inc 生成、自检测试、发布包）
   CMakePresets.json         release / debug 预设（Ninja + MSVC）
   requirements.txt          离线数据工具的 Python 依赖
+  .github/workflows/ci.yml  CI：构建 + 自检；tag 时打包建草稿 Release
   CHANGELOG.md              更新日志（每个版本面向用户的变化，发布说明取自这里）
   docs/README.md            文档索引（按要做的事找文档）
   docs/BACKLOG.md           需求池（登记 / 状态 / 完成版本）
@@ -92,6 +109,7 @@ Kards-Decktip/
     app_version.h.in        版本号头文件模板（CMake 生成 app_version.h）
     data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json（sources.json 为遗留，未使用）
     tools/bump_version.py   发版：推进版本号（CMakeLists / README / CHANGELOG / BACKLOG 一起改）
+    tools/release_notes.py  CI 用：检查 tag 与版本号一致，取 CHANGELOG 对应段落作发布说明
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
                             （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）
     assets/cards/           2,213 张卡图（128×128 PNG，运行时读取）

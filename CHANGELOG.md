@@ -14,6 +14,8 @@
   `data/*.json` 改动后自动重新生成卡牌数据；`--filter-selftest` 注册为 ctest；`package` 生成发布包。
 - 版本号只在 `CMakeLists.txt` 维护，与 README 不一致时构建报错。
 - 新增本文件、`docs/BACKLOG.md` 与 `app_cpp/tools/bump_version.py`。
+- CI（GitHub Actions）：每次 push / PR 构建并跑自检；推送 tag 时打包并建草稿 Release。
+- 工具链锁定 MSVC 14.44 + Windows SDK 10.0.26100.0，Release 可重现构建（本地与 CI 的 exe 哈希一致）。
 
 ## V2.6（2026-11-12）
 

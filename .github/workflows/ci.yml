@@ -1,0 +1,88 @@
+# CI：每次 push / PR 构建并跑信息隔离自检；推送 v* tag 时额外打包并建草稿 Release。
+# 工具链由 app_cpp\build.cmd 锁定（MSVC 14.44 + Windows SDK 10.0.26100.0），与本地相同，
+# Release exe 用 /Brepro 构建，摘要里的 SHA-256 可与本地 app_cpp\bin\KardsReplica.exe 直接比对。
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 构建 + 自检（build.cmd test）
+        shell: cmd
+        run: app_cpp\build.cmd test
+
+      - name: 检查已提交的 .inc 与 data/*.json 一致
+        shell: pwsh
+        run: |
+          git diff --exit-code -- app_cpp/card_titles.inc app_cpp/card_details.inc
+          if ($LASTEXITCODE) { Write-Error "data/*.json 改了但没提交重新生成的 .inc：本地运行 build.cmd 后一起提交"; exit 1 }
+
+      - name: 记录工具链与 exe 哈希
+        shell: pwsh
+        run: |
+          $exe  = 'app_cpp/bin/KardsReplica.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $cl   = (Select-String -Path build/release/CMakeCache.txt -Pattern '^CMAKE_CXX_COMPILER:').Line
+          @(
+            '### 构建结果'
+            ''
+            "| 项目 | 值 |"
+            "| --- | --- |"
+            "| 提交 | ``$env:GITHUB_SHA`` |"
+            "| 编译器 | ``$($cl -replace '^[^=]*=','')`` |"
+            "| KardsReplica.exe 大小 | $((Get-Item $exe).Length) 字节 |"
+            "| KardsReplica.exe SHA-256 | ``$hash`` |"
+            ''
+            '本地比对：`app_cpp\build.cmd` 后 `Get-FileHash app_cpp\bin\KardsReplica.exe`。'
+          ) | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Write-Host "SHA256 $hash"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: KardsReplica-exe
+          path: app_cpp/bin/KardsReplica.exe
+          retention-days: 7       # 只有 2 MB，留一周用于比对；发布包不在这里上传（占私有仓库存储额度）
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-2025
+    permissions:
+      contents: write             # 创建 Release
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 发布说明（检查 tag 与版本号一致）
+        shell: pwsh
+        run: python app_cpp/tools/release_notes.py "$env:GITHUB_REF_NAME" notes.md
+
+      - name: 打包（build.cmd package）
+        shell: cmd
+        run: app_cpp\build.cmd package
+
+      - name: 创建草稿 Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip  = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
+          $hash = (Get-FileHash app_cpp/bin/KardsReplica.exe -Algorithm SHA256).Hash
+          Add-Content -Encoding utf8 notes.md "`n---`nKardsReplica.exe SHA-256：``$hash``"
+          $ver  = $env:GITHUB_REF_NAME.ToUpper()
+          gh release create $env:GITHUB_REF_NAME $zip.FullName --draft --title "记牌器$ver" --notes-file notes.md
+          if ($LASTEXITCODE) { exit 1 }
