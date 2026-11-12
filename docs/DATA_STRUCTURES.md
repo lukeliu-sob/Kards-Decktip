@@ -145,7 +145,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `known_name`, `known_why` | 对方曾公开 / 明牌 / 置顶的 id → 卡名 / `KnownWhy`。回到隐藏区后仍认得 |
 | `known` | 当前帧的已知牌行 `KnownRow{section, pos, id, name, why, src}`：`section` = `KNOWN_OPP_DECK` / `KNOWN_OPP_HAND` / `KNOWN_MY_DECK`；`why` = `WHY_REVEALED` / `WHY_SEEN` / `WHY_PLACED` / `WHY_SHUFFLED`；`name` 空 = 未知卡牌 |
 | `baseline`, `baseline_set`, `baseline_exact` | 首帧对方全部 id（已排序）。现在来源主要按 id 规则判定，基线是兜底 |
-| `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled, atk, def, cost, gen, src, how, exact}`，按费用升序（同费按卡名，开局套牌在衍生牌前）。同名牌按 费用 / 身材 / 来源 分行；`gen` = 局内生成，`src` 来自 `my_src`。`cost` 是实例当前费用（`ZoneCard.cost` = `BaseCardObject.kredits`，-1 = 未读到）；费用被效果改过的（警察辅助信使队开发的牌为 0）与同名原价牌分开计数，界面注明“花费 0（卡面 3）” |
+| `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled, atk, def, cost, gen, src, how, exact}`，按费用升序（同费按卡名，开局套牌在衍生牌前）。同名牌按 费用 / 身材 / 来源 分行；`gen` = 局内生成，`src` 来自 `my_src`。`cost` 是实例当前费用（`ZoneCard.cost` = `BaseCardObject.kredits`，-1 = 未读到；效果改过的费用加密存放、读不到，由 `my_cost_fix` 按规则修正：来源为警察辅助信使队的为 0）；费用被效果改过的与同名原价牌分开计数，界面注明“花费 0（卡面 3）” |
 | `my_src`, `my_gen_first` | 我方衍生牌的来源 `MySrc{src, how, exact}`（`resolve_my_sources`）：转换配对 > 出牌顺序对齐（`order_src`）> 同回合时间窗口推测（来源卡候选须包含该牌，我方出牌优先；推测结果确定后不再改）。也写进 `KnownRow.src / how / exact`（我方牌库顶行） |
 | `conv`, `converted_from`, `conv_leave`, `conv_born`, `loc_prev`, `ever_seen` | 转换配对（`track_converts`）：新 id → 执行转换的卡；被转换掉的原卡 id（从 `plays` / `recent_pub` 里去掉，不算出牌） |
 | `gen_rec` / `gen_hints` | 对方局内生成、在隐藏区的牌的归因 `GenHint`（`gen_hints` 是当前仍在对方手牌 / 牌库的，最新在前） |

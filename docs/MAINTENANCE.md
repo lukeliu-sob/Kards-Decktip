@@ -111,6 +111,12 @@ BaseCardObject:
 `W_BattleKredit_C.KreditsValue / maxKreditsValue`（每方一个控件）；原生结构体 `MatchState.kredits_left/right、
 max_kredits_left/right`（只见于结构体定义，未找到持有它的对象）。`BaseCardObject.kredits` 是手牌里的当前费用，
 进场后实测为 0，所以出牌费用要取上一帧手牌里的值。`GS.OperationKreditsSpentThisTurn` 是行动方本回合单位行动费用。
+**卡牌效果改过的费用读不到**：`BP_CardFunctions_C.ChangeKreditCost` 经 `ChangeBuffsFromCards`，再用原生的
+`setAndEncryptKredit` / `setAndEncryptKreditBuff` 写入，密钥来自 `provideKeysAndFrameCount`；游戏用 `getAndDecryptKredit` /
+`getTotalKreditCost` 读。实测警察辅助信使队开发进卡组的牌，`kredits` 读出来仍是卡面花费、`kreditsBuff` 为 0
+（对局记录里这些牌打出时记的都是卡面花费）。`cipher` 字段不是费用的密钥（`cipher` 非 0 的实例 `kredits` 仍是明文）；
+`isKreditsBuff` 表示“这张牌会给指挥点”（战争债券、山姆大叔……），与费用改动无关。现在按规则修正：`MatchTracker::my_cost_fix`
+——来源为信使队的我方衍生牌费用为 0（牌库汇总与对局记录的出牌费用都用它）。
 `find_class` 现在也认 `WidgetBlueprintGeneratedClass`（控件类只在进入对局后加载）。
 
 费用实测（两局）：`myLastKreditVisuals` / `enemyLastKreditVisuals` 与界面一致、包含加费效果；回合开始时先是 0，

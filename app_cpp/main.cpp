@@ -52,6 +52,7 @@ using Gdiplus::REAL;
 
 static const wchar_t* WINDOW_TITLE = L"KARDS 对局助手 · 独立重写版（C++）";
 static const int POLL_MS = 250;     // 原版 refresh_interval_ms
+static const int UNSTABLE_SHOW = 8; // 连续这么多帧读数不稳定才提示（8 × 250ms = 2 秒）
 static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 
 // ---------------------------------------------------------------- utilities
@@ -816,6 +817,16 @@ struct MatchTracker {
         ops_prev.clear(); ops.clear(); ops_unsure.clear();
     }
 
+    // 我方实例费用的规则修正。ChangeKreditCost 改过的费用经 setAndEncryptKredit / setAndEncryptKreditBuff 加密存放
+    // （密钥来自 provideKeysAndFrameCount），读到的 kredits / kreditsBuff 仍是卡面花费。目前只修警察辅助信使队：
+    // 它开发进卡组的牌“使其花费为 0”（ChangeKreditCost 模式 2 = 设为 0）。返回 -1 = 没有修正，用读到的值
+    int my_cost_fix(int32_t id) const {
+        if (!id_generated(id)) return -1;
+        auto it = my_src.find(id);
+        if (it != my_src.end() && !it->second.src.empty() && strip_variant(it->second.src) == "card_event_pams") return 0;
+        return -1;
+    }
+
     // 豹式防磁的行动次数：支援阵线 → 前线 记一次移动；attackCountThisTurn 增加记攻击（回合开始清零后从 0 数起）
     void track_ops(const TrackerView& v) {
         const Snapshot& s = v.s;
@@ -1495,7 +1506,11 @@ struct MatchTracker {
         auto stats = [&](int32_t id) { auto it = v.deck_stats.find(id); return it != v.deck_stats.end() ? it->second : std::make_pair(-1, -1); };
         std::map<int32_t, int> cost_of;              // 实例的当前费用（我方牌，本来可见）
         for (const auto& c : s.zones[v.mine][LOC_DECK]) if (c.cost >= 0) cost_of[c.id] = c.cost;
-        auto cost = [&](int32_t id) { auto it = cost_of.find(id); return it != cost_of.end() ? it->second : -1; };
+        auto cost = [&](int32_t id) {
+            const int fix = my_cost_fix(id);         // 信使队开发的牌：读到的是卡面花费，实际为 0
+            if (fix >= 0) return fix;
+            auto it = cost_of.find(id); return it != cost_of.end() ? it->second : -1;
+        };
         // 来源键：开局套牌为空；局内生成的为 "g|how|exact|来源"（同名牌按来源分行）
         auto src_key = [&](int32_t id) -> std::string {
             if (!id_generated(id)) return "";
@@ -1548,6 +1563,9 @@ struct AppState {
     std::wstring status = WAITING;
     int status_kind = 0;               // 0 等待 1 连接 2 错误
     std::string status_detail;
+    // 连续读数不稳定的帧数：两次读 AllCardsInBattle 结果不同（游戏正在结算动画 / 效果，边读边改）。
+    // 单帧不稳定很常见、下一帧就恢复，持续 UNSTABLE_SHOW 帧（约 2 秒）以上才在界面提示
+    int unstable_run = 0;
     TrackerView view;                  // 最后一帧（已过滤）
     MatchTracker tracker;              // 本局累计记录
     std::vector<HoverInfo> hovers;     // 卡牌悬停矩形
@@ -1839,13 +1857,15 @@ struct MatchRecorder {
     }
 
     // 当前帧玩家可见的位置表
-    std::map<int32_t, St> visible(const TrackerView& v) const {
+    std::map<int32_t, St> visible(const TrackerView& v, const MatchTracker& tr) const {
         std::map<int32_t, St> m;
         const Snapshot& s = v.s;
         for (int l = 0; l <= LOC_FRONT; ++l)
-            for (const auto& c : s.zones[v.mine][l])
+            for (const auto& c : s.zones[v.mine][l]) {
+                const int fix = tr.my_cost_fix(c.id);    // 信使队开发的牌：打出时实际花费 0
                 m[c.id] = {0, l, c.name, l == LOC_HQ || l == LOC_FRONT ? c.slot : -1, c.max_attack, c.max_defense,
-                           c.attack_count, c.target, c.cost};
+                           c.attack_count, c.target, fix >= 0 ? fix : c.cost};
+            }
         for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right))
             if (!m.count(c.id)) m[c.id] = {0, LOC_DECK, c.name, -1};
         for (int l : {LOC_HQ, LOC_FRONT, LOC_GRAVE})
@@ -1895,7 +1915,7 @@ struct MatchRecorder {
             CreateDirectoryW(dir.c_str(), nullptr);
             file.open(narrow(dir) + "\\" + stamp + ".jsonl", std::ios::binary | std::ios::app);
         }
-        state = visible(v);
+        state = visible(v, tr);
         std::ostringstream o;
         o << "{\"type\":\"header\",\"schema\":1,\"client\":" << qs(s.client) << ",\"start\":\"" << iso
           << "\",\"start_unix_ms\":" << start_ms << ",\"local_side\":\"" << (v.mine == 0 ? "left" : "right")
@@ -2189,7 +2209,7 @@ struct MatchRecorder {
         const bool turn_edge = turn >= 0 && turn != last_turn;
         const int ev_turn = turn_edge && last_turn >= 0 ? last_turn : turn;
         auto turn_of = [&](int32_t id) { return turn_edge && id_generated(id) && id_gen_turn(id) == turn ? turn : ev_turn; };
-        std::map<int32_t, St> cur = visible(v);
+        std::map<int32_t, St> cur = visible(v, tr);
         // 调度（换牌）：第 1 回合、还没有出过牌时，我方手牌 → 牌库是退回的牌；之后（实测可能晚一帧）
         // 同样张数的牌库 → 手牌是换上来的牌
         const bool mulligan_window = turn <= 1 && !played_any && (s.pregame_state < 0 || s.pregame_state <= 4);
@@ -2493,7 +2513,8 @@ static void poll_loop() {
                 if (!g.view.in_match) d << "不在对局中";
                 else d << "回合 " << s.turn << " · 对方手牌 " << g.view.opp_hand_count
                        << " 张 · 对方牌库 " << g.view.opp_deck_count << " 张";
-                if (!s.stable) d << " · 读数不稳定：" << reader.last_read_error();
+                g.unstable_run = s.stable ? 0 : g.unstable_run + 1;
+                if (g.unstable_run >= UNSTABLE_SHOW) d << " · 读数持续不稳定：" << reader.last_read_error();
                 g.status_detail = d.str();
             }
             write_snapshot();
@@ -2502,6 +2523,7 @@ static void poll_loop() {
             std::string msg = e.what();
             std::lock_guard<std::mutex> lk(g.mtx);
             g_rec.on_disconnect(&g.tracker);
+            g.unstable_run = 0;
             g.view = TrackerView();
             g.view.s.error = msg;
             if (msg == MSG_NOT_RUNNING) {
@@ -3335,7 +3357,7 @@ static void draw(HDC hdc, RECT& rc) {
                           : g.status_kind == 1 ? L"不在对局中" : L"—";
         text(gfx, turn, Gdiplus::RectF(st.X + 14, st.Y + 52, st.Width - 24, 22), 13, ui::NAME, true);
         std::wstring det = g.status_kind == 1 ? (L"PID " + std::to_wstring(s.pid)) : g.status;
-        if (g.status_kind == 1 && !s.stable) det += L" · 读数不稳定";
+        if (g.status_kind == 1 && g.unstable_run >= UNSTABLE_SHOW) det += L" · 读数持续不稳定（游戏正在结算，稍后自动恢复）";
         text(gfx, det, Gdiplus::RectF(st.X + 14, st.Y + 76, st.Width - 24, 42), 10.5f, ui::SMALL, false, 0, true);
     }
     {
@@ -6588,14 +6610,14 @@ int wmain(int argc, wchar_t** argv) {
                 upd();
                 q.zones[0][LOC_HAND].clear();
                 q.zones[0][LOC_GRAVE] = {mk(5, "card_event_pams", 1)};
-                q.zones[0][LOC_DECK].push_back(mk(4001, "card_event_cup_of_tea", 0));
+                q.zones[0][LOC_DECK].push_back(mk(4001, "card_event_cup_of_tea", 1));   // 实测：读到的仍是卡面花费
                 q.deck_ids_left = q.zones[0][LOC_DECK];
                 upd(); upd();
                 const DeckEntry *base = nullptr, *dev = nullptr;
                 for (const auto& e : mt.my_deck)
                     if (e.name == "card_event_cup_of_tea") (e.gen ? dev : base) = &e;
                 check(base && dev && base->count == 1 && dev->count == 1 && dev->cost == 0,
-                      "my deck: developed copy listed apart from the starting-deck copy");
+                      "my deck: developed copy listed apart from the starting-deck copy; PAMS card shown at cost 0 although read as 1");
                 check(dev && dev->src == "card_event_pams" && dev->exact && deck_src_note(*dev) == L"来自 警察辅助信使队"
                       && base && deck_src_note(*base).empty(), "my deck: developed card shows its source");
             }
