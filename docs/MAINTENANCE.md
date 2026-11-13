@@ -153,6 +153,20 @@ HUD 实例：内存里可能同时有上一局残留的 `BP_Widget_Battle_HUD_C`
 `BP_BattleLog_Card_C`（游戏内战斗日志条目，带 `battlelogEntries`）和 `BP_PlayerMoves_C`（动作队列）
 可能给出完整的动作与目标，值得后续用 `--diag-props` / `--diag-classes` 继续看。
 
+### 卡牌自定义计数（`BaseCardObject.customJson`）
+
+卡牌蓝图用 `JSON_SetInt` / `JSON_GetInt` 把自定义计数存在 `customJson`（@1304，`BlueprintJsonObject` 结构体，反射里没有成员；
+实际是 `TSharedPtr<FJsonObject>`：对象指针 @+0）。`FJsonObject.Values` = `TMap<FString, TSharedPtr<FJsonValue>>` @+0，
+元素 40B（键 FString @0，值 TSharedPtr @16）；`FJsonValue`：vtable @0、`EJson` 类型 @8（2 字符串 3 数字 4 布尔）、值 @16（double / FString / bool）。
+读取层 `json_each` / `json_number`，`--diag-json` 查看。
+
+豹式坦克 A 型 防磁装甲型：每次行动后 `operationCount + 1`（`JSON_SetInt`），`ChangeKreditCost(自身, +operationCount)`，
+`AddNumberToText` 把加费显示在卡面上。改过的费用加密存放读不到（见 B-008），所以读 `operationCount` → `Card.op_count`。
+乌拉尔类卡牌按场上单位的花费结算：手牌 / 卡组里获得的减费（前线与家乡、标准弹药等）打出后不再保留，场上按卡面花费算；
+只有豹式防磁在场上行动的加费会带进结算，所以目标花费 = 卡面 + n(n+1)/2。别的牌改它的行动花费（`ChangeOperationCost`）
+不影响 `operationCount`，也不影响这个花费。
+2026-11-13 主菜单实测：4039 个卡牌实例都有 `customJson` 对象且都为空（结构读取正常）；对局里非空时的键值尚未实测。
+
 ### 战斗日志（`BP_History_C`，衍生牌的精确来源）
 
 2026-11-12 两局实测（`--diag-dump BP_History_C ...`）。每局一个 `BP_History_C` 实例（进入对局后才有，`Logic` 字段指向当前
@@ -199,12 +213,48 @@ MapProperty 的 KeyProp / ValueProp @+0x70 / +0x78。）`EntryType` 实测取值
 | `AddToBattleLog` | 牌自己 | 反制等 |
 
 日志不是完整的动作记录（普通抽牌、部分出牌、部分攻击不单独记），只能当“效果关系”的精确来源，不能替代逐帧的牌区比对。
+**条目类型的权威来源**：`BP_History_C.ActionToBattleLogs` 把服务器发来的子动作转成日志条目（主菜单里类已加载，
+`--diag-script BP_History_C 96 hex` 可导出字节码）。它对动作名做字符串 switch，每个分支只把 `EntryType` 设成一个字符串，
+再跳到公共处理（公共处理里还会改写成 `playfromhand-location` / `playfromhand-force` / `showcardback` / `destruction` 等）。
+2026-11-13 解出的对应：
+
+| 服务器动作 | EntryType |
+| --- | --- |
+| DrawCardFromDeck | drawcard |
+| PlayCardFromHand / PlayOrderCardFromHand | playfromhand / orderplay |
+| MoveCardToNewLocation | move |
+| AttackCard | attack |
+| DamageCard、FatigueDamage | damage |
+| DestroyUnit | destroy |
+| Give{Guard,Ambush,Fury,Blitz,Smokescreen,Immune,Mobilize,Salvage,Alpine}、HealCard、AddHeavyArmor、AddKreditsTax | abilitybuff |
+| Remove{Guard,Smokescreen,Ambush,Salvage,Alpine}、PinUnit、SetHeavyArmor | abilitydebuff |
+| GainDefense / LoseAttack / GainAttack / SetDefense | gaindefense / loseattack / gainattack / setdefense |
+| **DiscardCard** | **discard** |
+| SpawnCard | spawn |
+| GotchaTriggered | gotcha |
+| HandTargetSelected、CardToDrawSelected | choosecard |
+| DestroyMultipleUnits / DamageMultipleCards | multipledestroy / multipledamage |
+| AddToBattlelog | AddToBattleLog |
+| ChangeUnitOwnership | ChangeUnitOwnership |
+| RemoveCardFromBoard | removeunit |
+| **TriggerDestruction**（战争财） | **target** |
+| MakeVeteran | makeVeteran |
+| SuppressMultipleUnits、SpawnMultipleCards、RemoveMultipleCardsFromBoard、SalvageMultipleUnits、**ConvertCard** | **multipletargets** |
+| ChangeOperationCost | operation |
+| CustomAbilityAdd | customability |
+| PassiveEffect、GiveShock | （不设类型） |
+
+公共处理用到的字段名：`instigatorID`、`cardID`、`cardIDs`、`newCardIDs`、`attackerID`、`defenderCardID`、`destroyerID`、
+`discarderID`、`giverID`、`triggerCardID`、`damageReceiverIDs`、`cardsToDestroy`、`skipAddToBattlelog`（为真时不记）等。
+同一发起者的后续动作可能并进前一条（样本里 HMS 光辉号的剑鱼记在 abilitybuff 下），所以条目类型是“这条开始时的动作”。
+
 卡牌蓝图调用的函数（`card_data.json` 的 `names`）与条目类型的对应：`DrawCardsFromDeckBySide` / `DrawSpecificCardFromDeckBySide` /
 `SpawnCardInHandBySide` → drawcard，`selectCardToDraw` → choosecard，`CustomAbilityAdd` → customability，
 `SpawnCardOnBattlefield` → abilitybuff，`DestroyCard` → destroy，`DamageCard` → damage，`ChangeAttack` / `ChangeDefense` →
 gainattack / gaindefense，`AddToBattleLog` → AddToBattleLog（卡牌自己写）。类型字符串不在卡牌字节码里（在对局逻辑蓝图里写）。
-`ConvertCard`（25 张）、`DiscardCardFromHand` 等弃牌函数、战争财的 `TriggerDestruction` 在样本里没出现，记成什么类型未知；
-转换如果记了条目，新牌会被 `history_sources` 的通用规则归到执行转换的卡。
+记牌器用到的：`discard`（坟场 / 对局记录把从手牌弃掉的指令与打出分开）、`multipletargets`（转换配对：发起者是转换牌、
+受影响的牌含原卡或新牌时优先认它）、`target`（战争财的目标）、`customability`（授予亡计的目标）。`multipletargets`
+也用于压制 / 溅射等，所以不放进 `history_sources` 的生成规则，只在转换配对里配合 `converters.json` 使用。
 
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
 

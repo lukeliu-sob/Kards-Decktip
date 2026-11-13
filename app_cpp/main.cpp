@@ -630,6 +630,15 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
     return v;
 }
 
+// 战斗日志里有没有一条 type 类型、受影响的牌包含 id 的条目（inst 非空时要求发起者为 *inst，-1 = 不限）。
+// 类型由 BP_History_C.ActionToBattleLogs 按服务器动作给出（见 MAINTENANCE.md“战斗日志”）
+static bool log_lists(const Snapshot& s, const char* type, int32_t id, int32_t inst = -1) {
+    for (const auto& e : s.battle_log)
+        if (e.type == type && (inst < 0 || e.inst == inst)
+            && std::find(e.affected.begin(), e.affected.end(), id) != e.affected.end()) return true;
+    return false;
+}
+
 // ------------------------------------------------------------ match tracker
 // 记牌：跨帧累计对方本局公开过的每一张实体牌（按 cardID 区分复制），再按卡名汇总：
 // 已用几张、来源（套牌内 / 局内衍生）、当前去向。只消费已过滤的 TrackerView。
@@ -998,6 +1007,12 @@ struct MatchTracker {
         for (int z : {LOC_HQ, LOC_FRONT})
             for (const auto& c : s.zones[v.mine][z]) {
                 if (!is_zimm(c.name)) continue;
+                if (c.op_count >= 0) {                           // 游戏自己存的次数（customJson.operationCount）：精确，中途接入也对
+                    ops[c.id] = c.op_count;
+                    ops_unsure.erase(c.id);
+                    ops_prev[c.id] = {z, c.attack_count};
+                    continue;
+                }
                 auto it = ops_prev.find(c.id);
                 if (it == ops_prev.end()) {
                     ops[c.id] = 0;
@@ -1093,6 +1108,9 @@ struct MatchTracker {
                 for (const auto& c : s.zones[it->side][loc]) if (c.id == it->src_id && c.target > 0) tgt = c.target;
             const DrGrantCard* gc = dr_grant_card(it->src);
             const std::vector<int32_t> lt = gc && gc->kind != DRG_STRIP ? log_targets(it->src_id) : std::vector<int32_t>{};
+            if (gc && gc->kind == DRG_STRIP && tgt <= 0)                  // 战争财：TriggerDestruction 记成 target 条目
+                for (const auto& e : s.battle_log)
+                    if (e.type == "target" && e.inst == it->src_id && !e.affected.empty()) tgt = e.affected[0];
             if (!lt.empty()) {
                 const DrGrant gr{it->src, it->turn, false, gc->nation};
                 for (int32_t t : lt) {
@@ -1277,6 +1295,15 @@ struct MatchTracker {
                 if (p.id != best_l->id && p.frame >= b.frame - BEFORE && p.frame <= b.frame + W && p.turn == bt
                     && other(p.name) && conv_of(p.name)->on_play)
                     offer(p.name, 2, std::abs(p.frame - b.frame));
+            // 战斗日志：ConvertCard 记成 multipletargets，发起者是执行转换的卡（受影响的是原卡或新牌）
+            for (const auto& e : s.battle_log) {
+                if (e.type != "multipletargets") continue;
+                if (std::find(e.affected.begin(), e.affected.end(), b.id) == e.affected.end()
+                    && std::find(e.affected.begin(), e.affected.end(), best_l->id) == e.affected.end()) continue;
+                std::string nm = name_of(e.inst);
+                if (nm.empty()) { auto vn = v.visible_names.find(e.inst); if (vn != v.visible_names.end()) nm = vn->second; }
+                if (conv_of(nm)) offer(nm, 3, 0);
+            }
             std::string self = name_of(best_l->id);       // 自我转换
             if (const CardConv* sc = conv_of(self)) if (sc->self) offer(self, 1, 0);
             if (best_l->side != active)                   // 场上的触发型转换牌：转换另一方的牌
@@ -2461,6 +2488,7 @@ struct MatchRecorder {
             bool from_hidden = from < 0 || !is_public(from), to_hidden = to < 0 || !is_public(to);
             if (side == 1 && from_hidden && to_hidden && name.empty()) return;
             const char* act = action_of(from, to, name);
+            if (!strcmp(act, "play") && from == LOC_HAND && to == LOC_GRAVE && log_lists(s, "discard", id)) act = "discard";
             if (mulligan_window && side == 0 && from == LOC_HAND && to == LOC_DECK) { act = "mulligan_return"; ++mulligan_pending; }
             else if (mulligan_pending > 0 && side == 0 && from == LOC_DECK && to == LOC_HAND) { act = "mulligan_draw"; --mulligan_pending; }
             if (!strcmp(act, "play")) { played_any = true; mulligan_pending = 0; }
@@ -4349,7 +4377,7 @@ static GraveInfo grave_info(const TrackerView& v, const MatchTracker& tr, int si
         if (converted) cat = GC_GONE;
         else if (is_unit_detail(d))
             cat = tr.dead_ids[side].count(c.id) || from == LOC_HQ || from == LOC_FRONT || from < 0 ? GC_DEAD : GC_DISCARD;
-        else cat = from == LOC_DECK ? GC_DISCARD : GC_PLAYED;
+        else cat = from == LOC_DECK || log_lists(v.s, "discard", c.id) ? GC_DISCARD : GC_PLAYED;   // 日志 discard：从手牌弃掉
         add(c.id, c.name, cat, turn, converted);
         if (cat == GC_PLAYED && hq_grant_card(c.name)) aura(c.name, turn);
     }
@@ -6762,6 +6790,10 @@ int wmain(int argc, wchar_t** argv) {
                 q.zones[0][LOC_HAND].pop_back();
                 q.zones[0][LOC_HQ].push_back(zm);
                 check(zimm_cost() == 3, "zimmerit: returning to hand resets the count");
+                // 游戏自己存的次数（customJson.operationCount）优先：中途接入 / 攻击次数读不到也准
+                q.zones[0][LOC_HQ].back().op_count = 2;
+                q.zones[0][LOC_HQ].back().attack_count = -1;
+                check(zimm_cost() == 6 && !ut.ops_unsure.count(20), "zimmerit: operationCount from customJson wins over counting");
             }
 
             // ---- 坟场：类别（打出 / 阵亡 / 弃置 / 移出）、按费用排序、合并计数、来源、持续效果；对方不认得的牌不列出 ----
@@ -7992,6 +8024,44 @@ int wmain(int argc, wchar_t** argv) {
                 Snapshot off = q; off.local_side = -1;
                 check(make_tracker_view(off).s.battle_log.empty(), "battle log: dropped when not in a match");
             }
+            // ---- 战斗日志：弃牌（discard）与打出分开；转换（multipletargets）认执行转换的卡；战争财（target） ----
+            {
+                MatchTracker wt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x12; q.turn = 5; q.local_turn = 1;
+                q.deck_ids_left = deck_of(1, 6); q.deck_ids_right = deck_of(100, 6);
+                q.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}};
+                q.zones[0][LOC_HAND] = {{60, "card_event_barrage", 0, true}, {61, "card_event_blitzkrieg", 1, true}};
+                q.zones[1][LOC_HAND] = {{150, "card_event_pams", 0, false}};
+                q.battle_log_supported = true;
+                auto step = [&] { TrackerView w = make_tracker_view(q, TOP_FRONT); wt.update(w); rec.update(w, wt); return w; };
+                step(); step();
+                q.zones[0][LOC_HAND] = {{61, "card_event_blitzkrieg", 1, true}};            // 60 被弃掉、61 打出
+                q.zones[0][LOC_GRAVE] = {{60, "card_event_barrage", 0, true}, {61, "card_event_blitzkrieg", 1, true}};
+                q.zones[0][LOC_HAND].clear();
+                q.battle_log = {{1, "discard", 77, 0, 5, {60}}};
+                TrackerView w = step(); w = step();
+                GraveInfo G = grave_info(w, wt, w.mine);
+                int disc = -1, play = -1;
+                for (const auto& r : G.rows) {
+                    if (r.name == "card_event_barrage") disc = r.cat;
+                    if (r.name == "card_event_blitzkrieg") play = r.cat;
+                }
+                check(disc == GC_DISCARD && play == GC_PLAYED, "battle log: order discarded from hand listed as discarded, not played");
+                std::string all; for (const auto& l : lines) all += l + "\n";
+                check(all.find("\"action\":\"discard\",\"id\":60,") != std::string::npos
+                      && all.find("\"action\":\"play\",\"id\":61,") != std::string::npos, "battle log: recorder tells discard from play");
+                // 转换：两张会转换的牌先后打出，时间上更近的是 HMS 权杖号，日志说是快乐时光
+                q.zones[0][LOC_GRAVE].push_back({31, "card_event_happy_time", 2, true});
+                step();
+                q.zones[0][LOC_GRAVE].push_back({30, "card_event_hms_spectre", 3, true});
+                q.zones[1][LOC_HAND] = {{5003, "card_event_plan", 0, false}};
+                q.zones[1][LOC_GRAVE] = {{150, "card_event_pams", 0, true}};
+                q.battle_log.push_back({2, "multipletargets", 31, 1, 5, {150}});
+                step(); step();
+                auto cv = wt.conv.find(5003);
+                check(cv != wt.conv.end() && cv->second.src == "card_event_happy_time" && wt.converted_from.count(150),
+                      "battle log: conversion paired to the converter named in the log");
+            }
             // ---- 不在对局 / 枚举 ----
             Snapshot m; m.local_side = -1;
             m.zones[0][LOC_HAND] = {{1, "menu_card", 0, false}};
@@ -8237,6 +8307,19 @@ int wmain(int argc, wchar_t** argv) {
                     }
                     if (secs) Sleep(500);
                 } while (secs && GetTickCount() - t0 < (DWORD)secs * 1000);
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-json") == 0) {
+            // 开发 / 诊断用：某类全部实例的 customJson 键值（豹式防磁的 operationCount 等）
+            std::string cls = (i + 1 < argc) ? narrow(argv[i + 1]) : "BaseCardObject";
+            Reader r;
+            try {
+                r.attach();
+                for (auto& l : r.diag_json(cls)) printf("%s\n", l.c_str());
                 return 0;
             } catch (const ReaderError& e) {
                 printf("ReaderError: %s\n", e.what());

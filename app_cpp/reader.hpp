@@ -215,6 +215,7 @@ struct Card {
     // attack / defense 是卡牌基础值，受伤不会改变它们（当前血量的字段尚未找到）
     int32_t     max_attack = -1, max_defense = -1;
     int32_t     attack_count = -1;  // attackCountThisTurn：本回合已攻击次数（回合开始清零）
+    int32_t     op_count = -1;      // customJson 里的 operationCount（豹式防磁的本局行动次数，卡面显示的加费由它算）；-1 = 没有
     int32_t     target = -1;        // CurrentTarget → 卡牌 id（我方瞄准 / 攻击时才有；对方攻击时实测为空）
     int32_t     cost = -1, cost_buff = -1;   // kredits / kreditsBuff：手牌里的费用（实测进场后 kredits 变 0）
 };
@@ -224,7 +225,7 @@ struct Card {
 struct ZoneCard { int32_t id; std::string name; int slot; bool seen; bool revealed = false; int32_t spawner = -1;
                   uint32_t spawn_sig = 0;
                   int32_t max_attack = -1, max_defense = -1, attack_count = -1, target = -1;
-                  int32_t cost = -1, cost_buff = -1; };
+                  int32_t cost = -1, cost_buff = -1; int32_t op_count = -1; };
 using Zone = std::vector<ZoneCard>;
 
 // 场上卡牌显示对象（BP_BoardCard_C）伤害队列里的一条（damageQueueStruct）：受伤 / 治疗动画排队用，
@@ -426,7 +427,7 @@ public:
             if (!map_card_zone(c.side, c.location, owner, zone)) continue;
             if (!placed_ids.insert(c.card_id).second) continue;
             s.zones[owner][zone].push_back({c.card_id, c.name, c.slot, c.seen, c.revealed, c.spawner, c.spawn_sig,
-                                            c.max_attack, c.max_defense, c.attack_count, c.target, c.cost, c.cost_buff});
+                                            c.max_attack, c.max_defense, c.attack_count, c.target, c.cost, c.cost_buff, c.op_count});
             s.total_cards++;
         }
         // 权威牌库：DeckCardIDs_Left/Right（TArray<int32>）
@@ -948,6 +949,88 @@ public:
             else if (only_pool) out.resize(head + 1);
         }
         return any_pool;
+    }
+
+    // FJsonObject（卡牌 customJson 指向的对象，卡牌蓝图用 JSON_SetInt / JSON_GetInt 存自定义计数）：
+    //   Values = TMap<FString, TSharedPtr<FJsonValue>> @+0，元素 40B：Key FString{ptr,num}@0  Value TSharedPtr{obj,ctrl}@16
+    //   FJsonValue：vtable@0  EJson Type@8（2 String 3 Number 4 Boolean）  值@16（double / FString / bool）
+    // 逐个键调 fn(key, type, number, text)；结构不合理时返回 false
+    template <class F> bool json_each(uint64_t obj, F&& fn) {
+        if (!obj) return false;
+        uint8_t hdr[56];
+        if (!read(obj, hdr, sizeof hdr)) return false;
+        uint64_t data, secondary; int32_t num, max, max_bits;
+        memcpy(&data, hdr, 8); memcpy(&num, hdr + 8, 4); memcpy(&max, hdr + 12, 4);
+        memcpy(&secondary, hdr + 32, 8); memcpy(&max_bits, hdr + 44, 4);
+        if (num == 0) return true;
+        if (!data || num < 0 || num > max || max > 256 || max_bits < 0 || max_bits > 4096) return false;
+        uint32_t bits[8] = {0};
+        if (max_bits <= 128) memcpy(bits, hdr + 16, 16);
+        else if (!secondary || !read(secondary, bits, std::min<size_t>(sizeof bits, ((size_t)max_bits + 31) / 32 * 4))) return false;
+        const int32_t lim = std::min<int32_t>(max, 256);
+        std::vector<uint8_t> el((size_t)lim * 40);
+        if (!read(data, el.data(), el.size())) return false;
+        auto rd_str = [&](uint64_t p, int32_t n, std::string& out) {
+            if (!p || n <= 1 || n > 128) return false;
+            wchar_t w[128];
+            if (!read(p, w, (size_t)n * 2)) return false;
+            for (int k = 0; k < n - 1; ++k) out += w[k] < 128 ? (char)w[k] : '?';
+            return true;
+        };
+        for (int32_t i = 0; i < lim; ++i) {
+            if (i < 256 && !((bits[i / 32] >> (i % 32)) & 1)) continue;
+            const uint8_t* e = &el[(size_t)i * 40];
+            uint64_t kp, vp; int32_t kn;
+            memcpy(&kp, e, 8); memcpy(&kn, e + 8, 4); memcpy(&vp, e + 16, 8);
+            std::string key;
+            if (!rd_str(kp, kn, key) || !vp) continue;
+            uint8_t v[32];
+            if (!read(vp, v, sizeof v)) continue;
+            int32_t type; memcpy(&type, v + 8, 4);
+            double d = 0; std::string text;
+            if (type == 3) memcpy(&d, v + 16, 8);
+            else if (type == 4) d = v[16] ? 1 : 0;
+            else if (type == 2) { uint64_t sp; int32_t sn; memcpy(&sp, v + 16, 8); memcpy(&sn, v + 24, 4); rd_str(sp, sn, text); }
+            fn(key, type, d, text);
+        }
+        return true;
+    }
+    bool json_number(uint64_t obj, const char* want, double& out) {
+        bool found = false;
+        try {
+            json_each(obj, [&](const std::string& k, int type, double d, const std::string&) {
+                if (!found && type == 3 && k == want) { out = d; found = true; }
+            });
+        } catch (const ReaderError&) {}
+        return found;
+    }
+    // 诊断：某类（含子类）全部实例的 customJson 键值（--diag-json）。输出含对方隐藏牌，只用于本地研究
+    std::vector<std::string> diag_json(const std::string& cls_name) {
+        std::vector<std::string> out;
+        if (!layout_.resolved) resolve_layout();
+        uint64_t cls = find_class(cls_name);
+        if (!cls) { out.push_back("class not found: " + cls_name); return out; }
+        if (layout_.c_json < 0) { out.push_back("customJson not reflected"); return out; }
+        int total = 0, with = 0;
+        for_each_object([&](int32_t idx, uint64_t ptr) {
+            if (!is_instance_of(ptr, cls, cls_name.c_str())) return;
+            ++total;
+            uint64_t obj = safe_u64(ptr + layout_.c_json);
+            if (!obj) return;
+            std::string line;
+            bool ok = false;
+            try {
+                ok = json_each(obj, [&](const std::string& k, int type, double d, const std::string& t) {
+                    char b[64]; snprintf(b, sizeof b, "%g", d);
+                    line += " " + k + "=" + (type == 2 ? "\"" + t + "\"" : type == 3 || type == 4 ? std::string(b) : "<type " + std::to_string(type) + ">");
+                });
+            } catch (const ReaderError&) {}
+            ++with;
+            std::string nm; try { nm = object_name(ptr); } catch (...) {}
+            out.push_back("#" + std::to_string(idx) + " " + nm + (ok ? "" : " (unreadable)") + line);
+        });
+        out.push_back("instances=" + std::to_string(total) + " with customJson=" + std::to_string(with));
+        return out;
     }
 
     // 诊断：某类（含子类）全部实例上一个属性的值（Int / Bool / Byte / Enum / Str / Name / Array 长度）
@@ -1675,6 +1758,7 @@ private:
                 gs_fatigue_l = -1, gs_fatigue_r = -1, gs_destroyed_l = -1, gs_destroyed_r = -1;
         uint8_t gs_local_turn_mask = 0xFF;
         int32_t lg_winner = -1, lg_pregame = -1;
+        int32_t c_json = -1;                     // BaseCardObject.customJson（BlueprintJsonObject = TSharedPtr<FJsonObject>）
         int32_t c_cost = -1, c_cost_buff = -1, gs_op_spent = -1, gs_slots_lost_l = -1, gs_slots_lost_r = -1;
         int32_t gs_map = -1, gs_deck_l = GS_DECK_LEFT, gs_deck_r = GS_DECK_RIGHT,
                 gs_turn = GS_TURN_NUMBER, gs_finished = GS_MATCH_FINISHED;
@@ -1808,6 +1892,7 @@ private:
         take(L.logic_cls, "BP_Logic_C", "PreGameState", L.lg_pregame, "ByteProperty");
         take(L.card_cls, "BaseCardObject", "kredits", L.c_cost, "IntProperty");
         take(L.card_cls, "BaseCardObject", "kreditsBuff", L.c_cost_buff, "IntProperty");
+        take(L.card_cls, "BaseCardObject", "customJson", L.c_json, "StructProperty");
         take(L.gs_cls, "BP_GameState_Battle_C", "OperationKreditsSpentThisTurn", L.gs_op_spent, "IntProperty");
         take(L.gs_cls, "BP_GameState_Battle_C", "KreditSlotsLost_Left", L.gs_slots_lost_l, "IntProperty");
         take(L.gs_cls, "BP_GameState_Battle_C", "KreditSlotsLost_Right", L.gs_slots_lost_r, "IntProperty");
@@ -2148,6 +2233,11 @@ private:
         c.attack_count = i32_at(L.c_atk_count);
         c.cost = i32_at(L.c_cost);
         c.cost_buff = i32_at(L.c_cost_buff);
+        c.op_count = -1;
+        if (L.c_json >= 0) {
+            double v;
+            if (json_number(safe_u64(ptr + L.c_json), "operationCount", v) && v >= 0 && v < 1000) c.op_count = (int32_t)v;
+        }
         c.target = -1;
         if (L.c_target >= 0) {
             uint64_t tp; memcpy(&tp, buf + L.c_target, 8);

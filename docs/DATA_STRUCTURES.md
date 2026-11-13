@@ -55,7 +55,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 `slot`（`locationNumber`）、`seen`（`cardSeen`）、`revealed`（`isRevealed`）、`spawner`（生成者 id，-1 = 无 / 不支持；
 当前客户端没有生成者字段，由战斗日志 `history_sources` 给局内生成的牌补上，见 MAINTENANCE.md“战斗日志”）、
 `spawn_sig`（`spawnCardChosen` 的哈希，只用来检测时机，不保留文字）、战斗数值 `max_attack` / `max_defense` / `attack_count` / `target`、
-费用 `cost` / `cost_buff`。所有“仅反射”的字段默认 -1。
+费用 `cost` / `cost_buff`、`op_count`（`customJson` 里的 `operationCount`，豹式防磁的本局行动次数；没有这个键为 -1，`ZoneCard` 同名字段）。所有“仅反射”的字段默认 -1。
 
 ### `ZoneCard` / `Zone`
 
@@ -159,14 +159,14 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `baseline`, `baseline_set`, `baseline_exact` | 首帧对方全部 id（已排序）。现在来源主要按 id 规则判定，基线是兜底 |
 | `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled, atk, def, cost, gen, src, how, exact}`，按费用升序（同费按卡名，开局套牌在衍生牌前）。同名牌按 费用 / 身材 / 来源 分行；`gen` = 局内生成，`src` 来自 `my_src`。`cost` 是实例当前费用（`ZoneCard.cost` = `BaseCardObject.kredits`，-1 = 未读到；效果改过的费用加密存放、读不到，由 `my_cost_fix` 按规则修正：来源为警察辅助信使队的为 0）；费用被效果改过的与同名原价牌分开计数，界面注明“花费 0（卡面 3）” |
 | `my_src`, `my_gen_first` | 我方衍生牌的来源 `MySrc{src, how, exact}`（`resolve_my_sources`）：转换配对 > 生成者（战斗日志，`HOW_FIELD`，来源卡须见过）> 出牌顺序对齐（`order_src`）> 同回合时间窗口推测（来源卡候选须包含该牌，我方出牌优先；推测结果确定后不再改）。也写进 `KnownRow.src / how / exact`（我方牌库顶行） |
-| `conv`, `converted_from`, `conv_leave`, `conv_born`, `loc_prev`, `ever_seen` | 转换配对（`track_converts`）：新 id → 执行转换的卡；被转换掉的原卡 id（从 `plays` / `recent_pub` 里去掉，不算出牌） |
+| `conv`, `converted_from`, `conv_leave`, `conv_born`, `loc_prev`, `ever_seen` | 转换配对（`track_converts`；战斗日志里转换牌的 `multipletargets` 条目优先）：新 id → 执行转换的卡；被转换掉的原卡 id（从 `plays` / `recent_pub` 里去掉，不算出牌） |
 | `gen_rec` / `gen_hints` | 对方局内生成、在隐藏区的牌的归因 `GenHint`（`gen_hints` 是当前仍在对方手牌 / 牌库的，最新在前） |
 | `recent_pub`, `plays`, `pub_seen_all`, `gen_vis`, `order_src`, `seen_names`, `sig_prev`, `spawn_events` | 归因用的中间状态 |
 | `reserve_mode`, `reserve_evidence` | 预备模式判定（同时写全局 `g_reserve_mode`） |
 | `dead`, `dead_ids[2]`, `attach_turn` | 被消灭的单位 `DeadUnit{id, side(左右下标), name, turn, grants, stripped}`（来自 `Snapshot.destroyed`，`turn = -1` 为接入前；`name` 只取 `seen_names`），消灭时身上的授予亡计一并拷下 |
 | `gv_prev`, `gv_grave`, `gv_missing`, `gv_gone` | 坟场（`track_grave`，只在稳定帧更新）：上一帧每个 id 的位置 `GvLoc{side, loc, name}`（对方隐藏区的牌 `name` 取 `known_name`，不认得为空）；进弃牌区的 id → `GvRec{side, from, name, turn, frame}`（`from` = 进入前所在区，-1 未知；`turn` -1 = 接入前）；不在任何区的 id 先进 `gv_missing`，`GV_GONE_FRAMES`（4）帧后进 `gv_gone`，重新出现即删除 |
 | `intel_obs`, `intel` | 对方牌库情报（`track_intel`）：我方打出巨人计算机 / 直布罗陀巨岩的一次出牌一条观察 `IntelObs{src, turn, deck, copies}`（`deck` = 当时对方牌库的 id，`copies` = 我方复制 id → 卡名；复制按 `my_src` 认，巨人计算机只认指令，直布罗陀巨岩按 id 顺序取每次出牌的第 1 张，且须是我方在该回合打出的）。`intel` 每帧重算 `IntelRow{name, src, turn, n, exact}`：`n` = 复制张数 − 当时在库、后来认出是同名的 id 数，且不超过当时在库、现在仍在库且卡名未知的 id 数；同名跨观察取最大 |
-| `ops`, `ops_prev`, `ops_unsure` | 我方场上豹式坦克 A 型 防磁装甲型的本局行动次数（`track_ops`：移至前线 + 攻击次数增量；回到手牌 / 牌库清零），乌拉尔类卡牌用它算目标花费 |
+| `ops`, `ops_prev`, `ops_unsure` | 我方场上豹式坦克 A 型 防磁装甲型的本局行动次数（`track_ops`：优先取游戏存的 `ZoneCard.op_count`；读不到时按移至前线 + 攻击次数增量数，回到手牌 / 牌库清零），乌拉尔类卡牌用它算目标花费 |
 | `dr_grants`, `dr_stripped`, `dr_board_prev`, `dr_pending`, `dr_unresolved`, `dr_gen_zero` | 本局授予的亡计（`DrGrant{src, turn, twice, nation}`，按 `kDrGrantCards` 登记）；从场上回到手牌 / 牌库时清除。指定目标的授予优先取战斗日志里该牌的 `customability` 条目的受影响单位，其次等打出牌的 `target`，约 3 秒都读不到记入 `dr_unresolved`；
 接入那一帧按日志补上接入前的授予（`turn = -1`）。`track_deaths` 每帧更新 |
 

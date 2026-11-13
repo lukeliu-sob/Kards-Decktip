@@ -232,7 +232,7 @@ Kards-Decktip/
   - **坟场**（我方 / 对方各一个独立窗，对局中一直显示，默认接在同侧那一列最下面；可拖底边调高、滚动）：分“打出的指令 / 反制”
     “阵亡的单位”“弃置”“移出对局 / 被转换”四段，段内按卡面花费从低到高，同名同来源合并计数（×N），每行标来源（套牌 / 局内衍生
     及来源卡）和最近进入的回合。类别按进弃牌区之前所在的区：单位从场上进入或在 `DestroyedCardsIDs` 里 = 阵亡，从手牌 / 牌库进入 = 弃置；
-    指令 / 反制从牌库进入 = 弃置，其余 = 打出（从手牌弃掉的指令与打出无法区分）；不在任何区约 1 秒 = 移出对局（重新出现即撤销）。
+    指令 / 反制从牌库进入、或战斗日志记为弃牌（discard）= 弃置，其余 = 打出；不在任何区约 1 秒 = 移出对局（重新出现即撤销）。
     顶部“生效中”：打出过的“使友方 / 敌方总部获得：……”的指令（女武神的骑行、跳岛战术、洋基周刊、方面军等），本局一直有效；
     限时效果（直到回合结束等）不提示。已放下、未触发的反制不列入坟场。对方的坟场只列公开过的牌，
     对方隐藏区里不认得的牌消失时不列出。
@@ -275,11 +275,12 @@ Kards-Decktip/
     `destroyed` 是被效果消灭（战斗日志里有 destroy / multipledestroy 条目）时带 `destroyed_by`（消灭者 id）与
     `destroyed_by_card` / `destroyed_by_zh`（玩家看得到时）；战斗中阵亡没有这类条目。
   - `log`：游戏战斗日志（画面左侧）的一条，结果稳定约 1 秒后输出，之后再变就再输出一条带 `revised: true` 的。
-    `idx`（条目序号）、`kind`（`EntryType`，如 drawcard / choosecard / customability / abilitybuff / attack / damage /
-    multipletargets / destroy / multipledestroy / move / gainattack / gaindefense / operation / playfromhand-location /
-    AddToBattleLog）、`side`（me / opp）、`inst` + `card` / `zh`（发起者）、`affected`（`[{id, card, zh}]`，受影响的牌）。
+    `idx`（条目序号）、`kind`（`EntryType`，如 drawcard / choosecard / customability / abilitybuff / abilitydebuff / attack /
+    damage / multipletargets（含转换）/ destroy / multipledestroy / discard / spawn / removeunit / target / move / gainattack /
+    gaindefense / operation / playfromhand-location / AddToBattleLog，完整对照见 docs/MAINTENANCE.md“战斗日志”）、`side`（me / opp）、`inst` + `card` / `zh`（发起者）、`affected`（`[{id, card, zh}]`，受影响的牌）。
     卡名只给玩家看得到的牌：对方被效果抽到 / 开发到、仍在手里的牌只有 id。接入前已有的条目带 `pre_attach: true`、`turn` 为 -1。
     游戏只把部分动作记进这个日志（普通抽牌、部分出牌不记），完整的动作仍以 `move` / `attack` 为准。
+    从手牌弃掉的指令，`move` 的 `action` 记为 discard（日志条目晚于移动到达时仍记为 play，以 `log` 为准）。
   - `attack`：单位攻击（`attackCountThisTurn` 增加）。闪击单位打出当帧就攻击时带 `just_played: true`，
     排在它的打出事件之后。`target`：hq / unit / null。`by` 说明目标怎么得到：
     current_target（我方攻击时游戏的 `CurrentTarget`）、hq_damage（同帧对方总部受伤）、destroyed（同帧唯一被摧毁的
@@ -376,6 +377,7 @@ start /wait /b app_cpp\bin\KardsReplica.exe --filter-selftest
 | `--diag-find-prop <子串>` | 在所有类 / 结构体（含蓝图、控件蓝图）自身声明的属性里按名字搜索，输出类、偏移、类型 |
 | `--diag-array <类> <属性>` | TArray 属性的元素类型与内容（类默认对象 + 全部实例） |
 | `--diag-script <类\|*> [Script 偏移] [hex]` | 蓝图类各函数的字节码引用的对象 / 属性 / FName 常量；`*` = 扫描全部 card_* 类里构建候选池（引用 GetAllActiveStaticCards）的函数 |
+| `--diag-json [类]` | 某类（默认 BaseCardObject）全部实例的 `customJson` 键值（卡牌蓝图用 JSON_SetInt 存的计数，如豹式防磁的 operationCount）；含对方隐藏牌，只用于本地研究 |
 | `--diag-value <类> <属性>` | 某类（含子类）全部实例上一个属性的值（Int / Bool / Byte / Enum / Str / Name / 容器长度） |
 | `--dump-card-data [输出.json]` | 导出全部卡牌类的类默认对象属性与函数字节码（`tools/extract_generators.py` 的输入，默认 `card_data.json`） |
 | `--diag-battle [秒]` | 打印 Logic / GameState / 场上卡牌的对局字段候选值；带秒数时每 250ms 只打印变化（只读全局字段与总部区 / 前线的牌） |
