@@ -103,6 +103,8 @@ target_link_options(KardsReplica PRIVATE /ENTRY:wmainCRTStartup)
 #   同路径   MSVC 的输出受源码路径影响（路径长度会改变符号排列，/pathmap 也消不掉），
 #            所以 build.cmd 总是把仓库 subst 到 K:\ 再构建
 target_compile_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
+# Debug（/Od，不内联）下单翻译单元的节数超过 COFF 默认上限 65279（C1128），需要 /bigobj；Release 不加，免得改变可重现构建的产物
+target_compile_options(KardsReplica PRIVATE $<$<CONFIG:Debug>:/bigobj>)
 target_link_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
 target_link_libraries(KardsReplica PRIVATE
     user32 gdi32 gdiplus comctl32 shell32 bcrypt dwmapi)
