@@ -766,6 +766,107 @@ static bool is_unit_detail(const CardDetail* d) {
     return false;
 }
 
+// ---- 我方手牌 / 牌库的改费 ----
+// 卡牌效果用 ChangeKreditCost 模式 1（加减基础花费）/ 2（设为某值）改我方手牌 / 牌库里的牌，改后的花费加密存放读不到
+// （见 B-008），这里按规则记下。规则逐张对照字节码里 ChangeKreditCost 的数值 / 模式与卡面文字（2026-11-13）。
+// 模式 0（临时增益）/ 4（清除增益）不建模。打出到场上后这类改动不再起作用；回到手牌 / 牌库时卡牌重置，记录清除
+enum CostTrig {
+    CT_PLAY,        // 打出 / 触发（首次公开）时作用于 scope 里符合 filter 的牌
+    CT_DEATH,       // 亡计：被消灭时
+    CT_AURA_HAND,   // 在场时：符合 filter 的牌加入手牌（第 27 燧发枪兵团）
+    CT_CHOSEN,      // 选中 1 张牌：战斗日志里这张牌的 choosecard 条目给出被选中的牌
+    CT_DRAWN,       // 亡计抽出的牌：战斗日志 drawcard 条目（T-34-76D）
+    CT_HQ_HIT,      // 对敌方总部造成伤害时（兰开斯特 B.III）：战斗日志里它的 attack / damage 条目含敌方总部
+    CT_RANDOM,      // 随机 1 张：不知道是哪张，只提示
+};
+enum CostScope { CS_HAND = 1, CS_DECK = 2, CS_BOTH = 3 };
+enum CostFilter { CF_ANY, CF_UNIT, CF_ORDER, CF_GERMAN_ODD, CF_SOVIET_TANK, CF_BRIT_ORDER, CF_BOND, CF_COST_GE5,
+                  CF_UNIT_LE2, CF_ANZAC, CF_GERMAN_UNIT };
+// enemy：作用于打出者的对方（对方打出时改我方的牌）；set：设为 val，否则加 val；floor：下限
+struct CostRule { const char* id; int trig; bool enemy; int scope; int filter; bool set; int val; int floor; const wchar_t* what; };
+static const CostRule kCostRules[] = {
+    {"card_event_standard_ammo",          CT_PLAY,      false, CS_BOTH, CF_UNIT,        false, -1, 0, L"手牌和卡组中的友方单位 -1"},
+    {"card_event_front_and_homeland",     CT_PLAY,      false, CS_DECK, CF_GERMAN_ODD,  false, -1, 0, L"卡组中奇数花费的德国牌 -1"},
+    {"card_event_national_service_home",  CT_PLAY,      false, CS_DECK, CF_BRIT_ORDER,  false, -1, 0, L"卡组中的英国指令和反制 -1"},
+    {"card_event_your_courage",           CT_PLAY,      false, CS_HAND, CF_BOND,        false, -1, 0, L"手中的协力牌 -1"},
+    {"card_event_aerial_reconaissance",   CT_PLAY,      false, CS_HAND, CF_ORDER,       false, -1, 1, L"手牌中的指令 -1"},
+    {"card_unit_mikawa_regiment",         CT_PLAY,      false, CS_HAND, CF_ANY,         false, +1, 0, L"友方手牌 +1"},
+    {"card_event_active_sonar",           CT_PLAY,      true,  CS_HAND, CF_ANY,         false, +3, 0, L"对手手牌 +3"},
+    {"card_unit_40th_cavalry_regiment",   CT_DEATH,     false, CS_HAND, CF_ANY,         false, -1, 0, L"手牌 -1"},
+    {"card_unit_175th_motorized",         CT_DEATH,     false, CS_BOTH, CF_SOVIET_TANK, false, -1, 0, L"手牌和卡组中的苏联坦克 -1"},
+    {"card_unit_27_fusiliers",            CT_AURA_HAND, false, CS_HAND, CF_GERMAN_UNIT, false, -1, 1, L"加入手牌的德国单位 -1"},
+    {"card_event_observer_corps",         CT_CHOSEN,    false, CS_HAND, CF_COST_GE5,    false, -2, 0, L"选中的手牌 -2"},
+    {"card_event_hmas_warramunga",        CT_CHOSEN,    false, CS_HAND, CF_ANZAC,       false, -1, 0, L"选中的澳新军团手牌 -1"},
+    {"card_unit_4_fallschirmjager",       CT_CHOSEN,    false, CS_HAND, CF_UNIT_LE2,    true,   0, 0, L"选中的手牌单位花费为 0"},
+    {"card_unit_gordon_highlanders",      CT_CHOSEN,    false, CS_BOTH, CF_ORDER,       true,   0, 0, L"选中的指令花费为 0"},
+    {"card_event_exploit_the_gap",        CT_CHOSEN,    false, CS_BOTH, CF_UNIT,        true,   0, 0, L"选中的单位花费为 0"},
+    {"card_unit_t_34_76d",                CT_DRAWN,     false, CS_BOTH, CF_ANY,         false, -2, 0, L"抽出的 T-34 -2"},
+    {"card_unit_lancaster_biii",          CT_HQ_HIT,    true,  CS_HAND, CF_ANY,         false, +1, 0, L"对手手牌 +1"},
+    {"card_event_storm2_thunderstorm2",   CT_RANDOM,    false, CS_BOTH, CF_ANY,         false, -1, 0, L"随机 1 张友方牌 -1"},
+    {"card_event_storm2_thunderstorm2",   CT_RANDOM,    true,  CS_HAND, CF_ANY,         false, +1, 0, L"随机 1 张对手手牌 +1"},
+    {"card_event_orp_orzel",              CT_RANDOM,    true,  CS_HAND, CF_ANY,         false, +2, 0, L"随机 1 张对手明牌 +2"},
+};
+// 按衍生来源改费（生成时就改好，my_src 是该来源）：set = 设为 val，否则 卡面 + val
+struct CostSrcRule { const char* src; bool set; int val; };
+static const CostSrcRule kCostSrcRules[] = {
+    {"card_event_pams", true, 0},                     // 开发进卡组，花费为 0
+    {"card_event_7075_aluminium", true, 0},           // A6M2 零战花费为 0
+    {"card_event_imperial_weapon_no_2", true, 0},     // 试制橘花花费为 0
+    {"card_event_pilot_escape", false, -1},           // 开发的主国空军 -1
+    {"card_event_supply_chain", true, 1},             // 被弃掉时加入的复制花费为 1
+    {"card_event_carrier_battle", false, +1},         // 加入敌方手牌，所有数值 +1
+    {"card_event_seize_the_initiative", false, +1},
+};
+// 协力牌（卡面文字里不写关键词）：card_data.json 里带 ability.bond 标签的卡（2026-11-13）
+static const char* kBondCards[] = {
+    "card_event_drive_into_the_sea", "card_event_home_guard", "card_event_the_land_girls", "card_event_volunteer_corps_home",
+    "card_unit_18_infantry_regiment", "card_unit_18th_bersaglieri", "card_unit_199th_rifle_regiment",
+    "card_unit_1st_defense_battalion", "card_unit_211th_tokyo", "card_unit_27_fusiliers", "card_unit_289th_gatchina",
+    "card_unit_40_panzergrenadier", "card_unit_43_infantry_regiment", "card_unit_573rd_rifles", "card_unit_5th_bersaglieri",
+    "card_unit_74_panzergrenadier", "card_unit_9th_bersaglieri", "card_unit_9th_guards_regiment", "card_unit_defiant_mk_i",
+    "card_unit_f6f_hellcat_home", "card_unit_iosef_stalin_ii_1944", "card_unit_ki_61_i_tei", "card_unit_kofu_regiment",
+    "card_unit_layforce", "card_unit_m3_lee_home", "card_unit_magnificent_seven", "card_unit_raf_mustang",
+    "card_unit_the_polar_bears", "card_unit_the_professionals", "card_unit_valentine_mk_ii",
+};
+static std::vector<const CostRule*> cost_rules_of(const std::string& name) {
+    std::vector<const CostRule*> out;
+    if (name.empty()) return out;
+    const std::string stem = strip_variant(name);
+    for (const auto& r : kCostRules) if (name == r.id || stem == r.id) out.push_back(&r);
+    return out;
+}
+static const CostSrcRule* cost_src_rule(const std::string& src) {
+    if (src.empty()) return nullptr;
+    const std::string stem = strip_variant(src);
+    for (const auto& r : kCostSrcRules) if (src == r.src || stem == r.src) return &r;
+    return nullptr;
+}
+static bool is_bond_card(const std::string& name) {
+    const std::string stem = strip_variant(name);
+    for (const char* b : kBondCards) if (name == b || stem == b) return true;
+    return false;
+}
+// cur：这张牌当前的花费（已含之前的改动）
+static bool cost_filter_ok(int filter, const std::string& name, int cur) {
+    const CardDetail* d = detail_of(name);
+    auto order = [&] { return d && (!strcmp(d->type, "指令") || !strcmp(d->type, "反制")); };
+    auto nat = [&](const char* n) { return d && !strcmp(d->nation, n); };
+    switch (filter) {
+    case CF_ANY: return true;
+    case CF_UNIT: return is_unit_detail(d);
+    case CF_ORDER: return order();
+    case CF_GERMAN_ODD: return nat("德国") && cur >= 0 && cur % 2 == 1;
+    case CF_SOVIET_TANK: return nat("苏联") && d && !strcmp(d->type, "坦克");
+    case CF_BRIT_ORDER: return nat("英国") && order();
+    case CF_BOND: return is_bond_card(name);
+    case CF_COST_GE5: return cur >= 5;
+    case CF_UNIT_LE2: return is_unit_detail(d) && cur >= 0 && cur <= 2;
+    case CF_ANZAC: return nat("澳新");
+    case CF_GERMAN_UNIT: return nat("德国") && is_unit_detail(d);
+    }
+    return false;
+}
+
 struct MatchTracker {
     uint64_t key = 0;
     int last_turn = -1;
@@ -870,6 +971,8 @@ struct MatchTracker {
         dr_grants.clear(); dr_stripped.clear(); dr_board_prev.clear(); dr_pending.clear();
         dr_unresolved.clear(); dr_gen_zero.clear();
         ops_prev.clear(); ops.clear(); ops_unsure.clear();
+        cmod.clear(); cost_pending.clear(); cost_notes.clear(); cost_log_done.clear();
+        cost_dead_seen[0].clear(); cost_dead_seen[1].clear(); cost_prev_hand.clear(); cost_prev_out.clear();
         gv_prev.clear(); gv_grave.clear(); gv_missing.clear(); gv_gone.clear();
         intel_obs.clear(); intel.clear();
     }
@@ -988,13 +1091,144 @@ struct MatchTracker {
     }
 
     // 我方实例费用的规则修正。ChangeKreditCost 改过的费用经 setAndEncryptKredit / setAndEncryptKreditBuff 加密存放
-    // （密钥来自 provideKeysAndFrameCount），读到的 kredits / kreditsBuff 仍是卡面花费。目前只修警察辅助信使队：
-    // 它开发进卡组的牌“使其花费为 0”（ChangeKreditCost 模式 2 = 设为 0）。返回 -1 = 没有修正，用读到的值
+    // （密钥来自 provideKeysAndFrameCount），读到的 kredits / kreditsBuff 仍是卡面花费。
+    // 先看效果改费的记录（cmod，track_costs），再看衍生来源规则（kCostSrcRules，如信使队开发的牌为 0）。
+    // 返回 -1 = 没有修正，用读到的值
     int my_cost_fix(int32_t id) const {
+        auto cm = cmod.find(id);
+        if (cm != cmod.end()) return cm->second.cost;
+        return src_cost(id);
+    }
+    int src_cost(int32_t id) const {
         if (!id_generated(id)) return -1;
         auto it = my_src.find(id);
-        if (it != my_src.end() && !it->second.src.empty() && strip_variant(it->second.src) == "card_event_pams") return 0;
-        return -1;
+        if (it == my_src.end()) return -1;
+        const CostSrcRule* r = cost_src_rule(it->second.src);
+        if (!r) return -1;
+        if (r->set) return r->val;
+        auto nm = seen_names.find(id);
+        const CardDetail* d = nm != seen_names.end() ? detail_of(nm->second) : nullptr;
+        return d && d->cost >= 0 ? std::max(0, d->cost + r->val) : -1;
+    }
+
+    // 效果改费（每帧，在来源归因之后）：见 kCostRules。只记我方手牌 / 牌库里的牌；从场上 / 弃牌区回到手牌 / 牌库时清除
+    struct CostMod { int cost; std::string by; int turn; };
+    std::map<int32_t, CostMod> cmod;             // 我方牌 id → 改后的花费
+    struct CostPending { int32_t src_id; std::string src; int frame; int turn; };
+    std::vector<CostPending> cost_pending;       // CT_CHOSEN：等战斗日志给出被选中的牌
+    struct CostNote { std::string src; int turn; std::wstring what; };
+    std::vector<CostNote> cost_notes;            // 改了我方某张牌、但不知道是哪张（随机 / 日志没对上）
+    std::set<int32_t> cost_log_done;             // 已处理的日志条目（CT_DRAWN / CT_HQ_HIT）
+    std::set<int32_t> cost_dead_seen[2];
+    std::set<int32_t> cost_prev_hand, cost_prev_out;   // 上一帧我方手牌 / 场上与弃牌区
+    void track_costs(const TrackerView& v, const std::vector<std::pair<int, ZoneCard>>& fresh) {
+        const Snapshot& s = v.s;
+        const Zone& my_ids = v.mine == 0 ? s.deck_ids_left : s.deck_ids_right;
+        std::map<int32_t, std::string> hand, deck;
+        for (const auto& c : s.zones[v.mine][LOC_HAND]) hand[c.id] = c.name;
+        for (const auto& c : (my_ids.empty() ? s.zones[v.mine][LOC_DECK] : my_ids)) deck[c.id] = c.name;
+        std::set<int32_t> out;
+        for (int l : {LOC_HQ, LOC_FRONT, LOC_GRAVE}) for (const auto& c : s.zones[v.mine][l]) out.insert(c.id);
+        // 回到手牌 / 牌库：卡牌重置
+        for (auto it = cmod.begin(); it != cmod.end();)
+            it = cost_prev_out.count(it->first) && (hand.count(it->first) || deck.count(it->first)) ? cmod.erase(it) : std::next(it);
+        auto printed = [&](int32_t id, const std::string& nm) {
+            const int f = src_cost(id);
+            if (f >= 0) return f;
+            const CardDetail* d = detail_of(nm);
+            return d ? d->cost : -1;
+        };
+        auto cur_of = [&](int32_t id, const std::string& nm) {
+            auto cm = cmod.find(id);
+            return cm != cmod.end() ? cm->second.cost : printed(id, nm);
+        };
+        auto apply_one = [&](int32_t id, const std::string& nm, const CostRule& r, const std::string& src) {
+            const int cur = cur_of(id, nm);
+            if (cur < 0 || !cost_filter_ok(r.filter, nm, cur)) return;
+            cmod[id] = {r.set ? r.val : std::max(r.floor, cur + r.val), src, s.turn};
+        };
+        auto apply_scope = [&](const CostRule& r, const std::string& src) {
+            if (r.scope & CS_HAND) for (const auto& [id, nm] : hand) apply_one(id, nm, r, src);
+            if (r.scope & CS_DECK) for (const auto& [id, nm] : deck) apply_one(id, nm, r, src);
+        };
+        auto affects_me = [&](int owner, const CostRule& r) { return (owner == v.mine) != r.enemy; };
+        if (frame > 1) {
+            for (const auto& [side, c] : fresh)
+                for (const CostRule* r : cost_rules_of(c.name)) {
+                    if (!affects_me(side, *r)) continue;
+                    if (r->trig == CT_PLAY) apply_scope(*r, c.name);
+                    else if (r->trig == CT_CHOSEN) cost_pending.push_back({c.id, c.name, frame, s.turn});
+                    else if (r->trig == CT_RANDOM) cost_notes.push_back({c.name, s.turn, r->what});
+                }
+            for (int k = 0; k < 2; ++k)
+                for (int32_t id : s.destroyed[k]) {
+                    if (!cost_dead_seen[k].insert(id).second) continue;
+                    auto nm = seen_names.find(id);
+                    if (nm == seen_names.end()) continue;
+                    for (const CostRule* r : cost_rules_of(nm->second))
+                        if (r->trig == CT_DEATH && affects_me(k, *r)) apply_scope(*r, nm->second);
+                }
+            // 在场光环：符合条件的牌加入手牌（每张光环牌各算一次）
+            int aura = 0;
+            const CostRule* aura_r = nullptr;
+            for (int l : {LOC_HQ, LOC_FRONT})
+                for (const auto& c : s.zones[v.mine][l])
+                    for (const CostRule* r : cost_rules_of(c.name)) if (r->trig == CT_AURA_HAND) { ++aura; aura_r = r; }
+            if (aura_r)
+                for (const auto& [id, nm] : hand)
+                    if (!cost_prev_hand.count(id))
+                        for (int k = 0; k < aura; ++k) apply_one(id, nm, *aura_r, aura_r->id);
+        } else {
+            for (int k = 0; k < 2; ++k) cost_dead_seen[k].insert(s.destroyed[k].begin(), s.destroyed[k].end());
+            for (const auto& e : s.battle_log) cost_log_done.insert(e.idx);   // 接入前的改费无从还原
+        }
+        // 战斗日志：亡计抽出的牌 / 打中我方总部
+        std::set<int32_t> my_hq;
+        for (const auto& c : s.zones[v.mine][LOC_HQ]) if (is_hq_card(c.name)) my_hq.insert(c.id);
+        for (const auto& e : s.battle_log) {
+            if (cost_log_done.count(e.idx)) continue;
+            auto nm = seen_names.find(e.inst);
+            if (nm == seen_names.end()) continue;
+            const int owner = e.owner == 1 ? v.mine : e.owner == 0 ? v.opp : -1;
+            for (const CostRule* r : cost_rules_of(nm->second)) {
+                if (owner < 0 || !affects_me(owner, *r)) continue;
+                if (r->trig == CT_DRAWN && e.type == "drawcard") {
+                    for (int32_t a : e.affected) {
+                        auto h = hand.find(a);
+                        if (h != hand.end()) apply_one(a, h->second, *r, nm->second);
+                    }
+                    cost_log_done.insert(e.idx);
+                } else if (r->trig == CT_HQ_HIT && (e.type == "attack" || e.type == "damage")) {
+                    for (int32_t a : e.affected) if (my_hq.count(a)) { apply_scope(*r, nm->second); break; }
+                    cost_log_done.insert(e.idx);
+                }
+            }
+        }
+        // 选中 1 张：日志里该牌的 choosecard 条目；约 3 秒对不上就只提示
+        for (auto it = cost_pending.begin(); it != cost_pending.end();) {
+            bool done = false;
+            for (const auto& e : s.battle_log) {
+                if (e.inst != it->src_id || e.type != "choosecard") continue;
+                for (const CostRule* r : cost_rules_of(it->src)) {
+                    if (r->trig != CT_CHOSEN) continue;
+                    for (int32_t a : e.affected) {
+                        auto h = hand.find(a);
+                        if (h != hand.end() && (r->scope & CS_HAND)) { apply_one(a, h->second, *r, it->src); done = true; continue; }
+                        auto d = deck.find(a);
+                        if (d != deck.end() && (r->scope & CS_DECK)) { apply_one(a, d->second, *r, it->src); done = true; }
+                    }
+                }
+            }
+            if (done) it = cost_pending.erase(it);
+            else if (frame - it->frame > 12) {
+                for (const CostRule* r : cost_rules_of(it->src))
+                    if (r->trig == CT_CHOSEN) cost_notes.push_back({it->src, it->turn, r->what});
+                it = cost_pending.erase(it);
+            } else ++it;
+        }
+        cost_prev_hand.clear();
+        for (const auto& [id, nm] : hand) cost_prev_hand.insert(id);
+        cost_prev_out = std::move(out);
     }
 
     // 豹式防磁的行动次数：支援阵线 → 前线 记一次移动；attackCountThisTurn 增加记攻击（回合开始清零后从 0 数起）
@@ -1563,6 +1797,7 @@ struct MatchTracker {
         track_grave(v, turn_edge ? prev_turn : s.turn);
         align_by_order();
         resolve_my_sources(v);
+        track_costs(v, fresh);
         track_intel(v);
 
         // 开发 / 选择时机：对方公开卡的 spawnCardChosen 由空变有、或换了值 → 这张卡刚生成了牌。
@@ -3100,6 +3335,10 @@ static std::wstring deck_src_note(const DeckEntry& e) {
     if (!e.gen) return L"";
     return e.src.empty() ? L"衍生 · 来源未知" : src_text(e.src, e.how, e.exact);
 }
+// 改了我方某张牌的花费、但不知道是哪张（雷暴等随机效果 / 日志没对上被选中的牌）
+static std::wstring cost_note_text(const MatchTracker::CostNote& n) {
+    return (n.turn >= 0 ? L"T" + std::to_wstring(n.turn) + L" " : L"") + card_label(n.src, 0) + L"：" + n.what + L"，不知道是哪张";
+}
 // 我方牌库行：费用被效果改过时注明（“花费 0（卡面 4）”）；没改过 / 读不到时为空
 static std::wstring deck_cost_note(const DeckEntry& e) {
     const CardDetail* d = detail_of(e.name);
@@ -3807,6 +4046,7 @@ static void draw(HDC hdc, RECT& rc) {
             sc.y += 4;
             sc.section(L"剩余卡牌");
         }
+        for (const auto& n : tr.cost_notes) sc.note(cost_note_text(n));
         const float RH = 38, GAP = 5;
         for (const auto& e : tr.my_deck) {
             Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
@@ -4600,6 +4840,7 @@ static OvData ov_collect() {
             for (const KnownRow* k : tops) rows.push_back(ov_top_row(*k));
         }
         rows.push_back(ov_section(L"剩余卡牌", std::to_wstring(tr.my_deck.size()) + L" 种"));
+        for (const auto& n : tr.cost_notes) rows.push_back(ov_note(cost_note_text(n)));
         for (const auto& e : tr.my_deck) {
             OvRow r;
             r.card = e.name;
@@ -7076,10 +7317,16 @@ int wmain(int argc, wchar_t** argv) {
                 h[4] = {"drawcard", {{3001, 77}}, 5};                       // 之后被别的牌抽到：保留最早的来源
                 h[5] = {"drawcard", {{7002, 50}}, 9};                       // 生成回合 7 的牌第 9 回合才出现在日志：不认
                 h[6] = {"customability", {{9001, 22}, {9002, 9002}}, -1};   // 接入前的条目：回合未知也认；自己不是自己的来源
-                auto src = Reader::history_sources(h);
-                check(src.size() == 4 && src[1001] == 75 && src[1002] == 75 && src[3001] == 60 && src[9001] == 22
+                h[7] = {"abilitydebuff", {{3006, 40}}, 3};                  // 去掉关键词 / 压制之类：不是生成
+                h[8] = {"multipledamage", {{3007, 41}}, 3};
+                h[9] = {"multipletargets", {{3008, 42}, {3009, 43}}, 3};    // 42 与 3008 同方：一次生成多张；43 压制敌方 3009
+                std::map<int32_t, int> sides = {{42, 1}, {3008, 1}, {43, 1}, {3009, 2}};
+                auto src = Reader::history_sources(h, sides);
+                check(src.size() == 5 && src[1001] == 75 && src[1002] == 75 && src[3001] == 60 && src[9001] == 22
                       && !src.count(3005) && !src.count(7002) && !src.count(9002),
                       "battle log: generated id -> earliest creating entry's instigator; damage / late / self entries ignored");
+                check(!src.count(3006) && !src.count(3007) && src[3008] == 42 && !src.count(3009),
+                      "battle log: non-creating types skipped; multipletargets counts only for the instigator's own side");
                 // 我方衍生牌：生成者（来自战斗日志）是见过的牌 → 精确来源，优先于时间窗口
                 DeckWatch dw;
                 MatchTracker mt;
@@ -8061,6 +8308,61 @@ int wmain(int argc, wchar_t** argv) {
                 auto cv = wt.conv.find(5003);
                 check(cv != wt.conv.end() && cv->second.src == "card_event_happy_time" && wt.converted_from.count(150),
                       "battle log: conversion paired to the converter named in the log");
+            }
+            // ---- 我方手牌 / 牌库的改费：前线与家乡 / 标准弹药 / 主动声呐 / 观察团（日志选中）/ 雷暴（只提示）/ 回手重置 ----
+            {
+                MatchTracker ct;
+                const CardDetail* pz = detail_of("card_unit_panther_a_zimm");     // 德国坦克 3 费
+                const CardDetail* kt = detail_of("card_unit_king_tiger_ii");
+                Snapshot q; q.local_side = 0; q.match_key = 0x13; q.turn = 3; q.local_turn = 1;
+                q.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}};
+                q.zones[1][LOC_HQ] = {{99, "card_location_london", 0, true}};
+                q.zones[0][LOC_HAND] = {{10, "card_unit_panther_a_zimm", 0, true}, {11, "card_event_blitzkrieg", 1, true},
+                                        {12, "card_unit_king_tiger_ii", 2, true}};
+                q.deck_ids_left = {{20, "card_unit_panther_a_zimm", 0, false}, {21, "card_event_blitzkrieg", 1, false}};
+                q.deck_ids_right = deck_of(100, 5);
+                q.battle_log_supported = true;
+                auto cstep = [&] { TrackerView w = make_tracker_view(q, TOP_FRONT); ct.update(w); return w; };
+                cstep(); cstep();
+                check(pz && pz->cost == 3 && ct.my_cost_fix(10) < 0, "cost mods: nothing changed yet");
+                q.zones[0][LOC_GRAVE] = {{30, "card_event_front_and_homeland", 0, true}};   // 卡组中奇数花费的德国牌 -1
+                cstep();
+                const bool fh = ct.my_cost_fix(20) == 2 && ct.my_cost_fix(10) < 0;
+                q.zones[0][LOC_GRAVE].push_back({31, "card_event_standard_ammo", 1, true});  // 手牌和卡组中的友方单位 -1
+                cstep();
+                const CardDetail* bz = detail_of("card_event_blitzkrieg");
+                const bool bz_odd_de = bz && !strcmp(bz->nation, "德国") && bz->cost % 2 == 1;   // 前线与家乡也减德国指令
+                check(fh && ct.my_cost_fix(20) == 1 && ct.my_cost_fix(10) == 2 && ct.my_cost_fix(11) < 0
+                      && (bz_odd_de ? ct.my_cost_fix(21) == bz->cost - 1 : ct.my_cost_fix(21) < 0),
+                      "cost mods: front and homeland (deck, odd German) then standard ammo (units in hand and deck) stack");
+                q.zones[1][LOC_GRAVE] = {{130, "card_event_active_sonar", 0, true}};          // 对方主动声呐：我方手牌 +3
+                cstep();
+                check(ct.my_cost_fix(10) == 5 && ct.my_cost_fix(11) >= 0 && ct.my_cost_fix(20) == 1,
+                      "cost mods: opponent's active sonar raises my hand only");
+                // 观察团：选中 1 张花费不小于 5 的手牌 -2，被选中的是哪张由战斗日志给出
+                q.zones[0][LOC_GRAVE].push_back({32, "card_event_observer_corps", 2, true});
+                cstep();
+                q.battle_log = {{1, "choosecard", 32, 1, 3, {12}}};
+                cstep();
+                const int k12 = kt ? std::max(0, kt->cost - 1) + 3 - 2 : -99;              // 标准弹药 -1、声呐 +3、观察团 -2
+                check(ct.my_cost_fix(12) == k12, "cost mods: observer corps applies to the card the battle log says was chosen");
+                // 回到手牌：卡牌重置
+                q.zones[0][LOC_HAND].erase(q.zones[0][LOC_HAND].begin());
+                q.zones[0][LOC_HQ].push_back({10, "card_unit_panther_a_zimm", 1, true});
+                cstep();
+                q.zones[0][LOC_HQ].pop_back();
+                q.zones[0][LOC_HAND].push_back({10, "card_unit_panther_a_zimm", 3, true});
+                cstep();
+                check(ct.my_cost_fix(10) < 0, "cost mods: a card returning to hand from the board is reset");
+                // 雷暴：随机 1 张友方牌 -1，只提示
+                q.zones[0][LOC_GRAVE].push_back({33, "card_event_storm2_thunderstorm2", 3, true});
+                cstep();
+                check(ct.cost_notes.size() == 1 && ct.cost_notes[0].src == "card_event_storm2_thunderstorm2",
+                      "cost mods: random target -> note only, no card changed");
+                // 对方自己打出的我方规则（标准弹药）不改我方的牌
+                q.zones[1][LOC_GRAVE].push_back({131, "card_event_standard_ammo", 1, true});
+                cstep();
+                check(ct.my_cost_fix(20) == 1, "cost mods: opponent's own-side effect does not touch my cards");
             }
             // ---- 不在对局 / 枚举 ----
             Snapshot m; m.local_side = -1;

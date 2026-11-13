@@ -389,7 +389,9 @@ public:
         bool from_log = false;
         if (hist_) read_history();
         if (layout_.c_spawner < 0 && hist_) {
-            const auto src = history_sources(hist_cache_);
+            std::map<int32_t, int> side_of;
+            for (const Card& c : cards_) side_of.emplace(c.card_id, c.side);
+            const auto src = history_sources(hist_cache_, side_of);
             from_log = !hist_cache_.empty();
             for (Card& c : cards_) {
                 auto it = src.find(c.card_id);
@@ -2129,19 +2131,29 @@ public:
     // 局内生成的牌（id ≥ 1000）→ 生成它的牌：最早一条把它列为受影响、发起者不是它自己的日志条目。
     // 伤害 / 攻击 / 移动 / 攻防增益之类的条目不是“生成”；条目第一次读到的回合须是这张牌的生成回合（或下一回合，
     // 回合交界那一帧），避免生成没有记进日志时，被之后的抽牌 / 效果条目误认作来源。只给 id，不含卡名
-    static std::map<int32_t, int32_t> history_sources(const std::map<int32_t, HistEntry>& cache) {
-        // 实测会生成牌的类型：drawcard（加入手牌的衍生）、choosecard（开发）、customability（巨人计算机洗入）、
-        // abilitybuff（HMS 光辉号加入剑鱼）。下面这些只作用于已存在的牌
-        static const char* NOT_CREATE[] = {"damage", "attack", "move", "gainattack", "gaindefense", "heal",
-                                           "loseattack", "losedefense", "multipletargets", "destroy", "multipledestroy",
-                                           "operation"};
+    // side_of：卡牌 id → 归属方（ESideEnum）。multipletargets 同时用于转换 / 一次生成多张（SpawnMultipleCards）与
+    // 压制 / 回收等作用于已有单位的动作，只在发起者与这张牌同属一方时算生成（压制的是敌方单位；转换敌方的牌由转换配对处理）
+    static std::map<int32_t, int32_t> history_sources(const std::map<int32_t, HistEntry>& cache,
+                                                      const std::map<int32_t, int>& side_of = {}) {
+        // 会生成牌的类型：drawcard（加入手牌的衍生）、choosecard（开发）、customability（巨人计算机洗入）、
+        // abilitybuff（HMS 光辉号加入剑鱼）、spawn。下面这些只作用于已存在的牌（类型对照见 MAINTENANCE.md“战斗日志”）
+        static const char* NOT_CREATE[] = {"damage", "attack", "move", "gainattack", "gaindefense", "loseattack",
+                                           "setdefense", "abilitydebuff", "destroy", "multipledestroy", "multipledamage",
+                                           "operation", "removeunit", "target", "makeVeteran", "gotcha",
+                                           "ChangeUnitOwnership", "playfromhand", "playfromhand-location",
+                                           "playfromhand-force", "orderplay", "showcardback", "AddToBattleLog",
+                                           "destruction", "Destruction"};
+        auto side = [&](int32_t id) { auto it = side_of.find(id); return it != side_of.end() ? it->second : -1; };
         std::map<int32_t, int32_t> out;
         for (const auto& [idx, h] : cache) {
+            if (h.type.empty()) continue;
             bool skip = false;
             for (const char* t : NOT_CREATE) if (h.type == t) skip = true;
             if (skip) continue;
+            const bool multi = h.type == "multipletargets";
             for (const auto& [cid, inst] : h.affected) {
                 if (cid < 1000 || inst <= 0 || inst == cid || out.count(cid)) continue;
+                if (multi && (side(cid) <= 0 || side(cid) != side(inst))) continue;
                 const int gen_turn = cid / 1000;
                 if (h.turn >= 0 && h.turn != gen_turn && h.turn != gen_turn + 1) continue;
                 out[cid] = inst;

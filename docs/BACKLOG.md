@@ -33,3 +33,5 @@
 | B-016 | 衍生牌的来源绑定改为精确：直接读游戏内数据，而不是按出牌时间推测 | P1 | 已完成 | 2026-11-12 | 未发布 | 读战斗日志 `BP_History_C`（`InstigatorToAffectedCardsMap` 的 `InstigatorID`），给生成的牌补上生成者 id；双方都适用，对方只给 id。未用网络监听（内存只读即可）。时间窗口 / 出牌顺序推测保留为后备 |
 | B-017 | 战斗日志整份进入视图与对局记录：`log` 事件；被效果消灭的单位记消灭者 | P2 | 已完成 | 2026-11-13 | 未发布 | `Snapshot.battle_log`（只有 id，不读快照）；语义见 MAINTENANCE.md“战斗日志”。日志不是完整动作记录（普通抽牌、部分出牌 / 攻击不记） |
 | B-018 | 用战斗日志替换剩下的推测：指定目标的亡计授予（`dr_pending`）、转换配对（`track_converts`）、坟场弃牌 / 打出、豹式防磁行动次数、中途接入回放 | P1 | 进行中 | 2026-11-13 | | 条目类型由 `BP_History_C.ActionToBattleLogs` 字节码解出（MAINTENANCE.md）。已做：授予目标（customability，含接入前）、战争财目标（target）、转换配对（multipletargets）、坟场 / 对局记录弃牌（discard）。豹式防磁改读游戏存的 `customJson.operationCount`（`Card.op_count`），读不到时按原规则数；键值待对局实测 |
+| B-019 | 衍生来源：补全“不是生成”的日志类型；一次生成多张单位（multipletargets）按同一方放行 | P2 | 已完成 | 2026-11-13 | 未发布 | `history_sources` 的 `NOT_CREATE` 按 `ActionToBattleLogs` 的类型补全，`multipletargets` 要求发起者与新牌同属一方 |
+| B-020 | 我方手牌 / 牌库里被效果改过的花费显示为卡面花费（只修过信使队） | P1 | 已完成 | 2026-11-13 | 未发布 | 改费规则表 `kCostRules` / `kCostSrcRules`（字节码 ChangeKreditCost 模式 1 / 2 + 卡面文字），`track_costs`；选中 1 张的取战斗日志 choosecard；随机命中只提示 |

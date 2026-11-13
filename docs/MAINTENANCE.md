@@ -116,7 +116,18 @@ max_kredits_left/right`（只见于结构体定义，未找到持有它的对象
 `getTotalKreditCost` 读。实测警察辅助信使队开发进卡组的牌，`kredits` 读出来仍是卡面花费、`kreditsBuff` 为 0
 （对局记录里这些牌打出时记的都是卡面花费）。`cipher` 字段不是费用的密钥（`cipher` 非 0 的实例 `kredits` 仍是明文）；
 `isKreditsBuff` 表示“这张牌会给指挥点”（战争债券、山姆大叔……），与费用改动无关。现在按规则修正：`MatchTracker::my_cost_fix`
-——来源为信使队的我方衍生牌费用为 0（牌库汇总与对局记录的出牌费用都用它）。
+（牌库汇总与对局记录的出牌费用都用它），规则见下。
+
+**改费规则**（`kCostRules` / `kCostSrcRules`，`MatchTracker::track_costs`）。`ChangeKreditCost(牌, CardID, 数值, 模式, …)` 的模式：
+0 = 临时增益（`ApplyTheBuff`）、4 = 清除增益（`RemoveTheBuff`）、1 = 加减基础花费、2 = 设为数值。只建模 1 / 2 作用于手牌 / 卡组的：
+2026-11-13 扫描 `card_data.json` 全部调用，逐张对照卡面文字，分为
+打出时（标准弹药、前线与家乡、国民服役、你的勇气、空中侦察、丰桥联队、对方的主动声呐）、亡计（骑兵第四十联队、摩托化步兵第 175 团）、
+在场光环（第 27 燧发枪兵团：德国单位入手）、选中 1 张（观察团、瓦拉孟加号、第 4 空降猎兵团、戈登高地人团、扩大优势：被选中的牌取
+战斗日志里这张牌的 choosecard 条目）、亡计抽出（T-34-76D：drawcard 条目）、打中总部（对方的兰开斯特 B.III：attack / damage 条目）、
+按衍生来源（信使队 / 7075 铝 / 皇国二号兵器为 0，异乡之翼 -1，供应链为 1，航母战 / 先发制人 +1）。随机命中的（雷暴、ORP 鹰号）
+只在牌库窗提示“不知道是哪张”。回到手牌 / 牌库时（从场上 / 弃牌区）卡牌重置，记录清除；打出到场上后这类改动不影响乌拉尔类结算。
+协力牌按 `ability.bond` 标签（卡面文字里没有关键词），名单写在 `kBondCards`。接入前的改费无从还原。
+不建模的：模式 0 的临时减费（光环、本回合内），以及卡牌按局面改自己花费的效果。
 `find_class` 现在也认 `WidgetBlueprintGeneratedClass`（控件类只在进入对局后加载）。
 
 费用实测（两局）：`myLastKreditVisuals` / `enemyLastKreditVisuals` 与界面一致、包含加费效果；回合开始时先是 0，
@@ -190,7 +201,8 @@ MapProperty 的 KeyProp / ValueProp @+0x70 / +0x78。）`EntryType` 实测取值
 
 读取层（`read_history` / `history_sources`）：没有生成者字段时，每帧增量读日志（新条目读类型；最近几条每帧、全部每 20 帧
 重读受影响的牌），对局内生成的牌（id ≥ 1000）取**最早**一条把它列为受影响、发起者不是它自己、类型不是伤害 / 攻击 / 移动 /
-攻防增益 / 消灭 / 行动之类的条目，且该条目第一次读到时的回合是这张牌的生成回合（或下一回合）；结果写进 `Card.spawner`，
+攻防增益 / 消灭 / 行动之类的条目（名单 `NOT_CREATE` 按下面的类型对照补全），且该条目第一次读到时的回合是这张牌的生成回合
+（或下一回合）；`multipletargets` 只在发起者与这张牌同属一方时算生成（一次生成多张；压制的是敌方单位）。结果写进 `Card.spawner`，
 `Snapshot.spawner_prop = "battlelog"`。下游沿用生成者字段的路径：对方只给 id（`opp_spawner`），来源卡名只取玩家见过的。
 整份日志（不含快照）同时以 `Snapshot.battle_log` 传给下游，对局记录写成 `log` 事件。
 
@@ -254,7 +266,8 @@ MapProperty 的 KeyProp / ValueProp @+0x70 / +0x78。）`EntryType` 实测取值
 gainattack / gaindefense，`AddToBattleLog` → AddToBattleLog（卡牌自己写）。类型字符串不在卡牌字节码里（在对局逻辑蓝图里写）。
 记牌器用到的：`discard`（坟场 / 对局记录把从手牌弃掉的指令与打出分开）、`multipletargets`（转换配对：发起者是转换牌、
 受影响的牌含原卡或新牌时优先认它）、`target`（战争财的目标）、`customability`（授予亡计的目标）。`multipletargets`
-也用于压制 / 溅射等，所以不放进 `history_sources` 的生成规则，只在转换配对里配合 `converters.json` 使用。
+也用于压制 / 回收等作用于已有单位的动作，所以 `history_sources` 只在发起者与新牌同属一方时把它算作生成。
+两局样本里有生成没进日志（我方复制的对方单位 7001 / 11003 / 11004 没有任何条目），这些牌仍按出牌顺序 / 时间窗口推测。
 
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
 
