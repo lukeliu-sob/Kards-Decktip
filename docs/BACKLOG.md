@@ -18,7 +18,7 @@
 | B-001 | 构建规范化：CMake + Ninja，自动生成 `.inc`、ctest 自检、cpack 打包 | P2 | 已完成 | 2026-11-12 | V2.7 | `fd062f1` |
 | B-002 | 需求池、更新日志、版本号命令（`bump_version.py`） | P2 | 已完成 | 2026-11-12 | V2.7 | |
 | B-003 | CI：push / PR 时在 GitHub Actions 上构建并跑 `--filter-selftest`；tag 时打包建草稿 Release；本地与 CI 锁定同一工具链 | P2 | 已完成 | 2026-11-12 | V2.7 | `toolchain.ini` 锁定 VS 2022 17.14.45（cl 19.44.35230）+ SDK 10.0.26100.0；`/Brepro` + subst `K:\` 固定路径；发版时 CI 装锁定版本 |
-| B-004 | 清理 `/W4` 警告（约 47 条，多为变量遮蔽 C4459 / C4456），之后把编译选项升到 `/W4 /WX` | P3 | 已完成 | 2026-11-12 | 未发布 | 单独提交。实际 62 条：43 条 C4459 都是局部变量（多为 GDI+ `Graphics& g`）遮蔽全局 `AppState g`，全局改名 `g_app`；其余遮蔽改局部名，删掉未用的 `where_label`、重复的 `deck_of` 和 `debug_probe_map` 的未用参数 |
+| B-004 | 清理 `/W4` 警告（约 47 条，多为变量遮蔽 C4459 / C4456），之后把编译选项升到 `/W4 /WX` | P3 | 已完成 | 2026-11-12 | V2.13 | 单独提交。实际 62 条：43 条 C4459 都是局部变量（多为 GDI+ `Graphics& g`）遮蔽全局 `AppState g`，全局改名 `g_app`；其余遮蔽改局部名，删掉未用的 `where_label`、重复的 `deck_of` 和 `debug_probe_map` 的未用参数 |
 | B-005 | 上一个被消灭的友方单位 / 陆军悬浮窗（荣誉称号、特殊增援、KV-85、伊尔-10），我方 / 对方各一个 | P2 | 已完成 | 2026-11-12 | V2.7 | `OVP_LAST_MY/OPP`，`last_dead_info` |
 | B-006 | 乌拉尔工厂 / 红色旗帜：显示我方场上各单位的随机候选池 | P2 | 已完成 | 2026-11-12 | V2.7 | `OVP_UPGRADE`，`upgrade_info`；规则按字节码（`tools/extract_unit_pool.py`）。目标花费取原始花费，豹式防磁按行动次数加费；无候选提示“本单位衍生池不合法” |
 | B-007 | 改装、同仇敌忾并入乌拉尔类卡牌窗（逻辑一致：目标类型 / 候选国家 / 类型 / 花费差按字节码） | P2 | 已完成 | 2026-11-12 | V2.7 | `UpgradeSource` 增加 `faction / result_type / target_type` |
@@ -40,5 +40,5 @@
 | B-023 | 只改手牌的费用改动标在手牌悬浮窗：对方手牌条提示“手牌中有 X 张牌受到 A 影响” | P2 | 已完成 | 2026-11-13 | V2.12 | `track_opp_hand_costs` / `opp_hand_cost_notes`，`OvData.hand_notes` 画在手牌条底部；对方手牌只有 id，有筛选条件的给上限、随机的给“可能 1 张”。只改我方手牌的提示从牌库窗去掉（游戏里我方手牌显示改后花费） |
 | B-024 | 反制提示：对方有德 / 英 / 美 / 波 / 意 / 芬（有反制的国家）时，在我方回合列出对方剩余指挥点够触发的反制；对方用了减费牌时自动扩大范围 | P2 | 已完成 | 2026-11-13 | V2.12 | `OVP_COUNTER`（列表面板），`counter_info`；卡池里的反制由 `extract_unit_pool.py` 导出（`kCounterCards`）。实测反制触发时才扣费（MAINTENANCE.md“反制的费用与位置”）。减费按 `opp_hand_mods` + 新增的 `opp_deck_mods`（国民服役等改对方卡组的）逐张算最低花费 |
 | B-025 | 反制提示按我方本回合的操作排除：部署 / 移至前线 / 攻击 / 使用指令等时机发生时对方费用够却没触发的反制不再列出 | P2 | 已完成 | 2026-11-13 | V2.12 | `MatchTracker::track_counter_turn`，触发时机表 `kCmRules`；时机后约 3 秒内有任何反制触发则这次不用，触发的那张本回合排除；按对方手里这张最高可能的花费比较；换回合清空。规则按卡面文字整理，尚未逐张实测，作为实验性功能：设置页次级开关 `g_cm_exclude`（`BTN_CM_EXCLUDE`，`overlay.ini` 的 `counter_exclude`），窗口内标注“实验性功能” |
-| B-026 | Debug 构建失败：C1128（main.cpp 目标文件节数超过上限，需要 `/bigobj`） | P2 | 已完成 | 2026-11-13 | 未发布 | 改动前的 HEAD 上同样失败，与 B-004 无关。只给 Debug 加 `/bigobj`（`$<CONFIG:Debug>`）；Release 选项不变，exe 哈希与改动前一致 |
-| B-027 | 程序文件名 KardsReplica.exe 看不出是记牌器，改名 KardsTip.exe | P2 | 已完成 | 2026-11-13 | 未发布 | CMake 目标 / project 名、Debug 版 KardsTip_d.exe、窗口类名、build / start 脚本、CI、bump_version / release_notes 的正则、文档与使用说明一起改。`live/` 按 exe 所在目录找，解压到原文件夹时设置与对局记录照旧 |
+| B-026 | Debug 构建失败：C1128（main.cpp 目标文件节数超过上限，需要 `/bigobj`） | P2 | 已完成 | 2026-11-13 | V2.13 | 改动前的 HEAD 上同样失败，与 B-004 无关。只给 Debug 加 `/bigobj`（`$<CONFIG:Debug>`）；Release 选项不变，exe 哈希与改动前一致 |
+| B-027 | 程序文件名 KardsReplica.exe 看不出是记牌器，改名 KardsTip.exe | P2 | 已完成 | 2026-11-13 | V2.13 | CMake 目标 / project 名、Debug 版 KardsTip_d.exe、窗口类名、build / start 脚本、CI、bump_version / release_notes 的正则、文档与使用说明一起改。`live/` 按 exe 所在目录找，解压到原文件夹时设置与对局记录照旧 |

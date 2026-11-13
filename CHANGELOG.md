@@ -9,6 +9,8 @@
 
 ## 未发布
 
+## V2.13（2026-11-13）
+
 ### 改进
 - 程序改名为 KardsTip.exe（原 KardsReplica.exe）。解压到原来的文件夹即可，悬浮窗位置等设置和对局记录照旧保留；旧的 KardsReplica.exe 可以删掉。
 
