@@ -189,6 +189,17 @@
   "shown": true,
   "where": "deck"
  },
+ "card_event_arming_resistance": {
+  "cands": [
+   "card_event_resistance_new"
+  ],
+  "count": 0,
+  "enemy": true,
+  "kind": "fixed",
+  "label": "对 1 个单位造成 5 点伤害。将等同于溢出伤害的“抵抗”加入敌方卡组。",
+  "shown": true,
+  "where": "deck"
+ },
  "card_event_assault": {
   "cands": [
    "card_unit_light_infantry"
@@ -692,6 +703,17 @@
   "shown": false,
   "where": "hand"
  },
+ "card_event_carrier_battle": {
+  "cands": [
+   "card_event_carrier_battle"
+  ],
+  "count": 1,
+  "enemy": true,
+  "kind": "fixed",
+  "label": "造成 3 点伤害。将“航母战”加入敌方手牌，使其所有数值 +1。",
+  "shown": true,
+  "where": "hand"
+ },
  "card_event_cobelligerents": {
   "cands": [],
   "count": 1,
@@ -712,7 +734,7 @@
   "cands": [
    "card_event_reserves"
   ],
-  "count": 1,
+  "count": 0,
   "kind": "fixed",
   "label": "洗入卡组：预备役",
   "shown": true,
@@ -1158,6 +1180,17 @@
   "shown": true,
   "where": "deck"
  },
+ "card_event_liberation": {
+  "cands": [
+   "card_event_resistance_new"
+  ],
+  "count": 3,
+  "enemy": true,
+  "kind": "fixed",
+  "label": "将 3 张“抵抗”加入敌方卡组。使友方总部获得 +6 防御力。",
+  "shown": true,
+  "where": "deck"
+ },
  "card_event_men_of_steel": {
   "cands": [
    "card_event_the_hammer"
@@ -1167,6 +1200,17 @@
   "label": "加入手牌：铁锤",
   "shown": false,
   "where": "hand"
+ },
+ "card_event_national_resistance_council": {
+  "cands": [
+   "card_event_resistance_new"
+  ],
+  "count": 1,
+  "enemy": true,
+  "kind": "fixed",
+  "label": "压制 1 个单位。对敌方总部造成 1 点伤害。将 1 张“抵抗”加入敌方卡组。",
+  "shown": true,
+  "where": "deck"
  },
  "card_event_naval_task_force": {
   "cands": [
@@ -1741,6 +1785,17 @@
   "shown": false,
   "where": "hand"
  },
+ "card_event_seize_the_initiative": {
+  "cands": [
+   "card_event_seize_the_initiative"
+  ],
+  "count": 1,
+  "enemy": true,
+  "kind": "fixed",
+  "label": "抽 1 张牌。将“先发制人”加入敌方手牌，使其所有数值 +1。",
+  "shown": true,
+  "where": "hand"
+ },
  "card_event_sortie": {
   "cands": [
    "card_event_frappe"
@@ -1897,6 +1952,17 @@
   "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
   "shown": false,
   "where": "hand"
+ },
+ "card_event_test_resistance2": {
+  "cands": [
+   "card_event_resistance_new"
+  ],
+  "count": 2,
+  "enemy": true,
+  "kind": "fixed",
+  "label": "将 2 张“抵抗”加入敌方卡组。抽 1 张牌。",
+  "shown": true,
+  "where": "deck"
  },
  "card_event_the_peoples_army": {
   "cands": [
@@ -2212,7 +2278,7 @@
   "cands": [
    "card_unit_4th_alpini_regiment"
   ],
-  "count": 1,
+  "count": 0,
   "kind": "fixed",
   "label": "洗入卡组：第 4 山地团",
   "shown": true,
@@ -2459,6 +2525,17 @@
   "label": "预报：雨（薄雾→暴雨→骤雨→季风雨）/ 风暴（狂风→…→旋风）/ 晴（蓝天→热浪→丛林热→骄阳）",
   "shown": false,
   "where": "hand"
+ },
+ "card_unit_french_expedition": {
+  "cands": [
+   "card_event_resistance_new"
+  ],
+  "count": 1,
+  "enemy": true,
+  "kind": "fixed",
+  "label": "部署：将 1 张“抵抗”加入敌方卡组。",
+  "shown": true,
+  "where": "deck"
  },
  "card_unit_frontier_force": {
   "cands": [

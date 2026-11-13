@@ -31,8 +31,9 @@ import kismet                     # noqa: E402
 import kismet_pools as kp         # noqa: E402
 from extract_card_details import gen_count, gen_shown   # noqa: E402
 
-# 卡面效果写明生成进己方手牌 / 牌库（“加入敌方手牌 / 卡组”是给对手的，不算）
+# 卡面效果写明生成进己方手牌 / 牌库（“加入敌方手牌 / 卡组”是给对手的，另记 enemy，见 ENEMY_TEXT）
 GEN_TEXT = re.compile(r"开发|洗入(?!敌方)|加入(?!敌方)[^。；]*?(手牌|手中|卡组)")
+ENEMY_TEXT = re.compile(r"(洗入|加入)敌方(手牌|手中|卡组)")
 
 
 def load_dump(path):
@@ -270,6 +271,16 @@ def main():
         literal = r["hand"] | r["deck"] | r["choose"]
         to_hidden = r["develop"] or r["hand"] or r["deck"] or r["dyn_hand"] or r["dyn_deck"]
         eff = (text or "").split("\n\n")[0]
+        # 只生成进对手手牌 / 卡组（字节码 SpawnCardIn*BySide 的归属方参数是 GetOppositeSide，卡面写“敌方”）：
+        # 卡名是卡面指定的常量，双方都看得到是哪张
+        enemy = r["enemy_hand"] | r["enemy_deck"]
+        if not to_hidden and not g and enemy and ENEMY_TEXT.search(eff):
+            where = "deck" if r["enemy_deck"] and not r["enemy_hand"] else "hand"
+            out[cid] = {"where": where, "count": 0 if r["count_dyn"] else gen_count(text), "shown": True, "kind": "fixed",
+                        "cands": sort_cands(enemy, details), "label": effect_clause(text) or eff, "enemy": True}
+            stats["fixed"] += 1
+            stats["new"] += 1
+            continue
         if not g and not (to_hidden and GEN_TEXT.search(eff)):
             continue                                   # 只放战场 / 卡面没写进手牌牌库：不收录
         to_pool = r["develop"] or r["dyn_hand"] or r["dyn_deck"]
@@ -319,6 +330,8 @@ def main():
             g["dynamic"] = True
         else:
             g.pop("dynamic", None)
+        if r["count_dyn"]:
+            g["count"] = 0                             # 张数取决于对局（字节码里张数参数不是常量）
         if old != (kind, sorted(cands)):
             stats["changed"].append(cid)
         stats[kind] += 1

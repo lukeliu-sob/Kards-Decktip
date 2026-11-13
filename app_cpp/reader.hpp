@@ -331,7 +331,7 @@ public:
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
         fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
-        hist_ = 0; hist_cache_.clear();
+        hist_ = 0; hist_cache_.clear(); card_first_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
         last_bc_scan_ = last_bc_resolve_ = -1000;
@@ -387,11 +387,15 @@ public:
         read_match();
         // 战斗日志：每帧增量读；没有生成者字段时，用它给局内生成的牌补上生成者 id
         bool from_log = false;
-        if (hist_) read_history();
+        if (hist_) {
+            const bool fill_first = card_first_.empty();
+            for (const Card& c : cards_) card_first_.emplace(c.card_id, fill_first ? -1 : frame_);
+            read_history();
+        }
         if (layout_.c_spawner < 0 && hist_) {
             std::map<int32_t, int> side_of;
             for (const Card& c : cards_) side_of.emplace(c.card_id, c.side);
-            const auto src = history_sources(hist_cache_, side_of);
+            const auto src = history_sources(hist_cache_, side_of, card_first_);
             from_log = !hist_cache_.empty();
             for (Card& c : cards_) {
                 auto it = src.find(c.card_id);
@@ -2005,7 +2009,7 @@ private:
         uint64_t hist = 0;
         if (layout_.h_logic >= 0)
             for (uint64_t h : hist_new) if (safe_u64(h + layout_.h_logic) == logic_) hist = h;
-        if (hist != hist_) { hist_ = hist; hist_cache_.clear(); }
+        if (hist != hist_) { hist_ = hist; hist_cache_.clear(); card_first_.clear(); }
         // 内存里可能还留着上一局的 HUD 实例（GC 之前），全部保留，每帧选数值最近变化过的那个
         std::vector<HudCand> keep;
         for (uint64_t h : hud_new) {
@@ -2051,7 +2055,8 @@ public:
     // 战斗日志条目：类型 + 受影响的牌 {cardID, InstigatorID}。按条目序号缓存；最近的几条每帧重读、全部每 20 帧重读
     // （选择 / 开发的结果可能晚几帧才写进条目）。turn = 第一次读到这条时的回合（接入时已有的为 -1）
     struct HistEntry { std::string type; std::vector<std::pair<int32_t, int32_t>> affected; int turn = -1;
-                       int32_t inst = -1; int owner = -1; };   // inst / owner：条目的发起者、OwnedByME（1 我方 0 对方）
+                       int32_t inst = -1; int owner = -1;     // inst / owner：条目的发起者、OwnedByME（1 我方 0 对方）
+                       std::map<int32_t, int64_t> listed; };  // 受影响的牌 → 第一次在本条里读到的帧（-1 = 接入时已有）
     const std::map<int32_t, HistEntry>& history_entries() const { return hist_cache_; }
 private:
     void read_history() {
@@ -2122,6 +2127,7 @@ private:
                     memcpy(&cid, &ab[(size_t)k * L.ac_size + L.ac_card], 4);
                     memcpy(&inst, &ab[(size_t)k * L.ac_size + L.ac_inst], 4);
                     h.affected.push_back({cid, inst});
+                    h.listed.emplace(cid, first ? -1 : frame_);
                 }
             }
         } catch (const ReaderError&) {}
@@ -2131,10 +2137,15 @@ public:
     // 局内生成的牌（id ≥ 1000）→ 生成它的牌：最早一条把它列为受影响、发起者不是它自己的日志条目。
     // 伤害 / 攻击 / 移动 / 攻防增益之类的条目不是“生成”；条目第一次读到的回合须是这张牌的生成回合（或下一回合，
     // 回合交界那一帧），避免生成没有记进日志时，被之后的抽牌 / 效果条目误认作来源。只给 id，不含卡名
-    // side_of：卡牌 id → 归属方（ESideEnum）。multipletargets 同时用于转换 / 一次生成多张（SpawnMultipleCards）与
-    // 压制 / 回收等作用于已有单位的动作，只在发起者与这张牌同属一方时算生成（压制的是敌方单位；转换敌方的牌由转换配对处理）
+    // 规则一（时机，优先）：这张牌第一次出现在卡牌表的帧（first_seen）与它第一次被某条目列出的帧相差不超过 SPAWN_WINDOW，
+    // 取最早的这样一条，不看类型——同一张牌的几个动作会并成一条，类型只是其中一个（实测解放把 3 张“抵抗”洗入敌方卡组，
+    // 记在它的 gaindefense 条目里）。规则二（接入时已有、没有时机可比）：按类型排除只作用于已有牌的条目 + 回合限制。
+    // side_of：卡牌 id → 归属方（ESideEnum）。规则二里 multipletargets（转换 / 一次生成多张 / 压制 / 回收共用）只在发起者与
+    // 这张牌同属一方时算生成
+    static constexpr int64_t SPAWN_WINDOW = 8;    // 帧（250ms）：约 2 秒
     static std::map<int32_t, int32_t> history_sources(const std::map<int32_t, HistEntry>& cache,
-                                                      const std::map<int32_t, int>& side_of = {}) {
+                                                      const std::map<int32_t, int>& side_of = {},
+                                                      const std::map<int32_t, int64_t>& first_seen = {}) {
         // 会生成牌的类型：drawcard（加入手牌的衍生）、choosecard（开发）、customability（巨人计算机洗入）、
         // abilitybuff（HMS 光辉号加入剑鱼）、spawn。下面这些只作用于已存在的牌（类型对照见 MAINTENANCE.md“战斗日志”）
         static const char* NOT_CREATE[] = {"damage", "attack", "move", "gainattack", "gaindefense", "loseattack",
@@ -2144,7 +2155,18 @@ public:
                                            "playfromhand-force", "orderplay", "showcardback", "AddToBattleLog",
                                            "destruction", "Destruction"};
         auto side = [&](int32_t id) { auto it = side_of.find(id); return it != side_of.end() ? it->second : -1; };
+        auto seen_at = [&](int32_t id) { auto it = first_seen.find(id); return it != first_seen.end() ? it->second : (int64_t)-1; };
         std::map<int32_t, int32_t> out;
+        std::set<int32_t> timed;                       // 有时机可比的牌：只用规则一
+        for (const auto& [idx, h] : cache)
+            for (const auto& [cid, inst] : h.affected) {
+                if (cid < 1000 || inst <= 0 || inst == cid) continue;
+                const int64_t fs = seen_at(cid);
+                auto ls = h.listed.find(cid);
+                if (fs < 0 || ls == h.listed.end() || ls->second < 0) continue;
+                timed.insert(cid);
+                if (!out.count(cid) && std::llabs(ls->second - fs) <= SPAWN_WINDOW) out[cid] = inst;
+            }
         for (const auto& [idx, h] : cache) {
             if (h.type.empty()) continue;
             bool skip = false;
@@ -2152,7 +2174,7 @@ public:
             if (skip) continue;
             const bool multi = h.type == "multipletargets";
             for (const auto& [cid, inst] : h.affected) {
-                if (cid < 1000 || inst <= 0 || inst == cid || out.count(cid)) continue;
+                if (cid < 1000 || inst <= 0 || inst == cid || out.count(cid) || timed.count(cid)) continue;
                 if (multi && (side(cid) <= 0 || side(cid) != side(inst))) continue;
                 const int gen_turn = cid / 1000;
                 if (h.turn >= 0 && h.turn != gen_turn && h.turn != gen_turn + 1) continue;
@@ -2327,6 +2349,7 @@ private:
     uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
     uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
     std::map<int32_t, HistEntry> hist_cache_;    // 条目序号 → 类型 / 受影响的牌
+    std::map<int32_t, int64_t> card_first_;      // 卡牌 id → 第一次出现在卡牌表的帧（-1 = 开始读日志时已存在）
     uint64_t hud_cls_ = 0;                     // 对局界面（费用显示），随 find_logic 的扫描一起找
     struct HudCand { uint64_t ptr = 0; int my = -2, enemy = -2; int changed = -1; bool alive = true; };
     std::vector<HudCand> huds_;

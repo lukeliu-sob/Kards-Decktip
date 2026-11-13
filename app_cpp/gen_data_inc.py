@@ -109,17 +109,17 @@ def gen_details() -> None:
     L.append("};")
     L.append("inline constexpr size_t kCardKeysCount = sizeof(kCardKeys) / sizeof(kCardKeys[0]);")
     L.append("// kind: 0 fixed 1 forecast 2 pool 3 note; deck: 1 = 进入卡组; cands: '|' 分隔的卡牌 id")
-    L.append("// shown: 洗入卡组的牌游戏会明示（卡名可见）; count: 一次结算生成几张")
-    L.append("// rcands: 只在预备模式出现的候选（reserved 的牌），'|' 分隔")
+    L.append("// shown: 洗入卡组的牌游戏会明示（卡名可见）; count: 一次结算生成几张（0 = 取决于对局，如武装抵抗的溢出伤害）")
+    L.append("// rcands: 只在预备模式出现的候选（reserved 的牌），'|' 分隔; enemy: 1 = 生成进出牌方对手的手牌 / 卡组（如解放的“抵抗”）")
     L.append("struct CardGen { const char* id; int kind; int deck; const char* label; const char* cands; int shown; int count;")
-    L.append("                 const char* rcands; };")
+    L.append("                 const char* rcands; int enemy; };")
     L.append("inline constexpr CardGen kCardGens[] = {")
     for k in sorted(gens):
         g = gens[k]
-        L.append("{%s, %d, %d, %s, %s, %d, %d, %s}," % (c_str(k), kinds[g["kind"]], int(g["where"] == "deck"),
-                                                       c_str(g["label"]), c_str("|".join(g["cands"])),
-                                                       int(g.get("shown", False)), int(g.get("count", 1)),
-                                                       c_str("|".join(g.get("rcands", [])))))
+        L.append("{%s, %d, %d, %s, %s, %d, %d, %s, %d}," % (c_str(k), kinds[g["kind"]], int(g["where"] == "deck"),
+                                                           c_str(g["label"]), c_str("|".join(g["cands"])),
+                                                           int(g.get("shown", False)), int(g.get("count", 1)),
+                                                           c_str("|".join(g.get("rcands", []))), int(g.get("enemy", False))))
     L.append("};")
     L.append("inline constexpr size_t kCardGensCount = sizeof(kCardGens) / sizeof(kCardGens[0]);")
     # 多段开发（如贝克街分队：先开发特种单位，再开发指令）：每段的说明与候选，按 (id, 段) 排序

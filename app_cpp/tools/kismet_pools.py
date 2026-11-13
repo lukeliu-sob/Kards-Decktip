@@ -370,9 +370,11 @@ def _names_reaching(funcs):
 
 def spawn_info(funcs):
     """→ {"hand"/"deck": 卡名常量集合, "dyn_hand"/"dyn_deck": 是否有取自运行时卡牌的名字（随机 / 复制）,
+           "enemy_hand"/"enemy_deck": 放进对手手牌 / 卡组的卡名常量, "count_dyn": 洗入卡组的张数不是常量,
            "choose": GetChooseSpawnCards 里 GetStaticCard 指名的牌, "board": 是否有放到战场的生成}"""
     _, names_of = _names_reaching(funcs)
-    out = {"hand": set(), "deck": set(), "dyn_hand": False, "dyn_deck": False, "choose": set(), "board": False}
+    out = {"hand": set(), "deck": set(), "dyn_hand": False, "dyn_deck": False, "choose": set(), "board": False,
+           "enemy_hand": set(), "enemy_deck": set(), "count_dyn": False}
 
     def walk(e, fn):
         if not isinstance(e, tuple) or not e:
@@ -381,9 +383,17 @@ def spawn_info(funcs):
             where = {"SpawnCardInHandBySide": "hand", "SpawnCardInDeckBySide": "deck"}.get(e[1])
             if where and len(e[3]) >= 2:
                 ns = {n for n in names_of(e[3][1]) if n.startswith("card_")}
-                out[where] |= ns
-                if not ns:
-                    out["dyn_" + where] = True
+                # SpawnCardInDeckBySide 的第 4 个参数是张数：不是常量 = 张数取决于对局
+                # （武装抵抗：溢出伤害；第 4 阿尔卑斯团、征召兵：按计数算）
+                if where == "deck" and len(e[3]) > 3 and not (isinstance(e[3][3], tuple) and e[3][3][:1] == ("const",)):
+                    out["count_dyn"] = True
+                # 第 1 个参数是归属方：GetOppositeSide = 放进对手的手牌 / 卡组（解放的“抵抗”、航母战）
+                if "GetOppositeSide" in repr(e[3][0]):
+                    out["enemy_" + where] |= ns
+                else:
+                    out[where] |= ns
+                    if not ns:
+                        out["dyn_" + where] = True
             if e[1] in ("SpawnCardOnBattlefield", "SpawnCardInFrontline", "SpawnMultipleCardsOnBattlefield"):
                 out["board"] = True
             if e[1] == "GetStaticCard" and fn == "GetChooseSpawnCards" and e[3]:

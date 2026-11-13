@@ -40,16 +40,18 @@
   "where": "hand",           // hand | deck：生成的牌进入哪里
   "label": "从 3 张随机美国精英单位中选择 1 张加入手牌。（候选按游戏规则列出）",
   "cands": ["card_unit_us_signal_corps", ...],   // 候选内部名（fixed 时通常 1 个）
-  "count": 1,                // 一次结算生成几张
+  "count": 1,                // 一次结算生成几张；0 = 取决于对局（武装抵抗洗入的张数 = 溢出伤害）
   "shown": false,            // 洗入卡组时游戏会明示卡名（如复制自己）
   "dynamic": true,           // 可选：条件依赖对局（来源方主国、JSON 字段等），cands 为上界
-  "rcands": [...]            // 可选：只在预备模式出现的候选（reserved 的牌）
+  "rcands": [...],           // 可选：只在预备模式出现的候选（reserved 的牌）
+  "enemy": true              // 可选：生成进出牌方对手的手牌 / 卡组（解放把“抵抗”洗入敌方卡组），只有 fixed
 }
 ```
 
 两步生成：`extract_card_details.py` 按卡面文本写底稿（`where` / `count` / `shown` 来自文本），
 `extract_generators.py` 用游戏蓝图字节码改写 `kind` / `cands` / `label`，补 `dynamic` / `rcands`（规则见 MAINTENANCE.md 第 6 节）。
-**手工修正应改脚本而不是 json**，否则下次重跑会被覆盖。→ `kCardGens[]`（`where == "deck"` → `deck = 1`）。
+**手工修正应改脚本而不是 json**，否则下次重跑会被覆盖。→ `kCardGens[]`（`where == "deck"` → `deck = 1`，`enemy`）。
+代码里 `gen_of` 只返回生成进自己这边的规则，`gen_enemy_of` 返回 `enemy` 的，`gen_any` 不分方向。
 
 ### `reserved.json` — reserved 卡名数组
 

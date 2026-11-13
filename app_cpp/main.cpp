@@ -111,8 +111,10 @@ static const CardDetail* detail_of(const std::string& id) {
     if (const CardDetail* d = find_by_id(kCardDetails, kCardDetailsCount, id)) return d;
     return detail_fuzzy(id);
 }
-// 生成规则查找：数据里只登记了本体时，变体（如 card_event_overcast_bal）沿用本体的规则。结果缓存（加锁）
-static const CardGen* gen_of(const std::string& id) {
+// 生成规则查找：数据里只登记了本体时，变体（如 card_event_overcast_bal）沿用本体的规则。结果缓存（加锁）。
+// gen_of 只返回生成进出牌方自己手牌 / 卡组的规则；生成进对手那边的（enemy，如解放把“抵抗”洗入敌方卡组）用 gen_enemy_of，
+// 不分方向用 gen_any（卡名是否确定、详情页说明）
+static const CardGen* gen_any(const std::string& id) {
     if (id.empty()) return nullptr;
     if (const CardGen* g = find_by_id(kCardGens, kCardGensCount, id)) return g;
     static std::mutex mtx;
@@ -123,6 +125,8 @@ static const CardGen* gen_of(const std::string& id) {
     std::string base = strip_variant(id);
     return cache[id] = base != id ? find_by_id(kCardGens, kCardGensCount, base) : nullptr;
 }
+static const CardGen* gen_of(const std::string& id) { const CardGen* g = gen_any(id); return g && !g->enemy ? g : nullptr; }
+static const CardGen* gen_enemy_of(const std::string& id) { const CardGen* g = gen_any(id); return g && g->enemy ? g : nullptr; }
 enum GenKind { GEN_FIXED = 0, GEN_FORECAST = 1, GEN_POOL = 2, GEN_NOTE = 3 };
 // 天气（预报）：打出预报牌 → 先选系别（雨 / 风暴 / 晴，选择动画对双方公开）→ 再从该系 2/4/6 费三种里选一张
 // （对方选了哪张不公开）→ 选择方下个回合开始时入手。天气牌内部名 card_event_<rain|storm|sunny><阶>_…，
@@ -1418,6 +1422,13 @@ struct MatchTracker {
             if ((gn->deck != 0) == (h.where == LOC_DECK)) return it->name;
             if (any.empty()) any = it->name;
         }
+        // 我方打出、生成进对方手牌 / 卡组的牌（解放把“抵抗”洗入敌方卡组）
+        for (auto it = plays.rbegin(); it != plays.rend(); ++it) {
+            if (it->frame < h.frame - BEFORE) break;
+            if (it->side != v.mine || it->frame > h.frame + AFTER || (ct >= 0 && it->turn != ct)) continue;
+            const CardGen* gn = gen_enemy_of(it->name);
+            if (gn && (gn->deck != 0) == (h.where == LOC_DECK)) return it->name;
+        }
         if (!any.empty()) return any;
         if (ct >= 0 && ct != v.s.turn) return "";   // 接入前的回合生成的：无从推测
         for (int loc : {LOC_FRONT, LOC_HQ})
@@ -1579,12 +1590,13 @@ struct MatchTracker {
             if (c.spawner > 0) spawner[c.id] = c.spawner;
         }
         auto same = [](const std::string& a, const std::string& b) { return a == b || strip_variant(a) == strip_variant(b); };
-        auto makes = [&](const std::string& src, const std::string& nm) {
-            auto c = gen_cands(gen_of(src));
+        auto makes_g = [&](const CardGen* gn, const std::string& nm) {
+            auto c = gen_cands(gn);
             if (c.empty() || nm.empty()) return true;
             for (const auto& x : c) if (same(x, nm)) return true;
             return false;
         };
+        auto makes = [&](const std::string& src, const std::string& nm) { return makes_g(gen_of(src), nm); };
         for (const auto& [id, first] : my_gen_first) {
             MySrc& m = my_src[id];
             auto cv = conv.find(id);
@@ -1606,9 +1618,11 @@ struct MatchTracker {
             int best_score = -1, best_d = INT_MAX;
             for (const auto& p : plays) {
                 if (p.turn != ct || p.frame < first.first - BEFORE || p.frame > first.first + AFTER) continue;
-                const CardGen* gn = gen_of(p.name);
-                if (!gn || !makes(p.name, name)) continue;
-                int score = (p.side == v.mine ? 2 : 0) + ((gn->deck != 0) == (first.second == LOC_DECK) ? 1 : 0);
+                // 我方出牌：生成进我方的规则；对方出牌：优先它“给对手”的规则（解放把“抵抗”洗入我方卡组）
+                const CardGen* ge = p.side == v.mine ? nullptr : gen_enemy_of(p.name);
+                const CardGen* gn = ge ? ge : gen_of(p.name);
+                if (!gn || !makes_g(gn, name)) continue;
+                int score = (p.side == v.mine || ge ? 2 : 0) + ((gn->deck != 0) == (first.second == LOC_DECK) ? 1 : 0);
                 int d = std::abs(p.frame - first.first);
                 if (score > best_score || (score == best_score && d < best_d)) { best = p.name; best_score = score; best_d = d; }
             }
@@ -1628,17 +1642,20 @@ struct MatchTracker {
         for (auto& [turn, ids] : by_turn) {
             std::sort(ids.begin(), ids.end());
             std::vector<const Play*> src;
-            for (const auto& p : plays) if (p.turn == turn && gen_of(p.name)) src.push_back(&p);
+            for (const auto& p : plays) if (p.turn == turn && gen_any(p.name)) src.push_back(&p);   // 序号双方共用：给对手的也占
             if (src.empty()) continue;
             auto produces = [&](const Play* p, const std::string& nm) {
-                const CardGen* gn = gen_of(p->name);
+                const CardGen* gn = gen_any(p->name);
                 auto c = gen_cands(gn);
                 if (c.empty()) return true;                       // 只有规则说明（如巨人计算机）：无法否定
                 return std::find(c.begin(), c.end(), nm) != c.end();
             };
+            // 张数取决于对局的来源（count = 0，如武装抵抗洗入的张数 = 溢出伤害）：不知道占几个序号，
+            // 卡名看不到的牌不归给它；卡名看得到的牌照样能定位到它、或越过它到后面的来源
             size_t si = 0;
-            int rem = gen_of(src[0]->name)->count;
-            auto advance = [&] { if (--rem <= 0 && ++si < src.size()) rem = gen_of(src[si]->name)->count; };
+            auto dyn = [&](size_t k) { return gen_any(src[k]->name)->count <= 0; };
+            int rem = gen_any(src[0]->name)->count;
+            auto advance = [&] { if (dyn(si)) return; if (--rem <= 0 && ++si < src.size()) rem = gen_any(src[si]->name)->count; };
             for (int32_t id : ids) {
                 std::string nm = gen_vis[id];
                 auto kn = known_name.find(id);
@@ -1647,10 +1664,10 @@ struct MatchTracker {
                     size_t j = si;
                     while (j < src.size() && !produces(src[j], nm)) ++j;
                     if (j == src.size()) continue;                // 来自没记录到的效果：不占位
-                    if (j != si) { si = j; rem = gen_of(src[si]->name)->count; }
+                    if (j != si) { si = j; rem = gen_any(src[si]->name)->count; }
                     order_src[id] = src[si]->name;
                     advance();
-                } else if (si < src.size()) {
+                } else if (si < src.size() && !dyn(si)) {
                     order_src[id] = src[si]->name;
                     advance();
                 }
@@ -1854,7 +1871,7 @@ struct MatchTracker {
             auto it = gen_rec.find(id);
             if (it == gen_rec.end() || it->second.src.empty() || known_name.count(id)) return false;
             if (it->second.how == HOW_CONVERT) return conv_certain(conv_of(it->second.src)).empty();   // 转换成哪张不确定
-            const CardGen* gn = gen_of(it->second.src);
+            const CardGen* gn = gen_any(it->second.src);
             return gn && !gn->shown && gen_certain(gn).empty();     // 洗入卡组且游戏明示的（如巨人计算机）卡名可见
         };
 
@@ -1952,7 +1969,7 @@ struct MatchTracker {
                 }
                 auto kn = known_name.find(id);
                 out.name = kn != known_name.end() ? kn->second
-                         : h.how == HOW_CONVERT ? conv_certain(conv_of(h.src)) : gen_certain(gen_of(h.src));
+                         : h.how == HOW_CONVERT ? conv_certain(conv_of(h.src)) : gen_certain(gen_any(h.src));
                 gen_hints.push_back(out);
             }
             std::sort(gen_hints.begin(), gen_hints.end(),
@@ -3551,7 +3568,7 @@ static void draw_detail(Gdiplus::Graphics& gfx, float W, float H) {
 
     const std::string id = g_detail.back();
     const CardDetail* d = detail_of(id);
-    const CardGen* gn = gen_of(id);
+    const CardGen* gn = gen_any(id);
     Gdiplus::RectF art(box.X + 26, box.Y + 26, 88, 88);
     soft_shadow(gfx, art, 14, 10, 4, 0x28);
     card_tile(gfx, id, art, 14);
@@ -3961,7 +3978,7 @@ static void draw(HDC hdc, RECT& rc) {
             Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
             sc.y += RH + 6;
             if (!sc.visible(r)) continue;
-            const CardGen* gn = gen_of(h.src);
+            const CardGen* gn = gen_any(h.src);
             auto cands = gen_cands(gn);
             std::wstring title = !h.name.empty() ? card_label(h.name, h.id)
                                : h.wx ? std::wstring(WX_NAMES[h.wx]) + L"天气牌（预报）"
@@ -5278,7 +5295,7 @@ static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, cons
             text(g, t, Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17, 40), 12, ui::LIGHT_TXT, true, 0, true);
         }
         // 底部：依据标签 + 数量
-        const CardGen* gn = hg.src.empty() ? nullptr : gen_of(hg.src);
+        const CardGen* gn = hg.src.empty() ? nullptr : gen_any(hg.src);
         std::wstring lbl;
         if (hg.kind == HG_UNKNOWN) lbl = L"套牌";
         else if (hg.gen) {
@@ -5369,7 +5386,7 @@ static void ov_paint_detail(Gdiplus::Graphics& g, OvWin& p, float W, float H, fl
     if (g_ov_detail.empty()) return;
     const OvItem it = g_ov_detail.back();
     const CardDetail* d = it.card.empty() ? nullptr : detail_of(it.card);
-    const CardGen* gn = it.card.empty() ? nullptr : gen_of(it.card);
+    const CardGen* gn = it.card.empty() ? nullptr : gen_any(it.card);
     Gdiplus::RectF body(0.5f, 0.5f, W - 1, H - 1);
     if (!measure) {
         fill_round(g, body, 14, PANEL);
@@ -7327,6 +7344,19 @@ int wmain(int argc, wchar_t** argv) {
                       "battle log: generated id -> earliest creating entry's instigator; damage / late / self entries ignored");
                 check(!src.count(3006) && !src.count(3007) && src[3008] == 42 && !src.count(3009),
                       "battle log: non-creating types skipped; multipletargets counts only for the instigator's own side");
+                // 时机规则（实测 2026-11-13）：对方“解放”把 3 张“抵抗”洗入我方卡组，记在它的 gaindefense 条目里（与总部加防合并），
+                // 下一回合我方恩尼格玛抽牌的 drawcard 条目又列出其中一张；11003 生成后才被蓝色军团加防
+                std::map<int32_t, HE> h2;
+                h2[11] = {"gaindefense", {{8001, 5}, {8002, 5}, {8003, 5}, {1, 5}}, 8};
+                h2[11].listed = {{8001, 300}, {8002, 300}, {8003, 300}, {1, 300}};
+                h2[12] = {"drawcard", {{8001, 51}}, 9};
+                h2[12].listed = {{8001, 340}};
+                h2[50] = {"gaindefense", {{11003, 11004}}, 11};
+                h2[50].listed = {{11003, 520}};
+                std::map<int32_t, int64_t> first = {{8001, 299}, {8002, 300}, {8003, 301}, {1, -1}, {11003, 480}};
+                auto src2 = Reader::history_sources(h2, {}, first);
+                check(src2[8001] == 5 && src2[8002] == 5 && src2[8003] == 5 && !src2.count(11003),
+                      "battle log: source = entry listing the card when it first appears (merged entry type ignored); later entries not");
                 // 我方衍生牌：生成者（来自战斗日志）是见过的牌 → 精确来源，优先于时间窗口
                 DeckWatch dw;
                 MatchTracker mt;
@@ -8363,6 +8393,64 @@ int wmain(int argc, wchar_t** argv) {
                 q.zones[1][LOC_GRAVE].push_back({131, "card_event_standard_ammo", 1, true});
                 cstep();
                 check(ct.my_cost_fix(20) == 1, "cost mods: opponent's own-side effect does not touch my cards");
+            }
+            // ---- 生成进对手卡组的牌（解放把 3 张“抵抗”洗入敌方卡组）：来源、卡名可见性、我方的后备推测 ----
+            {
+                check(gen_of("card_event_liberation") == nullptr && gen_enemy_of("card_event_liberation")
+                      && gen_certain(gen_any("card_event_liberation")) == "card_event_resistance_new",
+                      "enemy generators: liberation puts a fixed card into the opponent's deck");
+                MatchTracker et;
+                Snapshot q; q.local_side = 0; q.match_key = 0x14; q.turn = 7; q.local_turn = 1;
+                q.zones[0][LOC_HQ] = {{98, "card_location_paris", 0, true}};
+                q.zones[1][LOC_HQ] = {{99, "card_location_berlin", 0, true}};
+                q.deck_ids_left = deck_of(1, 8); q.deck_ids_right = deck_of(100, 8);
+                auto estep = [&] { TrackerView w = make_tracker_view(q, TOP_FRONT); et.update(w); return w; };
+                estep(); estep();
+                q.zones[0][LOC_GRAVE] = {{5, "card_event_liberation", 0, true}};             // 我方打出解放
+                estep();
+                for (int k = 1; k <= 3; ++k) q.deck_ids_right.push_back({7000 + k, "card_event_resistance_new", 7 + k, false});
+                estep(); estep();
+                int named = 0, by_lib = 0;
+                for (const auto& h : et.gen_hints)
+                    if (h.id > 7000 && h.id < 7004) { by_lib += h.src == "card_event_liberation"; named += h.name == "card_event_resistance_new"; }
+                bool listed = false;
+                for (const auto& k : et.known)
+                    if (k.section == KNOWN_OPP_DECK && k.id > 7000 && k.id < 7004 && k.name == "card_event_resistance_new") listed = true;
+                check((by_lib == 3 && named == 3) || listed,
+                      "enemy generators: my liberation -> 3 cards in opp deck from liberation, known to be Resistance");
+                // 对方回合：对方打出解放，“抵抗”出现在我方卡组（没有战斗日志时按时间窗口推测）
+                q.turn = 8; q.local_turn = 0;
+                estep();
+                q.zones[1][LOC_GRAVE] = {{105, "card_event_liberation", 0, true}};
+                estep();
+                for (int k = 1; k <= 3; ++k) q.deck_ids_left.push_back({8000 + k, "card_event_resistance_new", 8 + k, false});
+                estep(); estep();
+                auto ms = et.my_src.find(8001);
+                check(ms != et.my_src.end() && ms->second.src == "card_event_liberation",
+                      "enemy generators: opp liberation -> Resistance in my deck attributed to it");
+            }
+            // ---- 出牌顺序对齐：张数取决于对局的来源（武装抵抗洗入张数 = 溢出伤害）不按序号猜 ----
+            {
+                const CardGen* ar = gen_any("card_event_arming_resistance");
+                check(ar && ar->enemy && ar->count == 0, "generators: arming resistance count depends on the match (excess damage)");
+                MatchTracker at;
+                Snapshot q; q.local_side = 0; q.match_key = 0x15; q.turn = 9; q.local_turn = 1;
+                q.zones[0][LOC_HQ] = {{98, "card_location_paris", 0, true}};
+                q.zones[1][LOC_HQ] = {{99, "card_location_berlin", 0, true}};
+                q.zones[1][LOC_FRONT] = {{120, "card_unit_panzer_ii_a", 0, true}};
+                q.deck_ids_left = deck_of(1, 6); q.deck_ids_right = deck_of(100, 6);
+                auto astep = [&] { TrackerView w = make_tracker_view(q, TOP_FRONT); at.update(w); return w; };
+                astep(); astep();
+                q.zones[0][LOC_GRAVE] = {{7, "card_event_arming_resistance", 0, true}};      // 溢出 2 点：洗入 2 张
+                q.deck_ids_right.push_back({9001, "card_event_resistance_new", 6, false});
+                q.deck_ids_right.push_back({9002, "card_event_resistance_new", 7, false});
+                astep();
+                q.zones[0][LOC_HQ].push_back({8, "card_unit_no_46_commando", 1, true});       // 再打出第 46 突击队
+                q.zones[0][LOC_HAND] = {{9003, "card_event_blast", 0, true}, {9004, "card_event_plan", 1, true}};
+                astep(); astep();
+                auto os = [&](int32_t id) { auto it = at.order_src.find(id); return it != at.order_src.end() ? it->second : std::string(); };
+                check(os(9001).empty() && os(9002).empty() && os(9003) == "card_unit_no_46_commando" && os(9004) == "card_unit_no_46_commando",
+                      "play order: variable-count source takes no hidden ids; visible cards after it still aligned");
             }
             // ---- 不在对局 / 枚举 ----
             Snapshot m; m.local_side = -1;
