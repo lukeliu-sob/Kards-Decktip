@@ -183,6 +183,17 @@ def gen_details() -> None:
         L.append('{"", 0, 0, 0, 0, 0},')
     L.append("};")
     L.append("inline constexpr size_t kUpgradeSourcesCount = %d;" % len(sources))
+    # 卡池里的反制（unit_pool.json countermeasures）：反制提示按对方国家列出。faction = EFactionEnum，cost = 卡面花费
+    counters = pool.get("countermeasures", {})
+    L.append("struct CounterCard { const char* id; int faction; int cost; int reserved; };")
+    L.append("inline constexpr CounterCard kCounterCards[] = {")
+    for k in sorted(counters):
+        r = counters[k]
+        L.append("{%s, %d, %d, %d}," % (c_str(k), r["faction"], r["cost"], r["reserved"]))
+    if not counters:
+        L.append('{"", 0, 0, 0},')
+    L.append("};")
+    L.append("inline constexpr size_t kCounterCardsCount = %d;" % len(counters))
     with open(DST_DETAILS, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     print("details:", len(details), "generators:", len(gens), "->", DST_DETAILS)

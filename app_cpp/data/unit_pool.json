@@ -7198,5 +7198,252 @@
    "active": 0,
    "reserved": 0
   }
+ },
+ "countermeasures": {
+  "card_event_aerial_reconaissance": {
+   "faction": 2,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_against_the_odds": {
+   "faction": 2,
+   "cost": 0,
+   "reserved": 1
+  },
+  "card_event_air_defense": {
+   "faction": 5,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_airstrike_new": {
+   "faction": 1,
+   "cost": 3,
+   "reserved": 1
+  },
+  "card_event_bridge_too_far": {
+   "faction": 1,
+   "cost": 5,
+   "reserved": 0
+  },
+  "card_event_careless_talk": {
+   "faction": 1,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_close_call": {
+   "faction": 2,
+   "cost": 2,
+   "reserved": 1
+  },
+  "card_event_cold_trap": {
+   "faction": 9,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_counter_strike": {
+   "faction": 5,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_decisive_defense": {
+   "faction": 7,
+   "cost": 3,
+   "reserved": 1
+  },
+  "card_event_dowding_system": {
+   "faction": 2,
+   "cost": 3,
+   "reserved": 0
+  },
+  "card_event_enemy_spotted": {
+   "faction": 5,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_entanglement": {
+   "faction": 2,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_entrapment": {
+   "faction": 1,
+   "cost": 5,
+   "reserved": 0
+  },
+  "card_event_envelop": {
+   "faction": 1,
+   "cost": 3,
+   "reserved": 1
+  },
+  "card_event_evasive_action": {
+   "faction": 2,
+   "cost": 0,
+   "reserved": 0
+  },
+  "card_event_first_responders": {
+   "faction": 2,
+   "cost": 3,
+   "reserved": 0
+  },
+  "card_event_foiled_plans": {
+   "faction": 1,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_fresh_recruits": {
+   "faction": 5,
+   "cost": 2,
+   "reserved": 1
+  },
+  "card_event_friendly_fire_fin": {
+   "faction": 9,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_from_the_deep": {
+   "faction": 1,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_heartland_defense": {
+   "faction": 9,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_hit_the_drop_point": {
+   "faction": 1,
+   "cost": 0,
+   "reserved": 1
+  },
+  "card_event_hms_spectre": {
+   "faction": 2,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_hms_talbot": {
+   "faction": 2,
+   "cost": 1,
+   "reserved": 1
+  },
+  "card_event_hold_the_line": {
+   "faction": 8,
+   "cost": 1,
+   "reserved": 1
+  },
+  "card_event_in_the_navy": {
+   "faction": 5,
+   "cost": 1,
+   "reserved": 1
+  },
+  "card_event_interception": {
+   "faction": 2,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_lightning_strike": {
+   "faction": 1,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_lost_convoy": {
+   "faction": 1,
+   "cost": 0,
+   "reserved": 1
+  },
+  "card_event_lure": {
+   "faction": 2,
+   "cost": 2,
+   "reserved": 1
+  },
+  "card_event_merchant_navy": {
+   "faction": 2,
+   "cost": 2,
+   "reserved": 1
+  },
+  "card_event_missing": {
+   "faction": 1,
+   "cost": 2,
+   "reserved": 1
+  },
+  "card_event_national_fire_service": {
+   "faction": 2,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_prinz_eugen": {
+   "faction": 1,
+   "cost": 4,
+   "reserved": 0
+  },
+  "card_event_radar_alert": {
+   "faction": 2,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_rescue_mission": {
+   "faction": 2,
+   "cost": 4,
+   "reserved": 0
+  },
+  "card_event_retaliation": {
+   "faction": 1,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_scatter_tactics": {
+   "faction": 1,
+   "cost": 1,
+   "reserved": 1
+  },
+  "card_event_sea_hunters": {
+   "faction": 1,
+   "cost": 4,
+   "reserved": 0
+  },
+  "card_event_secret_operatives": {
+   "faction": 2,
+   "cost": 1,
+   "reserved": 1
+  },
+  "card_event_sisu": {
+   "faction": 9,
+   "cost": 3,
+   "reserved": 0
+  },
+  "card_event_ski_troops": {
+   "faction": 9,
+   "cost": 1,
+   "reserved": 0
+  },
+  "card_event_sniped": {
+   "faction": 5,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_stranglehold": {
+   "faction": 1,
+   "cost": 1,
+   "reserved": 1
+  },
+  "card_event_stubborn_defense": {
+   "faction": 8,
+   "cost": 0,
+   "reserved": 1
+  },
+  "card_event_swift_response": {
+   "faction": 5,
+   "cost": 2,
+   "reserved": 0
+  },
+  "card_event_ultra": {
+   "faction": 2,
+   "cost": 3,
+   "reserved": 0
+  },
+  "card_event_unexpected_resistance": {
+   "faction": 2,
+   "cost": 0,
+   "reserved": 1
+  }
  }
 }

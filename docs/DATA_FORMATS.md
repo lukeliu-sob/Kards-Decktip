@@ -76,14 +76,15 @@
 `MatchTracker.track_converts` 用它把转换来的新牌归到执行转换的卡（见 DATA_STRUCTURES.md 第 4 节）。
 变体（`_bal` 等）运行时沿用本体。
 
-### `unit_pool.json` — 单位卡池（乌拉尔类卡牌：乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾）
+### `unit_pool.json` — 单位卡池（乌拉尔类卡牌：乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾）与卡池里的反制
 
 ```json
 {
   "sources": {
     "card_event_refit": {"delta": 3, "faction": -1, "result_type": 3, "target_type": 3, "reserved": 1}, ...
   },
-  "units": {"card_unit_su_76": {"faction": 4, "type": 3, "cost": 3, "active": 1, "reserved": 0}, ...}
+  "units": {"card_unit_su_76": {"faction": 4, "type": 3, "cost": 3, "active": 1, "reserved": 0}, ...},
+  "countermeasures": {"card_event_ultra": {"faction": 2, "cost": 3, "reserved": 0}, ...}
 }
 ```
 
@@ -94,6 +95,9 @@
 `reserved` = 来源卡自己是否 reserved。`units`：全部单位卡（`IsUnit`），`faction` = EFactionEnum、`type` = ETypeEnum、
 `cost` = 类默认对象的 `kredits`（卡面花费）、`active` = 在 `GetAllActiveStaticCards(false, ·)` 里（卡组 1 / 8–10 / 12 / 13 / 15–21）。
 → `kPoolUnits[]` / `kUpgradeSources[]`，`upgrade_info` 运行时按目标单位过滤（reserved 的单位只在来源卡 reserved 或预备模式时算）。
+`countermeasures`：卡池里（`GetAllActiveStaticCards(false, true)`）全部反制（`Type` = 11，ETypeEnum.gotcha），`faction` = EFactionEnum、
+`cost` = 卡面花费；只能衍生得到的（如“惩戒”）、`_bal` 等变体不在里面。→ `kCounterCards[]`，反制提示（`counter_info`）按对方国家取
+（reserved 的只在预备模式）。
 
 ### `sources.json`（遗留）
 
@@ -118,6 +122,7 @@ inline constexpr CardGen kCardGens[];                // 按 id 排序
 inline constexpr const char* kReservedCards[];       // 按 id 排序；为空时含一个 ""，kReservedCardsCount = 0
 inline constexpr PoolUnit kPoolUnits[];              // {id, faction, type, cost, active, reserved}，按 id 排序（unit_pool.json units）
 inline constexpr UpgradeSource kUpgradeSources[];    // {id, delta, faction, result_type, target_type, reserved}（unit_pool.json sources）
+inline constexpr CounterCard kCounterCards[];        // {id, faction, cost, reserved}，按 id 排序（unit_pool.json countermeasures）
 ```
 
 每个数组配一个 `k…Count`。查找全是二分，依赖排序。构建时 CMake 按依赖自动重新生成（json 或脚本有改动时），
@@ -236,11 +241,15 @@ last_opp_state=1 0
 upgrade_state=1 0
 grave_my_state=1 0
 grave_opp_state=1 0
+intel_state=1 0
+counter_state=1 0
 detail_state=1 0
+counter_exclude=1
 ```
 
 位置行 `fx fy fh`（详情窗之前的窗，`OVP_SAVED` 个）：游戏客户区比例，`-1` = 默认。手牌条的 `fx` 是中心 x，其余是左上角；
 `fh` 只对牌库窗和坟场窗（`grave_my` / `grave_opp`）有效。场攻窗 `fx < 0` 时贴在该方牌库窗下方，疲劳窗贴在该方场攻窗下方；起义窗与我方七十三联队窗默认在我方牌库窗右侧（上下排），对方七十三联队窗在对方牌库窗左侧；上一个阵亡窗接在同侧那一列下面，乌拉尔类卡牌窗接在我方那一列下面（高度不超过剩下的空间，并给默认位置的我方坟场窗留出空间），坟场窗接在同侧那一列最下面。V2.5 的 `death` / `death_state` 行已不再读取。
 `<窗>_state` = `启用 最小化`（`OvWin::enabled minimized`，全部窗都有，含详情窗）；没有这一行时用默认值
 （炸槽计数默认关闭，其余开启、不最小化）。
+`counter_exclude` = 反制提示的次级开关“按本回合操作排除”（实验性功能，`g_cm_exclude`）：1 开 0 关，没有这一行时开启。
 读取时也兼容旧的 4 值格式（只取后两个作为位置）。测试 / 离屏渲染（`g_ov_persist = false`）不写。

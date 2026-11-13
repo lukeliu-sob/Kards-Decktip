@@ -12,6 +12,7 @@
 #   ETypeEnum: location=1 order=2 tank=3 fighter=4 bomber=5 infantry=6 artillery=7 antiair=8 antitank=9
 #              tankdestroyer=10 gotcha=11 wildcard=12
 UNIT_TYPES = {3, 4, 5, 6, 7, 8, 9, 10}
+TYPE_COUNTERMEASURE = 11      # ETypeEnum.gotcha = 反制
 # BP_CardFunctions_C.GetAllActiveStaticCards(includeNotAttainable, includeReserved)（字节码实测）：
 #   卡组 1 / 8–10 / 12 / 13 / 15–21 为可获得；2–7（特殊 / 只能生成 / 候选 / 占位 / 早期扩展）只在
 #   includeNotAttainable 时收录；0 / 11 / 14 / 22 不收录（21 还要求该卡组配置启用，按启用处理）。

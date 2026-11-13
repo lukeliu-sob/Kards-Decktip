@@ -9,6 +9,8 @@
           类型  循环体里的 IsUnit / IsTank / IsInfantry …（result_type：0 = 任意单位，否则 ETypeEnum）
       - CanPlayFromHand 里对目标的类型判断（target_type：0 = 任意友方单位）
   · units：全部单位卡（IsUnit）的 国家枚举 / 类型 / 卡面花费 / 是否在 GetAllActiveStaticCards(false, ·) 里 / 是否 reserved。
+  · countermeasures：卡池里（GetAllActiveStaticCards）的全部反制（Type = 11）的 国家枚举 / 卡面花费 / 是否 reserved，
+    反制提示按对方的国家列出可能触发的反制（只开发可得的如“惩戒”不在卡池里，不收）。
 
 一次性数据提取（结果提交在 data/ 里），在 --dump-card-data 之后运行：
   python app_cpp/tools/extract_unit_pool.py [card_data.json]
@@ -103,6 +105,10 @@ def main():
             continue
         units[c["name"]] = {"faction": c["faction"], "type": c["type"], "cost": c["kredits"],
                             "active": 1 if c["name"] in active else 0, "reserved": 1 if c["reserved"] == 1 else 0}
+    counters = {}
+    for c in cards:
+        if c["type"] == kp.TYPE_COUNTERMEASURE and c["name"] in active:
+            counters[c["name"]] = {"faction": c["faction"], "cost": c["kredits"], "reserved": 1 if c["reserved"] == 1 else 0}
     sources = {}
     for cls in classes.values():
         card = cls.get("card", {})
@@ -112,13 +118,15 @@ def main():
         if r is not None:
             r["reserved"] = 1 if card.get("reserved") == 1 else 0
             sources[card["name"]] = r
-    out = {"sources": dict(sorted(sources.items())), "units": dict(sorted(units.items()))}
+    out = {"sources": dict(sorted(sources.items())), "units": dict(sorted(units.items())),
+           "countermeasures": dict(sorted(counters.items()))}
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
         f.write("\n")
     for k, v in out["sources"].items():
         print(k, v)
     print("units: %d (active %d)" % (len(units), sum(u["active"] for u in units.values())))
+    print("countermeasures: %d" % len(counters))
 
 
 if __name__ == "__main__":
