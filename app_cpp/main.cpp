@@ -296,7 +296,8 @@ static const char* LOC_NAMES[5] = {"hand","deck","hq","discard","frontline"};
 enum DeckTop { TOP_UNKNOWN = 0, TOP_FRONT = 1, TOP_BACK = 2 };
 static const char* DECK_TOP_NAMES[3] = {"unknown", "front", "back"};
 
-struct PlacedRec { int32_t id; std::string name; int end; int turn; };   // end：插入到原始数组的哪一端（TOP_*）
+// end：插入到原始数组的哪一端（TOP_*）；name_ok：玩家知道是哪张（name 可能晚几帧才读到，由 DeckWatch 补上）
+struct PlacedRec { int32_t id; std::string name; int end; int turn; bool name_ok = false; };
 
 // 换局判定（DeckWatch / MatchTracker 共用）。新一局的 GameState 可能复用上一局的对象地址（match_key 不变），
 // 而卡牌实例 id 每局从小号重新编，残留的置顶 / 洗入记录会按 id 套到新一局的牌上。所以除 match_key 外还看：
@@ -326,6 +327,11 @@ struct DeckWatch {
     bool primed = false;
     std::vector<int32_t> prev[2];
     std::set<int32_t> ever, pub_prev;               // 本局出现过的 id / 上一帧公开区的 id
+    // 新生成的牌可能比 DeckCardIDs 早一两帧出现在卡牌表的牌库区（两者不是同一时刻读的）：
+    // 只在牌库区出现过、且是最近几帧才出现的 id 仍算“新牌”（卡名可见）
+    int frame = 0;
+    std::map<int32_t, int> first_seen;              // id → 首次出现的帧
+    std::set<int32_t> off_deck;                     // 在牌库以外的区出现过的 id
     // 开局时已存在的 id（初始套牌 + 起手）。这些牌从手牌回到牌库（起手换牌）仍是初始卡牌：
     // 永不算“洗入”；第 1 回合及以前也不算“置顶”。上一帧在公开区的除外（打出后被放回）。
     std::set<int32_t> original;
@@ -340,10 +346,16 @@ struct DeckWatch {
         if (edge.step(raw) || raw.match_key != key) {
             key = raw.match_key; primed = false;
             prev[0].clear(); prev[1].clear(); ever.clear(); pub_prev.clear();
+            first_seen.clear(); off_deck.clear();
             placed[0].clear(); placed[1].clear(); shuffled[0].clear(); shuffled[1].clear();
             original.clear(); original_set = false;
         }
+        ++frame;
         const Zone* decks[2] = {&raw.deck_ids_left, &raw.deck_ids_right};
+        auto fresh = [&](int32_t id) {
+            auto it = first_seen.find(id);
+            return it == first_seen.end() || (frame - it->second <= 3 && !off_deck.count(id));
+        };
         for (int k = 0; k < 2; ++k) {
             std::vector<int32_t> cur;
             std::map<int32_t, const ZoneCard*> by_id;
@@ -363,8 +375,8 @@ struct DeckWatch {
                     auto initial = [&](int32_t id) { return (!id_generated(id) || original.count(id)) && !pub_prev.count(id); };
                     auto rec_of = [&](int32_t id, int end) {
                         const ZoneCard* c = by_id[id];
-                        bool name_known = own || !ever.count(id) || pub_prev.count(id);
-                        return PlacedRec{id, name_known && c ? c->name : "", end, raw.turn};
+                        bool name_known = own || fresh(id) || pub_prev.count(id);
+                        return PlacedRec{id, name_known && c ? c->name : "", end, raw.turn, name_known};
                     };
                     // 中段新增 = 洗入。同一帧里有洗入时，落在端部的新牌也视为洗入
                     // （随机洗入恰好落到顶/底，玩家并不知道位置）
@@ -390,6 +402,13 @@ struct DeckWatch {
                     placed[k].clear();
                 }
             }
+            // 卡名晚到（DeckCardIDs 里有、卡牌表这一帧还没有）：玩家知道是哪张的记录补上卡名
+            for (auto* m : {&placed[k], &shuffled[k]})
+                for (auto& [id, pr] : *m)
+                    if (pr.name_ok && pr.name.empty()) {
+                        auto c = by_id.find(id);
+                        if (c != by_id.end() && c->second && !c->second->name.empty()) pr.name = c->second->name;
+                    }
             prev[k] = std::move(cur);
         }
         pub_prev.clear();
@@ -397,9 +416,11 @@ struct DeckWatch {
             for (int l = 0; l <= ZONE_FRONT; ++l)
                 for (const auto& c : raw.zones[side][l]) {
                     ever.insert(c.id);
+                    first_seen.emplace(c.id, frame);
+                    if (l != ZONE_DECK) off_deck.insert(c.id);
                     if (l == ZONE_HQ || l == ZONE_FRONT || l == ZONE_GRAVE) pub_prev.insert(c.id);
                 }
-        for (auto* d : decks) for (const auto& c : *d) ever.insert(c.id);
+        for (auto* d : decks) for (const auto& c : *d) { ever.insert(c.id); first_seen.emplace(c.id, frame); }
         // 洗入的牌公开打出后才从“已知在库”里扣除
         for (int k = 0; k < 2; ++k)
             for (auto it = shuffled[k].begin(); it != shuffled[k].end();)
@@ -559,10 +580,17 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
         // 流星的复制：游戏在攻击结算之后（OnAfterAttack）取 getTotalAttack / getTotalDefense（结算后的身材，
         // 已计入反击伤害）×2 写到新复制上
         // （字节码实测），这里直接读复制的身材，不自己推算。翻倍前的身材是公开的，所以不算泄露
+        // 先查权威 DeckCardIDs（元素带卡牌表里的身材）：刚生成的复制可能还没映射到牌库区；再查牌库区
         auto stats_of = [&](int side, int32_t id) {
-            for (const auto& c : raw.zones[side][LOC_DECK])
-                if (c.id == id && c.max_attack >= 0 && c.max_defense > 0) v.deck_stats[id] = {c.max_attack, c.max_defense};
+            auto take = [&](const ZoneCard& c) {
+                if (c.id != id || c.max_attack < 0 || c.max_defense <= 0) return false;
+                v.deck_stats[id] = {c.max_attack, c.max_defense};
+                return true;
+            };
+            for (const auto& c : (side == v.mine ? my_ids : opp_ids)) if (take(c)) return;
+            for (const auto& c : raw.zones[side][LOC_DECK]) if (take(c)) return;
         };
+        for (const auto& c : my_ids) if (deck_stats_public(c.name)) stats_of(v.mine, c.id);
         for (const auto& c : raw.zones[v.mine][LOC_DECK]) if (deck_stats_public(c.name)) stats_of(v.mine, c.id);
         for (const auto* lst : {&v.opp_deck_shuffled, &v.opp_deck_placed, &v.opp_deck_revealed})
             for (const auto& kc : *lst) if (deck_stats_public(kc.name)) stats_of(v.opp, kc.id);
@@ -810,6 +838,13 @@ struct MatchTracker {
     std::map<int32_t, GvRec> gv_grave;           // 进过弃牌区的 id → 最近一次进入的记录
     std::map<int32_t, GvRec> gv_missing;         // 刚消失、等待确认
     std::map<int32_t, GvRec> gv_gone;            // 已移出对局（from = 消失前所在区）
+    // 对方牌库情报（track_intel，情报窗 / 主窗口对方牌库页用）：我方打出巨人计算机（对方卡组里 3 张指令的复制洗入我方卡组）、
+    // 直布罗陀巨岩（第 1 段开发的是对方卡组里的牌）得到的牌，说明那时对方牌库里有同名的牌。
+    // 一次出牌一条观察：记下当时对方牌库的 id（只有 id）；复制按我方衍生牌的来源（my_src）认，卡名本来可见
+    struct IntelObs { std::string src; int turn; std::vector<int32_t> deck; std::map<int32_t, std::string> copies; };
+    std::map<std::tuple<std::string, int, int>, IntelObs> intel_obs;   // {来源, 回合, 本回合第几次} → 观察
+    struct IntelRow { std::string name; std::string src; int turn; int n; bool exact; };
+    std::vector<IntelRow> intel;                 // 当前仍可能在对方牌库里的（每帧重算），最近的在前
 
     void reset(uint64_t k) {
         key = k; last_turn = -1; opp_copies.clear(); index.clear(); known_name.clear(); known_why.clear();
@@ -826,6 +861,79 @@ struct MatchTracker {
         dr_unresolved.clear(); dr_gen_zero.clear();
         ops_prev.clear(); ops.clear(); ops_unsure.clear();
         gv_prev.clear(); gv_grave.clear(); gv_missing.clear(); gv_gone.clear();
+        intel_obs.clear(); intel.clear();
+    }
+
+    // 对方牌库情报。复制：来源为巨人计算机的我方衍生牌（只认指令），来源为直布罗陀巨岩的按 id 顺序每次出牌的第 1 张。
+    // 一次观察里卡名 X 有 c 张复制 → 当时对方牌库里至少 c 张 X。之后扣掉：当时在库、后来玩家认出是 X 的 id
+    // （公开打出 / 明牌 / 置顶等，已在别处列出）；当时在库、现在仍在库且卡名未知的 id 少于剩余张数时取后者。
+    // 同名牌跨多次观察取最大值（可能是同一张牌被看到两次）
+    void track_intel(const TrackerView& v) {
+        static const char* COLOSSUS = "card_event_colossus";
+        static const char* GIBRALTAR = "card_event_the_rock_of_gibraltar";
+        std::map<std::pair<std::string, int>, std::vector<int32_t>> by_play;   // {来源, 回合} → 复制 id（升序）
+        for (const auto& [id, m] : my_src) {
+            if (m.src.empty()) continue;
+            const std::string b = strip_variant(m.src);
+            if (b == COLOSSUS || b == GIBRALTAR) by_play[{b, id_gen_turn(id)}].push_back(id);
+        }
+        for (auto& [o, ob] : intel_obs) ob.copies.clear();
+        for (auto& [key, ids] : by_play) {
+            bool mine = false;                                    // 得是我方在这一回合打出的（对方的巨人计算机洗入的是对方卡组）
+            for (const auto& p : plays)
+                if (p.side == v.mine && p.turn == key.second && strip_variant(p.name) == key.first) mine = true;
+            if (!mine) continue;
+            std::sort(ids.begin(), ids.end());
+            const CardGen* gn = gen_of(key.first);
+            const int per = gn && gn->count > 0 ? gn->count : 1;
+            for (size_t i = 0; i < ids.size(); ++i) {
+                const bool gib = key.first == GIBRALTAR;
+                if (gib && i % 2) continue;                       // 第 2 段：开发的是我方卡组里的牌
+                auto nm = seen_names.find(ids[i]);
+                if (nm == seen_names.end() || nm->second.empty()) continue;
+                if (!gib) {                                       // 巨人计算机只复制指令：不是指令 = 归因错了
+                    const CardDetail* d = detail_of(nm->second);
+                    if (d && d->type[0] && strcmp(d->type, "指令")) continue;
+                }
+                auto ok = intel_obs.emplace(std::make_tuple(key.first, key.second, (int)(i / per)), IntelObs{});
+                IntelObs& ob = ok.first->second;
+                if (ok.second) { ob.src = key.first; ob.turn = key.second; ob.deck = v.opp_deck_ids_top_first; }
+                ob.copies[ids[i]] = nm->second;
+            }
+        }
+        // 玩家认得的对方牌：公开过的（seen_names）、明牌 / 置顶 / 曾公开（known_name）
+        auto opp_name = [&](int32_t id) -> std::string {
+            auto kn = known_name.find(id);
+            if (kn != known_name.end()) return kn->second;
+            auto sn = seen_names.find(id);
+            return sn != seen_names.end() ? sn->second : std::string();
+        };
+        auto same = [](const std::string& a, const std::string& b) { return a == b || strip_variant(a) == strip_variant(b); };
+        const std::set<int32_t> cur(v.opp_deck_ids_top_first.begin(), v.opp_deck_ids_top_first.end());
+        std::map<std::string, IntelRow> best;
+        for (const auto& [key, ob] : intel_obs) {
+            std::map<std::string, int> want;
+            for (const auto& [id, nm] : ob.copies) want[nm]++;
+            int unknown_left = 0;                                 // 当时在库、现在仍在库、卡名未知
+            for (int32_t id : ob.deck) if (cur.count(id) && opp_name(id).empty()) ++unknown_left;
+            for (const auto& [nm, c] : want) {
+                int hits = 0;
+                for (int32_t id : ob.deck) { const std::string on = opp_name(id); if (!on.empty() && same(on, nm)) ++hits; }
+                const int n = std::min(c - hits, unknown_left);
+                if (n <= 0) continue;
+                bool exact = true;
+                for (const auto& [id, cn] : ob.copies) {
+                    auto ms = my_src.find(id);
+                    if (cn == nm && ms != my_src.end() && !ms->second.exact) exact = false;
+                }
+                auto it = best.find(nm);
+                if (it == best.end() || n > it->second.n || (n == it->second.n && ob.turn > it->second.turn))
+                    best[nm] = {nm, ob.src, ob.turn, n, exact};
+            }
+        }
+        intel.clear();
+        for (auto& [nm, r] : best) intel.push_back(r);
+        std::stable_sort(intel.begin(), intel.end(), [](const IntelRow& a, const IntelRow& b) { return a.turn > b.turn; });
     }
 
     // 坟场：每个稳定帧比较全部 id 的位置。进弃牌区时记下之前所在区与回合；不在任何区的 id 等几帧后记为移出对局。
@@ -1174,9 +1282,13 @@ struct MatchTracker {
             if (id_generated(id) && !my_gen_first.count(id)) my_gen_first[id] = {frame, loc};
         };
         std::map<int32_t, std::string> names;
+        std::map<int32_t, int32_t> spawner;                    // 生成者 id（战斗日志 / 生成者字段）
         for (int l = 0; l <= LOC_FRONT; ++l)
-            for (const auto& c : s.zones[v.mine][l]) { note(c.id, l); names[c.id] = c.name; }
-        for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right)) { note(c.id, LOC_DECK); names[c.id] = c.name; }
+            for (const auto& c : s.zones[v.mine][l]) { note(c.id, l); names[c.id] = c.name; if (c.spawner > 0) spawner[c.id] = c.spawner; }
+        for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right)) {
+            note(c.id, LOC_DECK); names[c.id] = c.name;
+            if (c.spawner > 0) spawner[c.id] = c.spawner;
+        }
         auto same = [](const std::string& a, const std::string& b) { return a == b || strip_variant(a) == strip_variant(b); };
         auto makes = [&](const std::string& src, const std::string& nm) {
             auto c = gen_cands(gen_of(src));
@@ -1188,6 +1300,12 @@ struct MatchTracker {
             MySrc& m = my_src[id];
             auto cv = conv.find(id);
             if (cv != conv.end()) { m = {cv->second.src, HOW_CONVERT, true}; continue; }
+            {                                                  // 生成者（战斗日志）：精确，来源卡名须是玩家见过的
+                auto sp = spawner.find(id);
+                auto sn = sp != spawner.end() ? seen_names.find(sp->second) : seen_names.end();
+                if (sn != seen_names.end() && !sn->second.empty()) { m = {sn->second, HOW_FIELD, true}; continue; }
+                if (m.how == HOW_FIELD && m.exact) continue;   // 已由生成者确定（牌离开可见区后不再有字段）
+            }
             auto od = order_src.find(id);
             if (od != order_src.end()) { m = {od->second, HOW_ORDER, true}; continue; }
             if (m.how == HOW_ORDER) m = {};                     // 对齐被后来的锚点纠正掉了
@@ -1390,6 +1508,7 @@ struct MatchTracker {
         track_grave(v, turn_edge ? prev_turn : s.turn);
         align_by_order();
         resolve_my_sources(v);
+        track_intel(v);
 
         // 开发 / 选择时机：对方公开卡的 spawnCardChosen 由空变有、或换了值 → 这张卡刚生成了牌。
         // 指令在结算时（还没进弃牌区）就写入了值，所以“本帧首次公开且已有值”也算事件；
@@ -1559,6 +1678,7 @@ struct MatchTracker {
         auto stats = [&](int32_t id) { auto it = v.deck_stats.find(id); return it != v.deck_stats.end() ? it->second : std::make_pair(-1, -1); };
         std::map<int32_t, int> cost_of;              // 实例的当前费用（我方牌，本来可见）
         for (const auto& c : s.zones[v.mine][LOC_DECK]) if (c.cost >= 0) cost_of[c.id] = c.cost;
+        for (const auto& c : ids) if (c.cost >= 0) cost_of.emplace(c.id, c.cost);   // 还没映射到牌库区的新牌
         auto cost = [&](int32_t id) {
             const int fix = my_cost_fix(id);         // 信使队开发的牌：读到的是卡面花费，实际为 0
             if (fix >= 0) return fix;
@@ -2543,6 +2663,18 @@ static void fill_demo() {
     f.zones[1][LOC_GRAVE].push_back({908, "card_event_snowstorm", 10, true});
     f.zones[1][LOC_GRAVE].push_back({909, "card_event_rule_the_skies", 11, true});
     step();
+    // 对方牌库情报：我方打出巨人计算机，对方卡组里 3 张指令的复制洗入我方卡组 → 那时对方牌库里有这几张
+    f.turn = 12;
+    step();
+    f.zones[0][LOC_GRAVE].push_back({142, "card_event_colossus", 4, true});
+    step();
+    {
+        Zone& md = f.deck_ids_left;
+        md.insert(md.begin() + 2, ZoneCard{12001, "card_event_blitzkrieg", 0, false});
+        md.insert(md.begin() + 4, ZoneCard{12002, "card_event_air_superiority", 0, false});
+        md.insert(md.begin() + 6, ZoneCard{12003, "card_event_blitzkrieg", 0, false});
+    }
+    step();
     g.status =L"已连接 · steam 客户端 · PID 4242"; g.status_kind = 1;
 }
 
@@ -3185,6 +3317,14 @@ static std::wstring join_sub(const std::wstring& a, const std::wstring& b) { ret
 // ------------------------------------------------------- 主窗口 / 游戏内叠加层共用的汇总
 // 只读 TrackerView / MatchTracker（均已过滤），不接触原始 Snapshot。
 
+// 对方牌库情报（MatchTracker::intel）的说明：第几回合、由哪张牌看到
+static std::wstring intel_sub(const std::string& src, int turn, bool exact) {
+    return L"T" + std::to_wstring(turn) + L" 时在库 · " + (exact ? L"" : L"推测") + L"由 " + card_label(src, 0) + L" 看到";
+}
+static const wchar_t* INTEL_TIP =
+    L"我方打出巨人计算机 / 直布罗陀巨岩时，得到的复制来自对方当时的卡组。\n"
+    L"对方之后公开打出 / 明牌了同名的牌，或当时在库的牌都已离开牌库时扣除；之后被抽走的看不到，可能已在对方手里";
+
 // 对方牌库：牌库顶（明牌 / 置顶，按顺序）+ 已知在库（洗入 / 曾公开放回，按卡名·原因·来源汇总）+ 未知张数
 struct OppDeckSummary {
     struct InDeck { std::string name; int why; std::string src; int n; int atk = -1, def = -1; };
@@ -3629,6 +3769,23 @@ static void draw(HDC hdc, RECT& rc) {
             tag(gfx, WHY_LBL[why], r.X + r.Width - 10, r.Y + RH / 2, why == WHY_SHUFFLED);
             sc.hover(r, card_tip(nm, 0, L"对方牌库 · 已知 " + std::to_wstring(n) + L" 张\n" + WHY_TIP[why]));
             sc.click(r, nm);
+        }
+        if (!tr.intel.empty()) {                     // 巨人计算机 / 直布罗陀巨岩看到的对方卡组
+            int n_all = 0;
+            for (const auto& in : tr.intel) n_all += in.n;
+            sc.y += 4;
+            sc.section(L"牌库情报 · 曾在对方牌库", std::to_wstring(n_all) + L" 张");
+            for (const auto& in : tr.intel) {
+                Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
+                sc.y += RH + 5;
+                if (!sc.visible(r)) continue;
+                list_row(gfx, r, L"×" + std::to_wstring(in.n), ui::ACCENT_TXT, in.name, card_label(in.name, 0),
+                         intel_sub(in.src, in.turn, in.exact), 58, sc.hot(r) ? 1 : 0);
+                tag(gfx, L"情报", r.X + r.Width - 10, r.Y + RH / 2, false);
+                sc.hover(r, card_tip(in.name, 0, L"对方牌库 · 至少 " + std::to_wstring(in.n) + L" 张（第 " +
+                                     std::to_wstring(in.turn) + L" 回合时）\n" + INTEL_TIP));
+                sc.click(r, in.name);
+            }
         }
         if (!v.in_match) sc.note(L"对局开始后显示");
         sc.finish();
@@ -4175,6 +4332,7 @@ static const float LAST_W = PANEL_W, LAST_HEAD = CARD_HEAD;                  // 
 static const float UPG_W = PANEL_W, UPG_HEAD = CARD_HEAD, UPG_MAX = 0.6f;    // 乌拉尔类卡牌（信息卡）：最高占画面比例
 static const float CHIP_H = 20, CHIP_GAP = 4;                     // 候选卡名小标签：高 / 间距
 static const float GRAVE_W = PANEL_W, GRAVE_MAX = 0.5f;           // 坟场（列表面板）：默认最高占画面比例
+static const float INTEL_W = PANEL_W, INTEL_HEAD = CARD_HEAD, INTEL_MAX = 0.4f;   // 对方牌库情报（信息卡）：最高占画面比例
 }
 
 struct OvRow {
@@ -4236,6 +4394,8 @@ struct OvData {
     UpgradeInfo upg;                       // 乌拉尔类卡牌：我方场上各单位的候选
     GraveInfo grave[2];                    // 坟场：0 我方 1 对方
     std::vector<OvRow> grave_rows[2];      // 坟场窗的列表（生效中 + 各类别）
+    std::vector<OvRow> intel_rows;         // 对方牌库情报（巨人计算机 / 直布罗陀巨岩看到的对方卡组）
+    int intel_n = 0;                       // 情报合计张数（0 = 不显示情报窗）
     int turn = -1;
 };
 static float ov_counts_h(const std::vector<OvCount>& cs) {
@@ -4390,6 +4550,17 @@ static OvData ov_collect() {
         d.opp_stats[0] = od.unknown;
         d.opp_stats[1] = od.named;
     }
+    // 对方牌库情报（独立的情报窗，不并进对方牌库窗）
+    for (const auto& in : tr.intel) {
+        OvRow r;
+        r.badge = L"T" + std::to_wstring(in.turn);
+        r.card = in.name;
+        r.name = card_label(in.name, 0);
+        r.sub = std::wstring(in.exact ? L"" : L"推测") + L"由 " + card_label(in.src, 0) + L" 看到";
+        r.count = in.n;
+        d.intel_rows.push_back(r);
+        d.intel_n += in.n;
+    }
     return d;
 }
 
@@ -4446,7 +4617,7 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
 // 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示；坟场（我方 / 对方各一个）在对局中一直显示，可拖底边调高
 enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP,
                  OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_GRAVE_MY, OVP_GRAVE_OPP,
-                 OVP_DETAIL, OVP_COUNT };
+                 OVP_INTEL, OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
 static bool ov_pill(int id) { return id == OVP_ATK_MY || id == OVP_ATK_OPP || id == OVP_FAT_MY || id == OVP_FAT_OPP; }
 static bool ov_minimizable(int id) { return !ov_pill(id); }   // 场攻 / 疲劳只有一行，不需要最小化
@@ -4560,6 +4731,7 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         title = id == OVP_GRAVE_OPP ? L"坟场 · 对方" : L"坟场 · 我方";
         right = std::to_wstring(G.total) + L" 张" + (G.auras.empty() ? L"" : L" · 生效中 " + std::to_wstring(G.auras.size()));
     }
+    else if (id == OVP_INTEL) { title = L"对方牌库情报"; right = L"至少 " + std::to_wstring(d.intel_n) + L" 张"; }
     else if (id == OVP_UPGRADE) {
         title = upgrade_title(d.upg);   // 胶囊条
         right = d.upg.secs.empty() ? L"" : std::to_wstring(d.upg.secs[0].targets.size()) + L" 个目标";
@@ -5255,6 +5427,21 @@ static void ov_paint_grave(Gdiplus::Graphics& g, OvWin& p, float W, float H, con
     ov_scrollbar(g, p, view, W);
 }
 
+// ---- 对方牌库情报窗：我方巨人计算机 / 直布罗陀巨岩看到的、仍可能在对方牌库里的牌（MatchTracker::intel）
+static float ov_intel_h(const OvData& d) { return ov::INTEL_HEAD + 6 + ov_rows_h(d.intel_rows) + 4; }
+static void ov_paint_intel(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k) {
+    using namespace ov;
+    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
+    ov_card_begin(g, p, W, H, L"对方牌库情报", L"至少 " + std::to_wstring(d.intel_n) + L" 张");
+    float y = INTEL_HEAD + 6;
+    for (const auto& r : d.intel_rows) {
+        if (y + r.height() > H) break;                   // 超出最高高度的不画
+        ov_row(g, r, 8, y, W - 16, k);
+        if (r.kind == OvRow::CARD && !r.card.empty()) p.clicks.push_back({Gdiplus::RectF(8, y, W - 16, r.height() - ROW_GAP), {r.card}});
+        y += r.height();
+    }
+}
+
 // ---- 布局：根据游戏客户区 G（屏幕坐标）与内容，算出各窗的屏幕矩形
 struct OvLayout { RECT rc[OVP_COUNT]{}; bool show[OVP_COUNT]{}; float hand_sw = ov::HAND_SW; };
 static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
@@ -5372,6 +5559,15 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         place(id, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? dy : p.fy * Hd, w, h);
         if (p.fx < 0 && p.fy < 0) (s ? next_y_opp : next_y) = (L.rc[id].bottom - G.top) / k + 8;
     }
+    // 对方牌库情报：有情报时显示，接在对方那一列下面
+    if (g_ov[OVP_INTEL].enabled && d.intel_n > 0) {
+        const OvWin& p = g_ov[OVP_INTEL];
+        const float w = p.minimized ? MINI_W : INTEL_W,
+                    h = p.minimized ? MINI_H : std::max(80.f, std::min(ov_intel_h(d), INTEL_MAX * Hd));
+        const float dx = Wd - SIDE_MARGIN - SIDE_W - 12 - w;
+        place(OVP_INTEL, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? next_y_opp : p.fy * Hd, w, h);
+        if (p.fx < 0 && p.fy < 0) next_y_opp = (L.rc[OVP_INTEL].bottom - G.top) / k + 8;
+    }
     // 乌拉尔类卡牌：手里有时显示，默认接在我方那一列下面（我方坟场在默认位置时给它留出下面的空间）
     const OvWin& gm = g_ov[OVP_GRAVE_MY];
     const float grave_reserve = gm.enabled && d.grave[0].relevant && gm.fx < 0 && gm.fy < 0
@@ -5463,6 +5659,7 @@ static void ov_paint(int id) {
     else if (id == OVP_LAST_MY || id == OVP_LAST_OPP) ov_paint_last(gfx, p, w / k, h / k, g_ov_data, id == OVP_LAST_OPP, k);
     else if (id == OVP_UPGRADE) ov_paint_upgrade(gfx, p, w / k, h / k, g_ov_data, k, false);
     else if (id == OVP_GRAVE_MY || id == OVP_GRAVE_OPP) ov_paint_grave(gfx, p, w / k, h / k, g_ov_data, id == OVP_GRAVE_OPP, k);
+    else if (id == OVP_INTEL) ov_paint_intel(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
 }
@@ -5488,7 +5685,7 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
 static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"fat_my", L"fat_opp",
                                           L"uprising", L"d73_my", L"d73_opp", L"last_my", L"last_opp", L"upgrade",
-                                          L"grave_my", L"grave_opp", L"detail"};
+                                          L"grave_my", L"grave_opp", L"intel", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
@@ -5698,7 +5895,7 @@ static void draw_switch(Gdiplus::Graphics& g, Gdiplus::RectF r, bool on, int id)
 // 悬浮窗页左侧的分类栏：每类列出哪些窗（-1 = 空位）
 struct OvCat { const wchar_t* name; int ids[4]; };
 static const OvCat kOvCats[] = {
-    {L"牌库与手牌", {OVP_HAND, OVP_MY, OVP_OPP, -1}},
+    {L"牌库与手牌", {OVP_HAND, OVP_MY, OVP_OPP, OVP_INTEL}},
     {L"场攻与疲劳", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP}},
     {L"卡牌计数", {OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP}},
     {L"阵亡与升级", {OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, -1}},
@@ -5739,6 +5936,7 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
         {L"乌拉尔类卡牌", L"手里有乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾时出现：我方场上单位会随机变成哪些单位"},
         {L"坟场 · 我方", L"打出的指令 / 反制、阵亡、弃置、移出对局的牌（按费用、合并计数、标来源），生效中的持续效果"},
         {L"坟场 · 对方", L"对方的坟场：只列公开过的牌；对方仍在生效的持续效果"},
+        {L"对方牌库情报", L"我方巨人计算机 / 直布罗陀巨岩看到的对方卡组里的牌；有情报时出现"},
         {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后不再弹出"},
     };
     const int cat = std::max(0, std::min(g_ov_cat, OV_CAT_COUNT - 1));
@@ -5932,7 +6130,7 @@ static void overlay_create(HINSTANCE inst) {
                                        L"KARDS 记牌器 · 七十三联队（我方）", L"KARDS 记牌器 · 七十三联队（对方）",
                                        L"KARDS 记牌器 · 上一个阵亡（我方）", L"KARDS 记牌器 · 上一个阵亡（对方）",
                                        L"KARDS 记牌器 · 乌拉尔类卡牌", L"KARDS 记牌器 · 坟场（我方）", L"KARDS 记牌器 · 坟场（对方）",
-                                       L"KARDS 记牌器 · 卡牌详情"};
+                                       L"KARDS 记牌器 · 对方牌库情报", L"KARDS 记牌器 · 卡牌详情"};
     for (int i = 0; i < OVP_COUNT; ++i)
         g_ov[i].hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                                        wc.lpszClassName, names[i], WS_POPUP, 0, 0, 1, 1,
@@ -6690,6 +6888,134 @@ int wmain(int argc, wchar_t** argv) {
                 bool leak = tv.deck_stats.count(101) || tv.deck_stats.count(102);   // 对方未知的开局牌（含流星本体）
                 check(opp22 && !leak, "meteor: opp copy of a damaged 3-1 meteor shows 6/2; unknown opp deck cards carry none");
                 check(stats_text(4, 4) == L"身材 4/4" && stats_text(-1, -1).empty(), "meteor: stats text");
+            }
+            // ---- 流星：刚生成的复制只在 DeckCardIDs 里 / 先出现在牌库区 / 卡名晚一帧 ----
+            {
+                auto mz = [](int32_t id, const char* nm, int a, int d) { ZoneCard z{id, nm, 0, false}; z.max_attack = a; z.max_defense = d; return z; };
+                DeckWatch dw;
+                Snapshot q; q.local_side = 0; q.match_key = 0x6F; q.turn = 1;
+                q.deck_ids_left = deck_of(1, 8); q.deck_ids_right = deck_of(100, 8);
+                dw.observe(q);
+                q.turn = 6;
+                // 我方：复制只在 DeckCardIDs 里（卡牌表里还没映射到牌库区）：身材取 DeckCardIDs 元素上的
+                q.deck_ids_left.insert(q.deck_ids_left.begin() + 3, mz(6001, "card_unit_meteor", 4, 4));
+                // 对方：复制先出现在卡牌表的牌库区，下一帧才进 DeckCardIDs，且那一帧卡名还没读到
+                q.zones[1][LOC_DECK].push_back(mz(6002, "card_unit_meteor", 6, 2));
+                dw.observe(q);
+                q.deck_ids_right.insert(q.deck_ids_right.begin() + 3, ZoneCard{6002, "", 0, false});
+                dw.observe(q);
+                q.deck_ids_right[3] = mz(6002, "card_unit_meteor", 6, 2);
+                dw.observe(q);
+                TrackerView tv = make_tracker_view(q, dw.top, &dw);
+                MatchTracker mt; mt.update(tv);
+                bool my44 = false, opp62 = false;
+                for (const auto& e : mt.my_deck) if (e.name == "card_unit_meteor" && e.atk == 4 && e.def == 4) my44 = true;
+                for (const auto& k : mt.known)
+                    if (k.section == KNOWN_OPP_DECK && k.id == 6002 && k.name == "card_unit_meteor" && k.atk == 6 && k.def == 2) opp62 = true;
+                check(my44, "meteor: copy only in DeckCardIDs (zone not mapped yet) still shows its stats");
+                check(opp62, "meteor: opp copy seen in deck zone a frame early / name late is still known with stats");
+                // 对方牌库里本来就有、一直没公开的牌被洗回中段：仍是未知卡牌
+                DeckWatch d2;
+                Snapshot r; r.local_side = 0; r.match_key = 0x71; r.turn = 1;
+                r.deck_ids_left = deck_of(1, 8); r.deck_ids_right = deck_of(100, 8);
+                r.zones[1][LOC_HAND] = {{150, "card_hidden", 0, false}};
+                for (int i = 0; i < 6; ++i) d2.observe(r);
+                r.turn = 6;
+                r.zones[1][LOC_HAND].clear();
+                r.deck_ids_right.insert(r.deck_ids_right.begin() + 3, ZoneCard{150, "card_hidden", 0, false});
+                d2.observe(r);
+                TrackerView rv = make_tracker_view(r, d2.top, &d2);
+                bool hid = true;
+                for (const auto& kc : rv.opp_deck_shuffled) if (kc.id == 150 && !kc.name.empty()) hid = false;
+                check(hid, "deck watch: opp hidden hand card shuffled back stays unknown");
+            }
+            // ---- 战斗日志：局内生成的牌 → 生成它的牌 ----
+            {
+                using HE = Reader::HistEntry;
+                std::map<int32_t, HE> h;
+                h[1] = {"drawcard", {{1001, 75}, {1002, 75}}, 1};          // 第 46 突击队加入 BLAST / 计划
+                h[2] = {"damage", {{3005, 1001}}, 3};                       // 伤害条目不是生成
+                h[3] = {"choosecard", {{3001, 60}}, 3};                     // 开发
+                h[4] = {"drawcard", {{3001, 77}}, 5};                       // 之后被别的牌抽到：保留最早的来源
+                h[5] = {"drawcard", {{7002, 50}}, 9};                       // 生成回合 7 的牌第 9 回合才出现在日志：不认
+                h[6] = {"customability", {{9001, 22}, {9002, 9002}}, -1};   // 接入前的条目：回合未知也认；自己不是自己的来源
+                auto src = Reader::history_sources(h);
+                check(src.size() == 4 && src[1001] == 75 && src[1002] == 75 && src[3001] == 60 && src[9001] == 22
+                      && !src.count(3005) && !src.count(7002) && !src.count(9002),
+                      "battle log: generated id -> earliest creating entry's instigator; damage / late / self entries ignored");
+                // 我方衍生牌：生成者（来自战斗日志）是见过的牌 → 精确来源，优先于时间窗口
+                DeckWatch dw;
+                MatchTracker mt;
+                Snapshot q; q.local_side = 0; q.match_key = 0x73; q.turn = 1;
+                q.deck_ids_left = deck_of(1, 10); q.deck_ids_right = deck_of(100, 10);
+                auto step = [&] { dw.observe(q); TrackerView tv = make_tracker_view(q, dw.top, &dw); mt.update(tv); };
+                step(); step();
+                q.turn = 3; step();
+                q.zones[0][LOC_HQ].push_back({35, "card_unit_no_46_commando", 0, true});
+                q.zones[0][LOC_GRAVE].push_back({36, "card_event_pams", 0, true});   // 同回合另一张会生成的牌
+                step();
+                ZoneCard tok{3001, "card_event_blast", 0, true}; tok.spawner = 35;
+                q.zones[0][LOC_HAND].push_back(tok);
+                step(); step();
+                auto ms = mt.my_src.find(3001);
+                check(ms != mt.my_src.end() && ms->second.src == "card_unit_no_46_commando" && ms->second.exact
+                      && ms->second.how == HOW_FIELD, "battle log: my token's source from the log (exact), not the time window");
+            }
+            // ---- 对方牌库情报：巨人计算机 / 直布罗陀巨岩看到的对方卡组 ----
+            {
+                DeckWatch dw;
+                MatchTracker mt;
+                Snapshot q; q.local_side = 0; q.match_key = 0x72; q.turn = 1;
+                q.deck_ids_left = deck_of(1, 10); q.deck_ids_right = deck_of(100, 10);
+                auto step = [&] { dw.observe(q); TrackerView tv = make_tracker_view(q, dw.top, &dw); mt.update(tv); };
+                auto row = [&](const char* nm) -> const MatchTracker::IntelRow* {
+                    for (const auto& r : mt.intel) if (r.name == nm) return &r;
+                    return nullptr;
+                };
+                step(); step();
+                q.turn = 4;
+                step();                                                // 回合交界那一帧的出牌算上一回合
+                q.zones[0][LOC_GRAVE].push_back({20, "card_event_colossus", 0, true});   // 我方打出巨人计算机
+                step();
+                Zone& md = q.deck_ids_left;
+                md.insert(md.begin() + 2, ZoneCard{4001, "card_event_blitzkrieg", 0, false});
+                md.insert(md.begin() + 4, ZoneCard{4002, "card_event_air_superiority", 0, false});
+                md.insert(md.begin() + 6, ZoneCard{4003, "card_event_blitzkrieg", 0, false});
+                step(); step();
+                const auto* bz = row("card_event_blitzkrieg");
+                const auto* as = row("card_event_air_superiority");
+                check(bz && bz->n == 2 && bz->turn == 4 && bz->src == "card_event_colossus" && as && as->n == 1,
+                      "intel: colossus copies -> opp deck had 2x blitzkrieg, 1x air superiority (turn 4)");
+                // 对方之后打出一张当时在库的闪击战 → 扣一张
+                q.deck_ids_right.erase(q.deck_ids_right.begin() + 5);
+                q.zones[1][LOC_GRAVE].push_back({105, "card_event_blitzkrieg", 0, true});
+                step();
+                bz = row("card_event_blitzkrieg");
+                check(bz && bz->n == 1, "intel: opp plays one blitzkrieg that was in deck -> 1 left");
+                // 对方打出巨人计算机（复制我方卡组洗入对方卡组）：我方卡组里的牌不是情报
+                q.turn = 5;
+                step();
+                q.zones[1][LOC_GRAVE].push_back({106, "card_event_colossus", 1, true});
+                q.deck_ids_right.erase(q.deck_ids_right.begin() + 5);
+                step();
+                md.insert(md.begin() + 3, ZoneCard{5001, "card_event_barrage", 0, false});
+                step(); step();
+                check(!row("card_event_barrage"), "intel: opp's colossus / unrelated cards in my deck are not intel");
+                // 直布罗陀巨岩：第 1 段（对方卡组）计入，第 2 段（我方卡组）不计
+                q.turn = 6;
+                step();
+                q.zones[0][LOC_GRAVE].push_back({21, "card_event_the_rock_of_gibraltar", 1, true});
+                step();
+                q.zones[0][LOC_HAND].push_back({6001, "card_unit_ju_87_stuka", 0, true});
+                step();
+                q.zones[0][LOC_HAND].push_back({6002, "card_unit_panzer_ii_c", 1, true});
+                step(); step();
+                check(row("card_unit_ju_87_stuka") && !row("card_unit_panzer_ii_c"),
+                      "intel: rock of gibraltar -> first develop is from opp deck, second (own deck) is not");
+                // 当时在库的牌都已离开牌库 → 全部扣除
+                q.deck_ids_right.clear();
+                step();
+                check(mt.intel.empty(), "intel: all ids that were in opp deck are gone -> nothing left");
             }
             // ---- 多段开发：分段候选（贝克街分队：先特种单位，再英国指令）----
             {
@@ -7737,6 +8063,45 @@ int wmain(int argc, wchar_t** argv) {
                 return 1;
             }
         }
+        if (wcscmp(argv[i], L"--diag-dump") == 0 && i + 2 < argc) {
+            // 开发 / 诊断用：递归展开某类全部实例上的属性（数组 / 映射 / 结构体）。属性用逗号分隔；
+            // 带秒数时每 500ms 读一次，只打印变化的行。输出含对方隐藏信息，只用于本地研究
+            std::string cls = narrow(argv[i + 1]);
+            std::vector<std::string> props;
+            {
+                std::string all = narrow(argv[i + 2]);
+                size_t b = 0;
+                for (size_t e; (e = all.find(',', b)) != std::string::npos; b = e + 1) props.push_back(all.substr(b, e - b));
+                props.push_back(all.substr(b));
+            }
+            int secs = (i + 3 < argc) ? _wtoi(argv[i + 3]) : 0;
+            Reader r;
+            try {
+                r.attach();
+                std::map<std::string, std::string> last;   // 行首（实例 + 属性）→ 上次的值
+                const DWORD t0 = GetTickCount();
+                do {
+                    r.diag_refresh_cards();
+                    std::string inst;
+                    for (auto& l : r.diag_dump(cls, props)) {
+                        if (l.rfind("  ", 0) != 0) { inst = l; if (!secs) printf("%s\n", l.c_str()); continue; }
+                        if (!secs) { printf("%s\n", l.c_str()); continue; }
+                        size_t eq = l.find(" = ");
+                        std::string key = inst + l.substr(0, eq);
+                        if (last[key] != l) {
+                            last[key] = l;
+                            printf("[%6.1fs] %s\n%s\n", (GetTickCount() - t0) / 1000.0, inst.c_str(), l.c_str());
+                            fflush(stdout);
+                        }
+                    }
+                    if (secs) Sleep(500);
+                } while (secs && GetTickCount() - t0 < (DWORD)secs * 1000);
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
         if (wcscmp(argv[i], L"--diag-value") == 0) {
             // 开发 / 诊断用：某类（含子类）全部实例上一个属性的值
             std::string cls = (i + 1 < argc) ? narrow(argv[i + 1]) : "KardsGameInstance2";
@@ -8087,7 +8452,8 @@ int wmain(int argc, wchar_t** argv) {
                 const OvWin& p = g_ov[w];
                 if ((w == OVP_UPRISING && !g_ov_data.up.relevant) || (w == OVP_D73_MY && !g_ov_data.dr[0].relevant)
                     || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant) || (w == OVP_LAST_MY && !g_ov_data.last[0].relevant)
-                    || (w == OVP_LAST_OPP && !g_ov_data.last[1].relevant) || (w == OVP_UPGRADE && !g_ov_data.upg.relevant)) {   // 只在相关时显示的窗
+                    || (w == OVP_LAST_OPP && !g_ov_data.last[1].relevant) || (w == OVP_UPGRADE && !g_ov_data.upg.relevant)
+                    || (w == OVP_INTEL && g_ov_data.intel_n == 0)) {   // 只在相关时显示的窗
                     styles = styles && !IsWindowVisible(p.hwnd);
                     continue;
                 }
@@ -8123,6 +8489,10 @@ int wmain(int argc, wchar_t** argv) {
                       && go.rc.right <= od.rc.left && go.rc.top >= lo.rc.bottom && go.rc.bottom <= G.bottom,
                       "grave: own windows (mine / opp) at the bottom of each column, fit on screen");
                 check(!g_ov_data.grave[0].auras.empty() && !g_ov_data.grave[1].auras.empty(), "grave: active auras listed (demo)");
+                const OvWin& it = g_ov[OVP_INTEL];
+                check(g_ov_data.intel_n > 0 && it.shown && it.rc.right <= od.rc.left && it.rc.top >= lo.rc.bottom
+                      && go.rc.top >= it.rc.bottom && it.rc.bottom <= G.bottom,
+                      "opp deck intel: own window in the opp column, between last-dead and grave");
             }
             const LONG margin = lround(ov::SIDE_MARGIN * k);
             check(std::abs(my.rc.left - G.left - margin) <= 1 && H(my.rc) < H(G), "my deck: floating window, default at left");

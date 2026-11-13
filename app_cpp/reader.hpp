@@ -317,6 +317,7 @@ public:
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
         fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
+        hist_ = 0; hist_cache_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
         last_bc_scan_ = last_bc_resolve_ = -1000;
@@ -370,6 +371,17 @@ public:
         ++frame_;
         if (!logic_alive() || frame_ - last_logic_scan_ >= LOGIC_RESCAN_FRAMES) find_logic();
         read_match();
+        // 没有生成者字段时，用战斗日志给局内生成的牌补上生成者 id
+        bool from_log = false;
+        if (layout_.c_spawner < 0 && hist_) {
+            read_history();
+            const auto src = history_sources(hist_cache_);
+            from_log = !hist_cache_.empty();
+            for (Card& c : cards_) {
+                auto it = src.find(c.card_id);
+                if (it != src.end()) c.spawner = it->second;
+            }
+        }
 
         Snapshot s;
         s.match_key = gs_;
@@ -381,16 +393,12 @@ public:
         s.turn = turn_; s.deck_left = deck_left_; s.deck_right = deck_right_;
         s.stable = stable_;
         s.revealed_supported = layout_.c_revealed >= 0;
-        s.spawner_prop = layout_.c_spawner >= 0 ? layout_.c_spawner_name : "";
+        s.spawner_prop = layout_.c_spawner >= 0 ? layout_.c_spawner_name : from_log ? "battlelog" : "";
         s.spawn_chosen_supported = layout_.c_spawn_chosen >= 0;
-        std::unordered_map<int32_t, std::string> id2name;
-        std::unordered_map<int32_t, bool> id2rev;
-        std::unordered_map<int32_t, int32_t> id2spawner;
-        for (const Card& c : cards_) {
-            if (!c.name.empty()) id2name[c.card_id] = c.name;
-            id2rev[c.card_id] = c.revealed;
-            if (c.spawner >= 0) id2spawner[c.card_id] = c.spawner;
-        }
+        // DeckCardIDs 的元素从卡牌表取卡名等字段（同一 id 取第一份，与下面分区一致）。
+        // 新生成进牌库的牌（如流星的复制）可能已在 DeckCardIDs 里、但归属方 / 位置还没映射到牌区，所以身材 / 费用也带上
+        std::unordered_map<int32_t, const Card*> id2card;
+        for (const Card& c : cards_) id2card.emplace(c.card_id, &c);
         std::unordered_set<int32_t> placed_ids;   // 一个 id 只进一个区一次（防御：读数里出现重复时只取第一份）
         for (const Card& c : cards_) {
             int owner, zone;
@@ -411,11 +419,11 @@ public:
                     std::vector<int32_t> ids((size_t)n);
                     if (n && !read(data, ids.data(), ids.size() * 4)) return;
                     for (int i = 0; i < n; ++i) {
-                        auto it = id2name.find(ids[i]);
-                        auto rv = id2rev.find(ids[i]);
-                        auto sp = id2spawner.find(ids[i]);
-                        out.push_back({ids[i], it == id2name.end() ? "" : it->second, i, false,
-                                       rv != id2rev.end() && rv->second, sp == id2spawner.end() ? -1 : sp->second});
+                        auto it = id2card.find(ids[i]);
+                        if (it == id2card.end()) { out.push_back({ids[i], "", i, false}); continue; }
+                        const Card& c = *it->second;
+                        out.push_back({ids[i], c.name, i, false, c.revealed, c.spawner, 0,
+                                       c.max_attack, c.max_defense, -1, -1, c.cost, c.cost_buff});
                     }
                 } catch (...) {}
             };
@@ -956,6 +964,198 @@ public:
         return out;
     }
 
+    // 诊断：递归展开一个属性的值（数组 / 映射 / 结构体 / 蓝图结构体），用于摸清对局历史、战斗日志等结构。
+    // 元素类型从 FField 里按位置探测（与 diag_array 相同）：数组 / 映射的内层属性是类型名以 Property 结尾的 FField，
+    // 结构体属性的 Struct 是 UserDefinedStruct / ScriptStruct 对象。卡牌对象打印成 card#id(内部名)
+    std::vector<uint64_t> probe_inner_fields(uint64_t field, int want) {
+        std::vector<uint64_t> got;
+        // 本引擎实测：ArrayProperty 的 Inner @+0x78；MapProperty 的 KeyProp @+0x70、ValueProp @+0x78
+        auto is_prop = [&](uint64_t q) {
+            std::string t = q ? field_type(q) : "";
+            return t.size() > 8 && t.size() < 40 && t.compare(t.size() - 8, 8, "Property") == 0;
+        };
+        {
+            const std::string t = field_type(field);
+            uint64_t a = safe_u64(field + 0x70), b = safe_u64(field + 0x78);
+            if (t == "MapProperty" && is_prop(a) && is_prop(b)) return {a, b};
+            if (t == "ArrayProperty" && is_prop(b)) return {b};
+            if (t == "SetProperty" && is_prop(a)) return {a};
+        }
+        for (int32_t o = 0x48; o <= 0xA0 && (int)got.size() < want; o += 8) {
+            uint64_t q = safe_u64(field + o);
+            if (!q || q == field) continue;
+            try {
+                uint64_t fc = safe_u64(q + 0x08);
+                if (!fc) continue;
+                std::string t = fname(u32(fc), u32(fc + 4));
+                if (t.size() > 8 && t.compare(t.size() - 8, 8, "Property") == 0
+                    && std::find(got.begin(), got.end(), q) == got.end()) got.push_back(q);
+            } catch (...) {}
+        }
+        return got;
+    }
+    uint64_t probe_struct_of(uint64_t field) {
+        for (int32_t o = 0x60; o <= 0x98; o += 8) {
+            uint64_t q = safe_u64(field + o);
+            if (!q) continue;
+            std::string c; try { c = class_of(q); } catch (...) { continue; }
+            if (c == "UserDefinedStruct" || c == "ScriptStruct") return q;
+        }
+        return 0;
+    }
+    std::string field_type(uint64_t f) {
+        try { uint64_t fc = safe_u64(f + 0x08); return fc ? fname(u32(fc), u32(fc + 4)) : ""; } catch (...) { return ""; }
+    }
+    std::string fstring_at(uint64_t a) {
+        uint64_t sp = u64(a); int32_t n = i32(a + 8);
+        std::string s;
+        if (sp && n > 1 && n < 4096) {
+            std::vector<wchar_t> w((size_t)n);
+            if (read(sp, w.data(), w.size() * 2)) {
+                std::wstring ws(w.data(), (size_t)n - 1);
+                int m = WideCharToMultiByte(CP_UTF8, 0, ws.data(), (int)ws.size(), nullptr, 0, nullptr, nullptr);
+                s.resize((size_t)std::max(0, m));
+                if (m > 0) WideCharToMultiByte(CP_UTF8, 0, ws.data(), (int)ws.size(), s.data(), m, nullptr, nullptr);
+            }
+        }
+        return "\"" + s + "\"";
+    }
+    static std::string short_name(const std::string& n) {   // 蓝图结构体字段名去掉 _数字_GUID 后缀
+        size_t p = n.find('_');
+        while (p != std::string::npos) {
+            size_t q = p + 1;
+            while (q < n.size() && isdigit((unsigned char)n[q])) ++q;
+            if (q > p + 1 && q < n.size() && n[q] == '_' && n.size() - q - 1 == 32) return n.substr(0, p);
+            p = n.find('_', p + 1);
+        }
+        return n;
+    }
+    std::string dump_value(uint64_t a, uint64_t f, int depth) {
+        const std::string t = field_type(f);
+        int32_t size = 0; try { size = i32(f + 0x34); } catch (...) {}
+        try {
+            if (t == "IntProperty") return std::to_string(i32(a));
+            if (t == "Int64Property") return std::to_string((long long)u64(a));
+            if (t == "FloatProperty") { float v; read(a, &v, 4); return std::to_string(v); }
+            if (t == "DoubleProperty") { double v; read(a, &v, 8); return std::to_string(v); }
+            if (t == "ByteProperty" || t == "EnumProperty") return std::to_string(u8(a));
+            if (t == "BoolProperty") {
+                uint8_t bo = 0, fm = 0xFF;
+                try { bo = u8(f + 0x71); uint8_t m = u8(f + 0x73); if (m) fm = m; else bo = 0; } catch (...) {}
+                return (u8(a + bo) & fm) ? "true" : "false";
+            }
+            if (t == "StrProperty") return fstring_at(a);
+            if (t == "NameProperty") return fname(u32(a), u32(a + 4));
+            if (t == "TextProperty") return "<text>";
+            if (t == "ObjectProperty" || t == "WeakObjectProperty") {
+                uint64_t o = u64(a);
+                if (t == "WeakObjectProperty") return "weak";
+                if (!o) return "null";
+                for (const Card& c : cards_) if (c.ptr == o) return "card#" + std::to_string(c.card_id) + "(" + c.name + ")";
+                UObjectHead u; if (!uobject(o, u)) return "ptr?";
+                std::string nm; try { nm = fname(u.name_idx, u.name_num); } catch (...) { nm = "?"; }
+                std::string cn; try { cn = class_of(o); } catch (...) { cn = "?"; }
+                if (layout_.card_cls && is_instance_of(o, layout_.card_cls, "BaseCardObject")) {
+                    int32_t id = -1; try { id = i32(o + layout_.c_id); } catch (...) {}
+                    std::string cnm; try { cnm = fname(u32(o + layout_.c_name), u32(o + layout_.c_name + 4)); } catch (...) {}
+                    return "card#" + std::to_string(id) + "(" + cnm + ")";
+                }
+                return cn + ":" + nm;
+            }
+            if (depth > 4) return "...";
+            if (t == "StructProperty") {
+                uint64_t st = probe_struct_of(f);
+                if (!st) return "struct?";
+                std::string s = "{";
+                bool first = true;
+                for_each_property(st, [&](const std::string& nm, const PropInfo& p) {
+                    if (!first) s += ", ";
+                    first = false;
+                    s += short_name(nm) + "=" + dump_value(a + p.offset, p.field, depth + 1);
+                    return false;
+                });
+                return s + "}";
+            }
+            if (t == "ArrayProperty" || t == "SetProperty") {
+                auto in = probe_inner_fields(f, 1);
+                if (in.empty()) return "[?]";
+                int32_t es = i32(in[0] + 0x34);
+                uint64_t data = u64(a); int32_t n = i32(a + 8);
+                int32_t stride = es;
+                if (t == "SetProperty") stride = (es + 8 + 7) / 8 * 8;   // TSetElement：值 + HashNextId + HashIndex
+                std::string s = "[" + std::to_string(n) + ":";
+                for (int k = 0; data && k < n && k < 60; ++k) s += " " + dump_value(data + (uint64_t)k * stride, in[0], depth + 1);
+                if (n > 60) s += " ...";
+                return s + "]";
+            }
+            if (t == "MapProperty") {
+                auto in = probe_inner_fields(f, 2);
+                if (in.size() < 2) return "{map?}";
+                int32_t ks = i32(in[0] + 0x34), vs = i32(in[1] + 0x34);
+                int32_t valign = vs >= 8 ? 8 : vs >= 4 ? 4 : 1;
+                int32_t voff = (ks + valign - 1) / valign * valign;
+                int32_t stride = (voff + vs + 7) / 8 * 8 + 8;            // TPair + HashNextId + HashIndex
+                uint64_t data = u64(a); int32_t n = i32(a + 8);
+                // 稀疏数组的空槽：AllocationFlags（内联 4 个 dword @+16，超出时为二级指针 @+32）
+                int32_t mx = i32(a + 12), max_bits = i32(a + 44);
+                if (max_bits < 0 || max_bits > 65536) max_bits = 0;
+                std::vector<uint32_t> bits(std::max<size_t>(4, (size_t)(std::max(max_bits, mx) + 31) / 32 + 1), 0);   // 内联标志读 16 字节
+                if (max_bits <= 128) read(a + 16, bits.data(), 16);
+                else { uint64_t sec = u64(a + 32); if (sec) read(sec, bits.data(), ((size_t)(max_bits + 31) / 32) * 4); }
+                std::string s = "{" + std::to_string(n) + ":";
+                int shown = 0;
+                for (int k = 0; data && k < mx && shown < 60; ++k) {
+                    if (!((bits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
+                    uint64_t e = data + (uint64_t)k * stride;
+                    s += " " + dump_value(e, in[0], depth + 1) + "=>" + dump_value(e + voff, in[1], depth + 1) + ";";
+                    ++shown;
+                }
+                return s + "}";
+            }
+        } catch (...) { return "err"; }
+        return t + "(" + std::to_string(size) + ")";
+    }
+    std::vector<std::string> diag_dump(const std::string& cls_name, const std::vector<std::string>& props) {
+        std::vector<std::string> out;
+        uint64_t cls = find_class(cls_name);
+        if (!cls) { out.push_back("class not found: " + cls_name); return out; }
+        std::vector<std::pair<std::string, PropInfo>> ps;
+        for (const auto& pn0 : props) {
+            const bool raw = !pn0.empty() && pn0[0] == '?';          // ?属性：打印 FField 0x40..0xB0 处的指针及其类型
+            const std::string pn = raw ? pn0.substr(1) : pn0;
+            PropInfo p = find_property(cls, pn);
+            if (p.offset < 0) { out.push_back("property not found: " + pn); continue; }
+            if (raw) {
+                for (int32_t o = 0x38; o <= 0xB0; o += 8) {
+                    uint64_t q = safe_u64(p.field + o);
+                    std::string d = "  field+" + std::to_string(o) + " = " + std::to_string(q);
+                    if (q) {
+                        std::string ft = field_type(q);
+                        if (!ft.empty() && ft.size() < 40) {
+                            std::string nm; try { nm = fname(u32(q + 0x20), u32(q + 0x24)); } catch (...) {}
+                            d += "  FField " + ft + " " + nm + " size=" + std::to_string(safe_u64(q + 0x34) & 0xffffffff);
+                        }
+                        try { std::string c = class_of(q); UObjectHead u; if (uobject(q, u)) d += "  UObject " + c + " " + fname(u.name_idx, u.name_num); } catch (...) {}
+                    }
+                    out.push_back(d);
+                }
+                continue;
+            }
+            ps.push_back({pn, p});
+        }
+        for_each_object([&](int32_t idx, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls || !is_instance_of(ptr, cls, cls_name.c_str())) return;
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0) return;
+            out.push_back("#" + std::to_string(idx) + " " + on);
+            for (const auto& [pn, p] : ps) out.push_back("  " + pn + " = " + dump_value(ptr + p.offset, p.field, 0));
+        });
+        return out;
+    }
+    // 诊断用：读一帧卡牌表（dump_value 把卡牌对象解析成 id + 内部名）
+    void diag_refresh_cards() { try { take_snapshot(); } catch (...) {} }
+
     // 离线数据导出（tools/extract_generators.py 的输入）：全部 card_* 蓝图类的
     //   · 类默认对象上的卡牌属性（静态卡池：类型 / 国家 / 费用 / 攻防 / 稀有度 / 卡组 / reserved / 标签）
     //   · 父类名、每个函数的字节码（UStruct::Script @+0x60）与其中 FName 常量（按偏移）
@@ -1459,6 +1659,12 @@ private:
                 gs_turn = GS_TURN_NUMBER, gs_finished = GS_MATCH_FINISHED;
         uint8_t gs_finished_mask = 0xFF;
         int32_t lg_gsref = -1, lg_side = LOGIC_LOCAL_SIDE;
+        // 战斗日志（BP_History_C，见 MAINTENANCE.md“战斗日志”）：条目数组 + 条目序号 → 受影响的牌（含 InstigatorID）
+        uint64_t hist_cls = 0;
+        bool hist_tried = false;                 // 已尝试解析（类在进入对局后才加载）
+        int32_t h_logic = -1, h_log = -1, h_map = -1;
+        int32_t le_size = 0, le_idx = -1, le_inst = -1, le_type = -1;   // F_BattleLog_Instigator_Entry
+        int32_t ac_size = 0, ac_card = -1, ac_inst = -1;                // F_BattleLog_AffectedCard
         std::vector<std::string> notes;
     };
     Layout layout_;
@@ -1621,13 +1827,27 @@ private:
         struct Cand { uint64_t logic, gs; int64_t score; };
         std::vector<Cand> cands;
         uint64_t gs_fallback = 0, newest_any = 0;
-        std::vector<uint64_t> hud_new;
+        std::vector<uint64_t> hud_new, hist_new;
         bool have_classes = false;
         for_each_object([&](int32_t idx, uint64_t ptr) {
             UObjectHead u;
             if (!uobject(ptr, u) || !u.cls) return;
             const std::string& cn = class_name_cached(u.cls);
-            if (cn == "Class" || cn == "BlueprintGeneratedClass") { have_classes = true; return; }
+            if (cn == "Class" || cn == "BlueprintGeneratedClass") {
+                have_classes = true;
+                if (!layout_.hist_cls && cn == "BlueprintGeneratedClass") {
+                    std::string nm;
+                    try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                    if (nm == "BP_History_C") layout_.hist_cls = ptr;
+                }
+                return;
+            }
+            if (layout_.hist_cls && u.cls == layout_.hist_cls) {
+                std::string on;
+                try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                if (on.rfind("Default__", 0) != 0) hist_new.push_back(ptr);
+                return;
+            }
             if (cn == "WidgetBlueprintGeneratedClass") {
                 // 对局界面控件类：只在进入对局后才加载
                 if (!hud_cls_) {
@@ -1672,6 +1892,12 @@ private:
             if (c.score > pick.score) pick = c;
         logic_ = pick.logic ? pick.logic : newest_any;
         gs_scan_fallback_ = (layout_.lg_gsref < 0) ? gs_fallback : 0;
+        // 战斗日志：选 Logic 字段指向当前 Logic 的实例（旧局的实例可能还没回收）
+        if (layout_.hist_cls && !layout_.hist_tried) resolve_history(layout_);
+        uint64_t hist = 0;
+        if (layout_.h_logic >= 0)
+            for (uint64_t h : hist_new) if (safe_u64(h + layout_.h_logic) == logic_) hist = h;
+        if (hist != hist_) { hist_ = hist; hist_cache_.clear(); }
         // 内存里可能还留着上一局的 HUD 实例（GC 之前），全部保留，每帧选数值最近变化过的那个
         std::vector<HudCand> keep;
         for (uint64_t h : hud_new) {
@@ -1681,6 +1907,139 @@ private:
         }
         huds_ = std::move(keep);
     }
+
+    // 战斗日志的反射布局。蓝图结构体的字段名带 _数字_GUID 后缀，按前缀匹配；结构体大小取 PropertiesSize（@+0x58）
+    void resolve_history(Layout& L) {
+        L.hist_tried = true;
+        try {
+            L.h_logic = find_property(L.hist_cls, "Logic").offset;
+            L.h_log = find_property(L.hist_cls, "BattleLog_Instigator").offset;
+            L.h_map = find_property(L.hist_cls, "InstigatorToAffectedCardsMap").offset;
+            auto fields = [&](const char* sname, int32_t& size, std::vector<std::pair<const char*, int32_t*>> want) {
+                uint64_t st = find_class(sname);
+                if (!st) return false;
+                size = i32(st + 0x58);
+                for_each_property(st, [&](const std::string& nm, const PropInfo& p) {
+                    for (auto& w : want)
+                        if (nm.rfind(std::string(w.first) + "_", 0) == 0) *w.second = p.offset;
+                    return false;
+                });
+                return true;
+            };
+            fields("F_BattleLog_Instigator_Entry", L.le_size,
+                   {{"BattleLogInstigatorEntryIndex", &L.le_idx}, {"InstigatorID", &L.le_inst}, {"EntryType", &L.le_type}});
+            fields("F_BattleLog_AffectedCard", L.ac_size, {{"cardID", &L.ac_card}, {"InstigatorID", &L.ac_inst}});
+        } catch (const ReaderError&) {}
+        const bool ok = L.h_logic >= 0 && L.h_log >= 0 && L.h_map >= 0 && L.le_size > 0 && L.le_idx >= 0 && L.le_type >= 0
+                     && L.ac_size > 0 && L.ac_card >= 0 && L.ac_inst >= 0;
+        L.notes.push_back(std::string("BP_History_C battle log: ") + (ok ? "ok" : "incomplete") +
+                          " log=" + std::to_string(L.h_log) + " map=" + std::to_string(L.h_map) +
+                          " entry=" + std::to_string(L.le_size) + " affected=" + std::to_string(L.ac_size));
+        if (!ok) L.h_map = -1;
+    }
+
+public:
+    // 战斗日志条目：类型 + 受影响的牌 {cardID, InstigatorID}。按条目序号缓存；最近的几条每帧重读、全部每 20 帧重读
+    // （选择 / 开发的结果可能晚几帧才写进条目）。turn = 第一次读到这条时的回合（接入时已有的为 -1）
+    struct HistEntry { std::string type; std::vector<std::pair<int32_t, int32_t>> affected; int turn = -1; };
+    const std::map<int32_t, HistEntry>& history_entries() const { return hist_cache_; }
+private:
+    void read_history() {
+        const Layout& L = layout_;
+        if (!hist_ || L.h_map < 0) return;
+        const bool first = hist_cache_.empty();
+        const bool full = first || frame_ % 20 == 0;
+        // 条目类型（只读新条目）
+        try {
+            uint64_t data = u64(hist_ + L.h_log); int32_t n = i32(hist_ + L.h_log + 8);
+            if (data && n > 0 && n <= 4000) {
+                std::vector<uint8_t> buf((size_t)n * L.le_size);
+                if (read(data, buf.data(), buf.size()))
+                    for (int32_t k = 0; k < n; ++k) {
+                        const uint8_t* e = buf.data() + (size_t)k * L.le_size;
+                        int32_t idx; memcpy(&idx, e + L.le_idx, 4);
+                        auto it = hist_cache_.find(idx);
+                        if (it != hist_cache_.end() && !it->second.type.empty()) continue;
+                        uint64_t sp; int32_t sn; memcpy(&sp, e + L.le_type, 8); memcpy(&sn, e + L.le_type + 8, 4);
+                        std::string t;
+                        if (sp && sn > 1 && sn <= 64) {
+                            wchar_t w[64];
+                            if (read(sp, w, (size_t)sn * 2)) for (int j = 0; j < sn - 1; ++j) t += w[j] < 128 ? (char)w[j] : '?';
+                        }
+                        const bool fresh = it == hist_cache_.end();
+                        HistEntry& h = hist_cache_[idx];
+                        h.type = t;
+                        if (fresh) h.turn = first ? -1 : turn_;
+                    }
+            }
+        } catch (const ReaderError&) {}
+        // 受影响的牌：TMap<int32, struct{TArray<F_BattleLog_AffectedCard>}>，元素 32B：key@0 value@8 HashNextId / HashIndex
+        try {
+            uint8_t hdr[56];
+            if (!read(hist_ + L.h_map, hdr, sizeof(hdr))) return;
+            uint64_t data, secondary; int32_t num, max, max_bits;
+            memcpy(&data, hdr, 8); memcpy(&num, hdr + 8, 4); memcpy(&max, hdr + 12, 4);
+            memcpy(&secondary, hdr + 32, 8); memcpy(&max_bits, hdr + 44, 4);
+            if (!data || num <= 0 || num > max || max > 8192 || max_bits < 0 || max_bits > 65536) return;
+            std::vector<uint32_t> bits(std::max<size_t>(4, (size_t)(max_bits + 31) / 32 + 1), 0);
+            if (max_bits <= 128) memcpy(bits.data(), hdr + 16, 16);
+            else if (!secondary || !read(secondary, bits.data(), ((size_t)(max_bits + 31) / 32) * 4)) return;
+            const int32_t lim = std::min(max, max_bits > 0 ? max_bits : max);
+            std::vector<uint8_t> elems((size_t)lim * 32);
+            if (!read(data, elems.data(), elems.size())) return;
+            int32_t top = INT32_MIN;
+            for (int32_t i = 0; i < lim; ++i)
+                if ((bits[(size_t)i / 32] >> (i % 32)) & 1) { int32_t key; memcpy(&key, &elems[(size_t)i * 32], 4); top = std::max(top, key); }
+            for (int32_t i = 0; i < lim; ++i) {
+                if (!((bits[(size_t)i / 32] >> (i % 32)) & 1)) continue;
+                const uint8_t* e = &elems[(size_t)i * 32];
+                int32_t key, an; uint64_t ad;
+                memcpy(&key, e, 4); memcpy(&ad, e + 8, 8); memcpy(&an, e + 16, 4);
+                auto it = hist_cache_.find(key);
+                const bool known = it != hist_cache_.end() && !it->second.affected.empty();
+                if (known && !full && key < top - 6) continue;
+                const bool fresh = it == hist_cache_.end();
+                HistEntry& h = hist_cache_[key];
+                if (fresh) h.turn = first ? -1 : turn_;
+                if (!ad || an <= 0 || an > 256) continue;
+                std::vector<uint8_t> ab((size_t)an * L.ac_size);
+                if (!read(ad, ab.data(), ab.size())) continue;
+                h.affected.clear();
+                for (int32_t k = 0; k < an; ++k) {
+                    int32_t cid, inst;
+                    memcpy(&cid, &ab[(size_t)k * L.ac_size + L.ac_card], 4);
+                    memcpy(&inst, &ab[(size_t)k * L.ac_size + L.ac_inst], 4);
+                    h.affected.push_back({cid, inst});
+                }
+            }
+        } catch (const ReaderError&) {}
+    }
+
+public:
+    // 局内生成的牌（id ≥ 1000）→ 生成它的牌：最早一条把它列为受影响、发起者不是它自己的日志条目。
+    // 伤害 / 攻击 / 移动 / 攻防增益之类的条目不是“生成”；条目第一次读到的回合须是这张牌的生成回合（或下一回合，
+    // 回合交界那一帧），避免生成没有记进日志时，被之后的抽牌 / 效果条目误认作来源。只给 id，不含卡名
+    static std::map<int32_t, int32_t> history_sources(const std::map<int32_t, HistEntry>& cache) {
+        // 实测会生成牌的类型：drawcard（加入手牌的衍生）、choosecard（开发）、customability（巨人计算机洗入）、
+        // abilitybuff（HMS 光辉号加入剑鱼）。下面这些只作用于已存在的牌
+        static const char* NOT_CREATE[] = {"damage", "attack", "move", "gainattack", "gaindefense", "heal",
+                                           "loseattack", "losedefense", "multipletargets", "destroy", "multipledestroy",
+                                           "operation"};
+        std::map<int32_t, int32_t> out;
+        for (const auto& [idx, h] : cache) {
+            bool skip = false;
+            for (const char* t : NOT_CREATE) if (h.type == t) skip = true;
+            if (skip) continue;
+            for (const auto& [cid, inst] : h.affected) {
+                if (cid < 1000 || inst <= 0 || inst == cid || out.count(cid)) continue;
+                const int gen_turn = cid / 1000;
+                if (h.turn >= 0 && h.turn != gen_turn && h.turn != gen_turn + 1) continue;
+                out[cid] = inst;
+            }
+        }
+        return out;
+    }
+private:
 
     // 读 TMap<int32, UObject*>（TSparseArray + TBitArray<inline 4>）→ 卡牌列表
     // 布局：Data{ptr,Num,Max}@0  AllocationFlags{inline[4]@16, secondary@32, NumBits@40, MaxBits@44}
@@ -1839,6 +2198,8 @@ private:
     }
 
     uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
+    uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
+    std::map<int32_t, HistEntry> hist_cache_;    // 条目序号 → 类型 / 受影响的牌
     uint64_t hud_cls_ = 0;                     // 对局界面（费用显示），随 find_logic 的扫描一起找
     struct HudCand { uint64_t ptr = 0; int my = -2, enemy = -2; int changed = -1; bool alive = true; };
     std::vector<HudCand> huds_;

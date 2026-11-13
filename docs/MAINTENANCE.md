@@ -153,6 +153,32 @@ HUD 实例：内存里可能同时有上一局残留的 `BP_Widget_Battle_HUD_C`
 `BP_BattleLog_Card_C`（游戏内战斗日志条目，带 `battlelogEntries`）和 `BP_PlayerMoves_C`（动作队列）
 可能给出完整的动作与目标，值得后续用 `--diag-props` / `--diag-classes` 继续看。
 
+### 战斗日志（`BP_History_C`，衍生牌的精确来源）
+
+2026-11-12 两局实测（`--diag-dump BP_History_C ...`）。每局一个 `BP_History_C` 实例（进入对局后才有，`Logic` 字段指向当前
+`BP_Logic_C`；旧局实例可能还没回收），存的是画面左侧战斗日志的数据，整局累计：
+
+```
+BattleLog_Instigator(TArray<F_BattleLog_Instigator_Entry>, 48B)
+    BattleLogInstigatorEntryIndex@0  InstigatorID@4  CardImage@8  EntryType(FString)@16  OwnedByME@32  instigatorSnapshot@40
+InstigatorToAffectedCardsMap(TMap<int32 条目序号, struct{TArray<F_BattleLog_AffectedCard>}>，元素 32B)
+    F_BattleLog_AffectedCard(56B)：battleLogInstigatorIndex@0  cardID@4  InstigatorID@8  SnapShot@16 ...
+```
+
+（蓝图结构体字段名带 `_数字_GUID` 后缀，读取层按前缀反射；本引擎 FField 里 ArrayProperty 的 Inner @+0x78，
+MapProperty 的 KeyProp / ValueProp @+0x70 / +0x78。）`EntryType` 实测取值：`drawcard`、`playfromhand-location`、
+`choosecard`、`customability`、`abilitybuff`、`AddToBattleLog`、`damage`、`gaindefense`、`gainattack`、`attack`、`move`、
+`multipletargets`、`destroy`、`multipledestroy`、`operation`。
+
+会生成牌的条目把新牌列为受影响的牌，`InstigatorID` 就是来源：`drawcard`（第 46 突击队加入 BLAST / 计划）、
+`choosecard`（开发：贝克街分队两段各一条、警察辅助信使队、闪击战法……）、`customability`（巨人计算机洗入的 3 张复制）、
+`abilitybuff`（HMS 光辉号加入剑鱼）。双方都有（对方的开发也列出新牌 id），对方被抽 / 被开发的牌的快照对象是隐藏信息。
+
+读取层（`read_history` / `history_sources`）：没有生成者字段时，每帧增量读日志（新条目读类型；最近几条每帧、全部每 20 帧
+重读受影响的牌），对局内生成的牌（id ≥ 1000）取**最早**一条把它列为受影响、发起者不是它自己、类型不是伤害 / 攻击 / 移动 /
+攻防增益 / 消灭 / 行动之类的条目，且该条目第一次读到时的回合是这张牌的生成回合（或下一回合）；结果写进 `Card.spawner`，
+`Snapshot.spawner_prop = "battlelog"`。下游沿用生成者字段的路径：对方只给 id（`opp_spawner`），来源卡名只取玩家见过的。
+
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
 
 ```
