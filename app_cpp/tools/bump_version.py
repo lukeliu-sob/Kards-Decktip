@@ -1,7 +1,7 @@
 """推进版本号：python app_cpp/tools/bump_version.py 2.7 [--dry-run] [--allow-empty]
 
 一次改好发版涉及的所有文件：
-  CMakeLists.txt     project(KardsReplica VERSION x.y)（版本号唯一来源，生成 app_version.h）
+  CMakeLists.txt     project(KardsTip VERSION x.y)（版本号唯一来源，生成 app_version.h）
   README.md          顶部“当前版本：**Vx.y**”
   CHANGELOG.md       “## 未发布”段改名为“## Vx.y（日期）”，上方新开一个空的“## 未发布”
   docs/BACKLOG.md    “完成版本”为“未发布”的条目改成 Vx.y
@@ -22,7 +22,7 @@ README = os.path.join(ROOT, "README.md")
 CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 BACKLOG = os.path.join(ROOT, "docs", "BACKLOG.md")
 
-RE_CMAKE = re.compile(r"(project\(KardsReplica VERSION )(\d+)\.(\d+)")
+RE_CMAKE = re.compile(r"(project\(KardsTip VERSION )(\d+)\.(\d+)")
 RE_README = re.compile(r"当前版本：\*\*V(\d+)\.(\d+)\*\*")
 UNRELEASED = "## 未发布"
 
@@ -63,7 +63,7 @@ def main():
     cmake, cmake_crlf = load(CMAKE)
     cm = RE_CMAKE.search(cmake)
     if not cm:
-        fail("CMakeLists.txt 里没找到 project(KardsReplica VERSION x.y)")
+        fail("CMakeLists.txt 里没找到 project(KardsTip VERSION x.y)")
     cur = (int(cm.group(2)), int(cm.group(3)))
     if new <= cur:
         fail("新版本 %s 不大于当前版本 V%d.%d" % (tag, *cur))

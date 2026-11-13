@@ -24,10 +24,10 @@ KARDS（UE5 卡牌游戏）对局记牌器：Windows 单文件 C++ 程序，只�
 ## 构建与运行
 
 ```cmd
-app_cpp\build.cmd [debug|test|package]   CMake 预设构建 → app_cpp\bin\KardsReplica.exe（Debug 为 KardsReplica_d.exe）
+app_cpp\build.cmd [debug|test|package]   CMake 预设构建 → app_cpp\bin\KardsTip.exe（Debug 为 KardsTip_d.exe）
                                           test = 构建后 ctest 跑 --filter-selftest；package = 再 cpack 出 dist\Kards-Decktip-V<版本>.zip
 start.cmd [--demo]                        exe 不存在时先构建，再启动
-app_cpp\bin\KardsReplica.exe --demo       合成数据预览界面，不需要游戏
+app_cpp\bin\KardsTip.exe --demo       合成数据预览界面，不需要游戏
 ```
 
 - 构建定义在仓库根 `CMakeLists.txt` / `CMakePresets.json`（Ninja，中间文件在 `build/<preset>/`）。`build.cmd` 只负责用 vswhere
@@ -51,7 +51,7 @@ app_cpp\bin\KardsReplica.exe --demo       合成数据预览界面，不需要�
 
 ```powershell
 app_cpp\build.cmd test                                     # 构建 + ctest（失败时打印输出）
-.\app_cpp\bin\KardsReplica.exe --filter-selftest | Out-String   # 直接运行看全部输出
+.\app_cpp\bin\KardsTip.exe --filter-selftest | Out-String   # 直接运行看全部输出
 ```
 
 exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `| Out-String`（cmd 用 `start /wait /b`），否则看不到输出。
@@ -63,7 +63,7 @@ exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `|
 assets/db/cards.db + ../../kards-reverse（仓库外）
    └─ python app_cpp/tools/extract_card_details.py   （一次性，结果已提交）
         → data/card_details.json, data/generators.json（底稿：卡面指定 / 预报 / 规则说明）
-游戏运行中：KardsReplica.exe --dump-card-data app_cpp/live/card_data.json（卡牌类默认对象 + 蓝图字节码）
+游戏运行中：KardsTip.exe --dump-card-data app_cpp/live/card_data.json（卡牌类默认对象 + 蓝图字节码）
    └─ python app_cpp/tools/extract_generators.py     （一次性，结果已提交；在上一步之后运行）
         → data/generators.json（开发 / 随机 / 三选一候选池按游戏字节码规则生成，含预备模式额外候选 rcands，见 MAINTENANCE.md 第 6 节）
           data/reserved.json（reserved 卡名，记牌器据此判断预备模式）
@@ -116,12 +116,12 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 
 ## 版本号
 
-- 当前版本写在两处：`CMakeLists.txt` 的 `project(KardsReplica VERSION x.y)`（生成 `app_version.h` → `main.cpp` 的 `APP_VERSION`，侧栏底部显示）
+- 当前版本写在两处：`CMakeLists.txt` 的 `project(KardsTip VERSION x.y)`（生成 `app_version.h` → `main.cpp` 的 `APP_VERSION`，侧栏底部显示）
   和 `README.md` 顶部“当前版本”；两处不一致时 CMake 配置直接报错。发布包用 `app_cpp\build.cmd package` 生成 `dist\Kards-Decktip-V2.x.zip`。
 - 完成一项面向用户的功能 / 修复后，汇报时提示用户是否推进版本号（如 V2.4 → V2.5），给出建议的新版本号；用户同意后再
   运行 `python app_cpp/tools/bump_version.py <新版本>`（一起改 CMakeLists / README / CHANGELOG / BACKLOG），不要自行改版本号，也不要手改这几处。
 - 发版流程：`bump_version.py` → 本地 `build.cmd package` 并实测 → 提交 → 推送 `v*` tag → CI 建草稿 Release →
-  核对草稿里的 exe SHA-256 与本地测过的 `app_cpp\bin\KardsReplica.exe` 一致 → 由用户在 GitHub 上点发布（不要替用户发布）。
+  核对草稿里的 exe SHA-256 与本地测过的 `app_cpp\bin\KardsTip.exe` 一致 → 由用户在 GitHub 上点发布（不要替用户发布）。
 
 ## 需求与更新日志
 

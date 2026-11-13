@@ -169,5 +169,5 @@ app_cpp/
 **不含**不该出现的卡名。运行：
 
 ```powershell
-.\app_cpp\bin\KardsReplica.exe --filter-selftest | Out-String
+.\app_cpp\bin\KardsTip.exe --filter-selftest | Out-String
 ```

@@ -1,4 +1,4 @@
-# KARDS 记牌器（KardsReplica.exe）构建
+# KARDS 记牌器（KardsTip.exe）构建
 #
 #   app_cpp\build.cmd [release|debug|test|package]   推荐入口（自动定位 MSVC）
 #   或在 VS 开发者命令行里：
@@ -8,7 +8,7 @@
 #
 # 版本号唯一来源是下面的 VERSION；README.md 顶部“当前版本”必须与之一致（配置时检查）。
 cmake_minimum_required(VERSION 3.25)
-project(KardsReplica VERSION 2.12 LANGUAGES CXX)
+project(KardsTip VERSION 2.12 LANGUAGES CXX)
 
 if(NOT MSVC)
     message(FATAL_ERROR "只支持 MSVC（cl.exe）")
@@ -77,7 +77,7 @@ else()
 endif()
 
 # ---- 可执行文件
-add_executable(KardsReplica WIN32
+add_executable(KardsTip WIN32
     ${APP_DIR}/main.cpp
     ${APP_DIR}/reader.hpp
     ${DATA_INC}
@@ -85,38 +85,38 @@ add_executable(KardsReplica WIN32
 # 显式依赖：Ninja 从 /showIncludes 记录的是相对路径，与上面自定义命令的绝对路径输出不是同一节点，
 # 不加这一行时 .inc 重新生成后要到下一次构建才会重编 main.cpp
 set_source_files_properties(${APP_DIR}/main.cpp PROPERTIES OBJECT_DEPENDS "${DATA_INC}")
-target_include_directories(KardsReplica PRIVATE ${APP_DIR} ${GEN_DIR})
-target_compile_features(KardsReplica PRIVATE cxx_std_17)
-set_target_properties(KardsReplica PROPERTIES
+target_include_directories(KardsTip PRIVATE ${APP_DIR} ${GEN_DIR})
+target_compile_features(KardsTip PRIVATE cxx_std_17)
+set_target_properties(KardsTip PROPERTIES
     CXX_EXTENSIONS OFF
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"   # /MT（Debug 为 /MTd）
     # 输出到 app_cpp/bin：运行时按 exe 所在目录的 ..\assets 找卡图（见 main.cpp exe_dir()）
     RUNTIME_OUTPUT_DIRECTORY ${APP_DIR}/bin
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${APP_DIR}/bin
     RUNTIME_OUTPUT_DIRECTORY_DEBUG ${APP_DIR}/bin
-    DEBUG_POSTFIX _d)                                               # Debug 版 KardsReplica_d.exe，不覆盖 Release
-target_compile_definitions(KardsReplica PRIVATE UNICODE _UNICODE)
-target_compile_options(KardsReplica PRIVATE /utf-8 /EHsc /W4 /WX)   # 警告即错误；新代码不能留 /W4 警告
-target_link_options(KardsReplica PRIVATE /ENTRY:wmainCRTStartup)
+    DEBUG_POSTFIX _d)                                               # Debug 版 KardsTip_d.exe，不覆盖 Release
+target_compile_definitions(KardsTip PRIVATE UNICODE _UNICODE)
+target_compile_options(KardsTip PRIVATE /utf-8 /EHsc /W4 /WX)   # 警告即错误；新代码不能留 /W4 警告
+target_link_options(KardsTip PRIVATE /ENTRY:wmainCRTStartup)
 # 可重现构建：同源码 + 同工具链 + 同路径 → 同哈希（本地与 CI 可比对）。Debug 用增量链接，不加。
 #   /Brepro  去掉 obj / exe 里的时间戳
 #   同路径   MSVC 的输出受源码路径影响（路径长度会改变符号排列，/pathmap 也消不掉），
 #            所以 build.cmd 总是把仓库 subst 到 K:\ 再构建
-target_compile_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
+target_compile_options(KardsTip PRIVATE $<$<CONFIG:Release>:/Brepro>)
 # Debug（/Od，不内联）下单翻译单元的节数超过 COFF 默认上限 65279（C1128），需要 /bigobj；Release 不加，免得改变可重现构建的产物
-target_compile_options(KardsReplica PRIVATE $<$<CONFIG:Debug>:/bigobj>)
-target_link_options(KardsReplica PRIVATE $<$<CONFIG:Release>:/Brepro>)
-target_link_libraries(KardsReplica PRIVATE
+target_compile_options(KardsTip PRIVATE $<$<CONFIG:Debug>:/bigobj>)
+target_link_options(KardsTip PRIVATE $<$<CONFIG:Release>:/Brepro>)
+target_link_libraries(KardsTip PRIVATE
     user32 gdi32 gdiplus comctl32 shell32 bcrypt dwmapi)
 
 # ---- 测试：信息隔离自检（不需要游戏）
 enable_testing()
-add_test(NAME filter_selftest COMMAND KardsReplica --filter-selftest)
+add_test(NAME filter_selftest COMMAND KardsTip --filter-selftest)
 set_tests_properties(filter_selftest PROPERTIES FAIL_REGULAR_EXPRESSION "(^|\n)FAIL ")
 
 # ---- 发布包：Kards-Decktip-V<版本>.zip，含 exe、使用说明.txt 与 assets/cards
 #      包名用 ASCII：GitHub 上传 Release 附件时会去掉非 ASCII 字符（“记牌器V2.8.zip”变成“V2.8.zip”）
-install(TARGETS KardsReplica RUNTIME DESTINATION .)
+install(TARGETS KardsTip RUNTIME DESTINATION .)
 install(DIRECTORY ${APP_DIR}/assets/cards DESTINATION assets)
 # 使用说明.txt 不经 CPack：CPack 按本机代码页写 zip 里的文件名且不置 UTF-8 标志（中文系统写成 GBK，
 # 英文系统 / CI 写不进中文），换台机器解压就乱码。打包后由 tools/zip_add_guide.py 按 UTF-8 追加；没有 Python 时不能打包

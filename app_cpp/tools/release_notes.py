@@ -26,7 +26,7 @@ def main():
     ver = "V%s.%s" % m.groups()
 
     cmake = io.open(os.path.join(ROOT, "CMakeLists.txt"), encoding="utf-8").read()
-    cm = re.search(r"project\(KardsReplica VERSION (\d+)\.(\d+)", cmake)
+    cm = re.search(r"project\(KardsTip VERSION (\d+)\.(\d+)", cmake)
     if not cm or "V%s.%s" % cm.groups() != ver:
         fail("tag %s 与 CMakeLists.txt 的版本号 %s 不一致（先运行 bump_version.py 再打 tag）"
              % (sys.argv[1], "V%s.%s" % cm.groups() if cm else "?"))

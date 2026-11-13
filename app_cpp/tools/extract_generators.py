@@ -2,7 +2,7 @@
 
 一次性数据提取（结果提交在 data/ 里，构建时不需要本脚本）：
   1. 游戏运行中（菜单即可）导出卡牌类数据：
-       app_cpp\\bin\\KardsReplica.exe --dump-card-data app_cpp\\live\\card_data.json
+       app_cpp\\bin\\KardsTip.exe --dump-card-data app_cpp\\live\\card_data.json
   2. python app_cpp/tools/extract_card_details.py        （卡面文本 → card_details.json + generators.json 底稿）
   3. python app_cpp/tools/extract_generators.py [card_data.json]   （本脚本：用字节码改写 generators.json）
   4. python app_cpp/gen_data_inc.py

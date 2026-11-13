@@ -4,7 +4,7 @@
   data/cards.json — id→中文卡名，提取自 KardsReaderV5.exe .rdata 内嵌表
   ../../cards/    — 可选：该目录存在时，把缺失的卡图复制到 assets/cards/
 
-运行时（KardsReplica.exe）是纯 C++，仅依赖本目录 assets/。
+运行时（KardsTip.exe）是纯 C++，仅依赖本目录 assets/。
 """
 
 import json

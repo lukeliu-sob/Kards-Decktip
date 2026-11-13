@@ -10290,7 +10290,7 @@ int wmain(int argc, wchar_t** argv) {
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = L"KardsReplicaWindow";
+    wc.lpszClassName = L"KardsTipWindow";
     RegisterClassW(&wc);
     // 原版窗口：无边框圆角，1180×820（96 DPI），可拖动 / 缩放 / 最小化
     float sys_scale = GetDpiForSystem() / 96.0f;

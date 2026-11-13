@@ -8,16 +8,16 @@ KARDS 对局记牌器。读取本机游戏客户端的内存，只显示游戏�
 对方牌库剩余与对方本局已出牌。
 
 技术栈：MSVC + 静态 CRT + Win32/GDI+ 窗口 + bcrypt/CNG SHA-256 客户端门禁。产物是单个
-`KardsReplica.exe`（约 0.5MB），配合 `assets/` 可放在任意目录运行。
+`KardsTip.exe`（约 0.5MB），配合 `assets/` 可放在任意目录运行。
 
 ## 快速开始
 
 ```cmd
 start.cmd                          启动记牌器（exe 不存在时自动构建）
-app_cpp\bin\KardsReplica.exe       直接运行（不经过 cmd，没有命令行窗口闪一下）
-app_cpp\bin\KardsReplica.exe --demo   用合成数据预览界面，不连接游戏（叠加层铺在主显示器上）
-app_cpp\bin\KardsReplica.exe --no-overlay   启动时关闭游戏内叠加层
-app_cpp\bin\KardsReplica.exe --no-record    不写对局记录（live/matches/）
+app_cpp\bin\KardsTip.exe       直接运行（不经过 cmd，没有命令行窗口闪一下）
+app_cpp\bin\KardsTip.exe --demo   用合成数据预览界面，不连接游戏（叠加层铺在主显示器上）
+app_cpp\bin\KardsTip.exe --no-overlay   启动时关闭游戏内叠加层
+app_cpp\bin\KardsTip.exe --no-record    不写对局记录（live/matches/）
 ```
 
 - 程序是 GUI 子系统，启动时不弹控制台窗口。
@@ -31,8 +31,8 @@ app_cpp\bin\KardsReplica.exe --no-record    不写对局记录（live/matches/�
 CMake + Ninja + MSVC，工程文件是仓库根的 `CMakeLists.txt` / `CMakePresets.json`。日常用 `build.cmd`：
 
 ```cmd
-app_cpp\build.cmd            Release → app_cpp\bin\KardsReplica.exe
-app_cpp\build.cmd debug      Debug   → app_cpp\bin\KardsReplica_d.exe（带 .pdb）
+app_cpp\build.cmd            Release → app_cpp\bin\KardsTip.exe
+app_cpp\build.cmd debug      Debug   → app_cpp\bin\KardsTip_d.exe（带 .pdb）
 app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest
 app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<版本>.zip（exe、使用说明.txt、assets/cards）
 ```
@@ -47,7 +47,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
 - **不要单独更新本地的 VS 2022**：17.14 大约每两周出一个服务更新，cl 补丁号随之变化。要升级时按 `toolchain.ini`
   顶部的步骤：本地更新 → 记下新的 cl 版本 → 改 `toolchain.ini` 的四个精确版本字段 → 推送后手动跑一次“发版预演”，
   确认 CI 编出的 exe 哈希与本地一致 → 提交。
-- **可重现构建**：同一提交、同一 cl 版本在本地和 CI 编出的 `KardsReplica.exe` 逐字节相同，可用 SHA-256 比对。做法是 Release 加 `/Brepro`
+- **可重现构建**：同一提交、同一 cl 版本在本地和 CI 编出的 `KardsTip.exe` 逐字节相同，可用 SHA-256 比对。做法是 Release 加 `/Brepro`
   （去时间戳），并且 `build.cmd` 构建期间用 `subst` 把仓库临时挂到 `K:\`、从 `K:\` 构建、结束后卸载——MSVC 的输出受源码
   路径长度影响（`/pathmap` 也消不掉），必须固定路径。`K:` 被别的东西占用时 `build.cmd` 报错退出；构建被中断留下的
   `K:` 映射（指向本仓库）下次会复用并清理。
@@ -73,7 +73,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
   `bump_version.py` 会拒绝不大于当前的版本号、README 与 CMake 不一致、“未发布”段为空的情况。
 - 推送 tag（`git push origin main v2.7`）后，CI 按 `toolchain.ini` 装好锁定版本的 Build Tools，构建、自检、打包，
   并建一个**草稿** Release（zip + CHANGELOG 对应段落 + exe 的 SHA-256）。核对草稿里的哈希与本地测过的
-  `app_cpp\bin\KardsReplica.exe` 一致（`Get-FileHash`），再在 GitHub 上点发布。
+  `app_cpp\bin\KardsTip.exe` 一致（`Get-FileHash`），再在 GitHub 上点发布。
 - 想先演练一遍：GitHub → Actions → CI → Run workflow，勾选“发版预演”（或 `gh workflow run ci.yml -f pinned_build=true`），
   走同样的安装锁定工具链 + 打包流程，只输出哈希，不建 Release。
 
@@ -131,7 +131,7 @@ Kards-Decktip/
     assets/cards/           2,213 张卡图（128×128 PNG，运行时读取）
     assets/cards_by_set/    网站卡面原图（<扩展包>/<国家>/<网站 id>.avif），仅供 fill_card_art.py 离线使用（不入库）
     assets/db/              cards.db 卡牌库（网站 id、中英文名与描述），仅供离线提取数据，说明见其 README
-    bin/KardsReplica.exe    构建产物
+    bin/KardsTip.exe    构建产物
     live/snapshot.json      运行时输出
     live/matches/*.jsonl    对局记录（每局一个文件）
 ```
@@ -361,12 +361,12 @@ exe 是窗口程序，终端默认不会等它结束，输出会和提示符混�
 
 ```powershell
 # PowerShell
-.\app_cpp\bin\KardsReplica.exe --filter-selftest | Out-String
+.\app_cpp\bin\KardsTip.exe --filter-selftest | Out-String
 ```
 
 ```cmd
 rem cmd
-start /wait /b app_cpp\bin\KardsReplica.exe --filter-selftest
+start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 ```
 
 输出也可以重定向到文件（`> diag.txt`）。

@@ -1,6 +1,6 @@
 """UE5 蓝图（Kismet）字节码：反汇编成表达式树 + 针对“候选池循环”的解释器。
 
-输入是 KardsReplica.exe --dump-card-data 导出的 JSON（内存里的字节码：对象 / 属性引用都是 8 字节指针，
+输入是 KardsTip.exe --dump-card-data 导出的 JSON（内存里的字节码：对象 / 属性引用都是 8 字节指针，
 FName 常量是 12 字节 FScriptName，名字由导出时按偏移解析好）。只实现卡牌蓝图里用得到的操作码；
 遇到不认识的操作码抛 KismetError（调用方跳过该函数）。
 """

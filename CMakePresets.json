@@ -18,7 +18,7 @@
     },
     {
       "name": "debug",
-      "displayName": "Debug（/Zi /Od /MTd，输出 KardsReplica_d.exe）",
+      "displayName": "Debug（/Zi /Od /MTd，输出 KardsTip_d.exe）",
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     }

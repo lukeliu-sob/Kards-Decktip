@@ -9,6 +9,9 @@
 
 ## 未发布
 
+### 改进
+- 程序改名为 KardsTip.exe（原 KardsReplica.exe）。解压到原来的文件夹即可，悬浮窗位置等设置和对局记录照旧保留；旧的 KardsReplica.exe 可以删掉。
+
 ### 开发
 - 编译警告级别从 `/W3` 升到 `/W4`（仍是警告即错误）：清掉 62 条变量遮蔽 / 未用代码警告，全局共享状态 `g` 改名 `g_app`。
 - 修好 Debug 构建（`build.cmd debug` 报 C1128：目标文件节数超限），Debug 配置加 `/bigobj`；Release 产物不变。

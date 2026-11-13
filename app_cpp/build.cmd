@@ -3,8 +3,8 @@ setlocal
 rem app_cpp\build.cmd - build the KARDS tracker (CMake + Ninja + MSVC)
 rem (kept ASCII-only: cmd.exe parses .cmd files in the OEM codepage)
 rem usage:
-rem   build.cmd            release build  -> app_cpp\bin\KardsReplica.exe
-rem   build.cmd debug      debug build    -> app_cpp\bin\KardsReplica_d.exe (+ .pdb)
+rem   build.cmd            release build  -> app_cpp\bin\KardsTip.exe
+rem   build.cmd debug      debug build    -> app_cpp\bin\KardsTip_d.exe (+ .pdb)
 rem   build.cmd test       release build, then run --filter-selftest via ctest
 rem   build.cmd package    release build + test, then zip -> dist\<name>V<ver>.zip
 rem CMakeLists.txt / CMakePresets.json live in the repository root.
