@@ -55,7 +55,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
 - 中间文件在 `build\<preset>\`，exe 仍输出到 `app_cpp\bin\`。
 - `card_titles.inc` / `card_details.inc` 已提交。装了 Python 3 时，`data/*.json` 或 `gen_data_inc.py` 一改，
   构建会自动重新生成；没有 Python 时直接用已提交的版本。
-- 编译选项：`/O2 /MT /std:c++17 /utf-8 /W3 /WX`，`UNICODE`；窗口子系统，入口 `wmainCRTStartup`。
+- 编译选项：`/O2 /MT /std:c++17 /utf-8 /W4 /WX`，`UNICODE`；窗口子系统，入口 `wmainCRTStartup`。
 - 版本号唯一来源是 `CMakeLists.txt` 的 `project(... VERSION x.y)`（生成 `app_version.h`），
   配置时检查与本文件顶部“当前版本”一致。
 - 离线数据工具的 Python 依赖见 `requirements.txt`（只有 `tools/fill_card_art.py` 需要 Pillow）。
@@ -81,7 +81,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
 
 `.github/workflows/ci.yml`（GitHub Actions，`windows-2022` 托管机：带 VS 2022 17.14；`windows-2025` / `windows-latest` 已迁到 VS 2026，没有 VS 2022）：
 
-- **push 到 main / PR**（build 任务，约 2 分钟）：用镜像自带的 VS 2022 17.14 跑 `build.cmd test`（编译 `/W3 /WX` +
+- **push 到 main / PR**（build 任务，约 2 分钟）：用镜像自带的 VS 2022 17.14 跑 `build.cmd test`（编译 `/W4 /WX` +
   `--filter-selftest`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
   （镜像版本常滞后或超前，不等时哈希不可比对，不算失败），exe 作为产物保留 7 天。
 - **推送 `v*` tag / 手动“发版预演”**（release 任务，约 10–15 分钟）：下载 `toolchain.ini` 的固定版本安装程序（校验微软签名

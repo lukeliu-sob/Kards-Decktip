@@ -96,7 +96,7 @@ set_target_properties(KardsReplica PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_DEBUG ${APP_DIR}/bin
     DEBUG_POSTFIX _d)                                               # Debug 版 KardsReplica_d.exe，不覆盖 Release
 target_compile_definitions(KardsReplica PRIVATE UNICODE _UNICODE)
-target_compile_options(KardsReplica PRIVATE /utf-8 /EHsc /W3 /WX)   # /W3 已清零，警告即错误（/W4 另有约 47 条，多为变量遮蔽，待清理）
+target_compile_options(KardsReplica PRIVATE /utf-8 /EHsc /W4 /WX)   # 警告即错误；新代码不能留 /W4 警告
 target_link_options(KardsReplica PRIVATE /ENTRY:wmainCRTStartup)
 # 可重现构建：同源码 + 同工具链 + 同路径 → 同哈希（本地与 CI 可比对）。Debug 用增量链接，不加。
 #   /Brepro  去掉 obj / exe 里的时间戳

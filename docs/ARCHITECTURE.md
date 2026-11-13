@@ -89,7 +89,7 @@ app_cpp/
 | `// ---- utilities` | `find_by_key`, `find_by_id`, `strip_variant`, `detail_fuzzy`, `detail_of`, `gen_of`, `GenKind`, `WeatherCat`, `weather_cat`, `weather_options`, `id_generated` / `id_gen_turn` / `id_gen_seq`, `g_reserve_mode`, `is_reserved_card`, `gen_cands`, `gen_reserve_extra`, `gen_certain`, 转换 `conv_of` / `conv_into` / `conv_certain`, `zh_of`, `widen` / `narrow` | 卡牌数据查询（二分查找 `.inc` 里已排序的数组）、id 规则、UTF-8 ↔ UTF-16 |
 | `// ---- tracker filter` | `LOC_*`, `LOC_NAMES`, `DeckTop`, `PlacedRec`, `DeckWatch`（`observe`）, `KnownCard`, `TrackerView`, `hide_order`, `deck_revealed`, `opp_hand_shown`, `make_tracker_view` | 信息隔离边界 |
 | `// ---- match tracker` | `Origin`, `DeckEntry`, `PlayedCopy`, `PlayedGroup`, `KnownSection`, `KnownWhy`, `KnownRow`, `GenHow`, `GenHint`, `is_hq_card`, 亡计解析 `own_deathrattle` / `granted_deathrattle` / `kDrGrantCards` / `dr_grant_card` / `is_unit_detail`, 改费规则 `kCostRules` / `kCostSrcRules` / `kBondCards` / `cost_rules_of` / `cost_filter_ok`, `MatchTracker`（`reset`, `track_deaths`, `track_costs`, `my_cost_fix` / `src_cost`, `attribute`, `forecast_source`, `track_converts`, `track_grave`, `align_by_order`, `resolve_my_sources`, `origin_of`, `update`） | 跨帧记牌（含被消灭单位与授予的亡计） |
-| `// ---- states` | `HoverInfo`, `AppState`, 全局 `g`, `g_hwnd`, `g_tip` | UI 线程与轮询线程共享的状态 |
+| `// ---- states` | `HoverInfo`, `AppState`, 全局 `g_app`, `g_hwnd`, `g_tip` | UI 线程与轮询线程共享的状态 |
 | `// ---- snapshot io` | `g_live_dir`, `g_assets_dir`, `unix_ms`, `write_status_snapshot`, `write_snapshot` | `live/snapshot.json` |
 | `// ---- match recorder` | `MatchRecorder`（`begin`, `update`, `finish`, `on_disconnect`, `emit`, 费用推算 `kredit_lines` / `slots_for` / `spend_play`, 战斗日志 `log_events` / `log_destroyer`）, 全局 `g_rec` | 对局记录 JSONL |
 | `fill_demo` | | `--demo` 合成数据（逐步喂给 `DeckWatch` → `make_tracker_view` → `tracker.update`） |
@@ -97,7 +97,7 @@ app_cpp/
 | `// ---- rendering` / `// ---- UI 风格` | `exe_dir`, `namespace ui`（配色常量）, `ButtonId`, `g_buttons`, `g_mouse`, `g_scale`, `g_topmost`, `g_overlay_on`, 绘图原语 `fill_round` / `text` / `pill` / `tag` / `card_tile` / `panel` / `list_row` / `add_button`, 文本工具 `card_label` / `card_tip` / `weather_options_label` | GDI+ 自绘原语，主窗口与悬浮窗共用 |
 | `// ---- 面板滚动` | `PanelId`, `ClickInfo`, `g_clicks`, `g_detail`（详情栈）, `PanelScroll`, `g_scroll[]`, `Scroller`, `draw_detail`, `open_detail` | 面板滚动、卡牌详情层 |
 | `// ---- 主窗口 / 游戏内叠加层共用的汇总` | `OppDeckSummary` / `opp_deck_summary`, `HandSlot` / `opp_hand_slots`, `HandGroup` / `group_hand` | **主窗口与悬浮窗的共同数据源**，改显示内容优先改这里 |
-| `draw` | | 主窗口整帧绘制（持 `g.mtx`） |
+| `draw` | | 主窗口整帧绘制（持 `g_app.`） |
 | `save_png` | | 离屏渲染输出 |
 | `// ---- 局内计数（悬浮窗用）` | `opp_ally_info`, `board_threat`, `mine_has` / `opp_played` / `opp_nation`, `UprisingInfo` / `uprising_info`, `active_lr`, `DrSummary` / `deathrattle_summary`, `LastDeadInfo` / `last_dead_info`, `pool_unit` / `upgrade_source` / `upgrade_pool` / `UpgradeInfo` / `upgrade_info` / `upgrade_title`, `unit_type_zh`, 坟场 `GraveCat` / `hq_grant_card` / `GraveInfo` / `grave_info` | 盟国、场攻、起义、步兵第七十三联队、上一个阵亡、乌拉尔类卡牌候选、坟场的汇总 |
 | `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_atk` / `ov_paint_fat`（场攻 / 疲劳）, `ov_small_head`, 三种样式 `ov_frame` / `ov_counter`（计数器）/ `ov_card_begin`（信息卡）/ `ov_list_begin`（列表面板）, `ov_paint_uprising`, `ov_paint_d73` / `ov_d73_measure`（七十三联队）, `ov_paint_last`（上一个阵亡）, `ov_paint_upgrade` / `ov_upgrade_measure`（乌拉尔类卡牌）, `ov_paint_grave` / `ov_grave_h`（坟场）, `ov_paint_intel` / `ov_intel_h`（对方牌库情报）, `ov_paint_counter` / `ov_counter_h`（反制提示）, `kOvCats` / `g_ov_cat` / `draw_overlay_page`（设置页分类栏）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
@@ -106,12 +106,12 @@ app_cpp/
 
 ## 5. 线程、锁与定时器
 
-- **轮询线程** `poll_loop`：每 250ms `take_snapshot` → `DeckWatch::observe` → `make_tracker_view`，然后**持 `g.mtx`**
-  依次写 `g.view`、`g.tracker.update`、`g_rec.update`、状态文字；解锁后 `write_snapshot()`（内部再加锁）。
+- **轮询线程** `poll_loop`：每 250ms `take_snapshot` → `DeckWatch::observe` → `make_tracker_view`，然后**持 `g_app.`**
+  依次写 `g_app.`、`g_app..update`、`g_rec.update`、状态文字；解锁后 `write_snapshot()`（内部再加锁）。
   `ReaderError` 时清空视图、`g_rec.on_disconnect`；退出时 `g_rec.finish("app_exit")`。
-- **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 都在 `g.mtx` 下读 `g.view` / `g.tracker`，所以绘制期间轮询线程会等。
+- **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 都在 `g_app.` 下读 `g_app.` / `g_app.`，所以绘制期间轮询线程会等。
   `ov_collect` 把需要的东西拷进 `OvData` 后立即解锁，之后的悬浮窗布局 / 绘制不持锁。
-- 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_detail`、`g_scroll`、`g_ov*`（UI 线程）；`g_rec`（轮询线程，持 `g.mtx` 时）。
+- 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_detail`、`g_scroll`、`g_ov*`（UI 线程）；`g_rec`（轮询线程，持 `g_app.` 时）。
 - 跨线程原子量：`g.stop`、`g.reconnect`、`g_reserve_mode`（tracker 写、`gen_cands` 读）。
 - `detail_fuzzy` / `gen_of` 有自己的 `static std::mutex` 缓存，两个线程都可调用。
 - 主窗口定时器 1（`POLL_MS`）：重绘 + `overlay_tick(true)`（重新采集并绘制悬浮窗）；

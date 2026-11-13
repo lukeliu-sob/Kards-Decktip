@@ -227,7 +227,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
   `rows`（`DrEntry{id, name, turn, lines(DrLine{text, src}), extra}`，`src` 空 = 卡面自带）、`triggers`、`doubled` / `matsumoto` / `oita`、`unresolved`、`pre_attach`。
 - `OvWin`：持久 `fx` / `fy` / `fh`（游戏客户区比例，<0 = 默认）+ 运行时滚动、屏幕矩形、DIB、拖动区。
 
-## 7. 共享状态（`AppState g`）
+## 7. 共享状态（`AppState g_app`）
 
 `mtx` 保护以下全部：`status` / `status_kind`（0 等待 1 连接 2 错误）/ `status_detail`、`view`、`tracker`、`hovers`（主窗口悬停矩形）、
-`images`（卡图缓存，`Gdiplus::Image*`，UI 线程用）。`stop` / `reconnect` 是原子量。`g_rec` 也只在持 `g.mtx` 时使用。
+`images`（卡图缓存，`Gdiplus::Image*`，UI 线程用）。`stop` / `reconnect` 是原子量。`g_rec` 也只在持 `g_app.mtx` 时使用。

@@ -2372,7 +2372,7 @@ public:
     // 调试探针：直接读地址 / 把地址当 FName(index,number) 解码
     uint64_t debug_u64(uint64_t a) { return u64(a); }
     // 探针：打印 AllCardsInBattle 前若干条目的原始内容与对象身份
-    void debug_probe_map(const char* prop_name) {
+    void debug_probe_map() {
         uint64_t gs = gs_;
         std::cout << "gs=" << (void*)gs << " map_off=" << layout_.gs_map << std::endl;
         if (!gs || layout_.gs_map < 0) return;
