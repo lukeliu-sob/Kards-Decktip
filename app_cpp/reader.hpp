@@ -240,6 +240,17 @@ struct DamageEntry {
     double time = 0;          // damageTime：同一条的唯一键
 };
 
+// 战斗日志（BP_History_C）的一条：画面左侧战斗日志的数据，整局累计（见 MAINTENANCE.md“战斗日志”）。
+// 只有 id，不读条目里的卡牌快照对象（对方被抽到 / 被开发的牌的快照是隐藏信息）
+struct BattleLogEntry {
+    int32_t idx = 0;                 // 条目序号（从 1 起，按发生顺序）
+    std::string type;                // EntryType：drawcard / choosecard / attack / damage / destroy ...
+    int32_t inst = -1;               // 发起者（InstigatorID）
+    int owner = -1;                  // OwnedByME：1 我方 0 对方 -1 未读到
+    int turn = -1;                   // 第一次读到这条时的回合（接入时已有的为 -1）
+    std::vector<int32_t> affected;   // 受影响的牌（新生成的牌 / 目标）
+};
+
 // ---- 游戏枚举（运行时从 UEnum 对象读出，--diag-enums 可复核）--------------
 // ESideEnum:         0 NotAvailable, 1 left, 2 right
 // ECardLocationEnum: 0 NotAvailable, 1 Deck_Left, 2 Deck_Right, 3 Hand_Left, 4 Hand_Right,
@@ -296,6 +307,8 @@ struct Snapshot {
     int ui_kredits_mine = -1, ui_kredits_enemy = -1;   // BP_Widget_Battle_HUD_C.my/enemyLastKreditVisuals（界面显示的费用）
     std::vector<DamageEntry> damage;     // 场上卡牌显示层当前排队的伤害 / 治疗（含隐藏信息过滤前的全部场上牌）
     bool damage_supported = false;
+    std::vector<BattleLogEntry> battle_log;   // 本局战斗日志（按条目序号升序）；只有 id
+    bool battle_log_supported = false;
     std::string error;         // 空 = 成功
 };
 
@@ -371,10 +384,10 @@ public:
         ++frame_;
         if (!logic_alive() || frame_ - last_logic_scan_ >= LOGIC_RESCAN_FRAMES) find_logic();
         read_match();
-        // 没有生成者字段时，用战斗日志给局内生成的牌补上生成者 id
+        // 战斗日志：每帧增量读；没有生成者字段时，用它给局内生成的牌补上生成者 id
         bool from_log = false;
+        if (hist_) read_history();
         if (layout_.c_spawner < 0 && hist_) {
-            read_history();
             const auto src = history_sources(hist_cache_);
             from_log = !hist_cache_.empty();
             for (Card& c : cards_) {
@@ -395,6 +408,14 @@ public:
         s.revealed_supported = layout_.c_revealed >= 0;
         s.spawner_prop = layout_.c_spawner >= 0 ? layout_.c_spawner_name : from_log ? "battlelog" : "";
         s.spawn_chosen_supported = layout_.c_spawn_chosen >= 0;
+        s.battle_log_supported = hist_ && layout_.h_map >= 0;
+        if (gs_)
+            for (const auto& [idx, h] : hist_cache_) {
+                if (h.type.empty()) continue;
+                BattleLogEntry e{idx, h.type, h.inst, h.owner, h.turn, {}};
+                for (const auto& a : h.affected) e.affected.push_back(a.first);
+                s.battle_log.push_back(std::move(e));
+            }
         // DeckCardIDs 的元素从卡牌表取卡名等字段（同一 id 取第一份，与下面分区一致）。
         // 新生成进牌库的牌（如流星的复制）可能已在 DeckCardIDs 里、但归属方 / 位置还没映射到牌区，所以身材 / 费用也带上
         std::unordered_map<int32_t, const Card*> id2card;
@@ -1663,7 +1684,7 @@ private:
         uint64_t hist_cls = 0;
         bool hist_tried = false;                 // 已尝试解析（类在进入对局后才加载）
         int32_t h_logic = -1, h_log = -1, h_map = -1;
-        int32_t le_size = 0, le_idx = -1, le_inst = -1, le_type = -1;   // F_BattleLog_Instigator_Entry
+        int32_t le_size = 0, le_idx = -1, le_inst = -1, le_type = -1, le_owned = -1;   // F_BattleLog_Instigator_Entry
         int32_t ac_size = 0, ac_card = -1, ac_inst = -1;                // F_BattleLog_AffectedCard
         std::vector<std::string> notes;
     };
@@ -1927,7 +1948,8 @@ private:
                 return true;
             };
             fields("F_BattleLog_Instigator_Entry", L.le_size,
-                   {{"BattleLogInstigatorEntryIndex", &L.le_idx}, {"InstigatorID", &L.le_inst}, {"EntryType", &L.le_type}});
+                   {{"BattleLogInstigatorEntryIndex", &L.le_idx}, {"InstigatorID", &L.le_inst}, {"EntryType", &L.le_type},
+                    {"OwnedByME", &L.le_owned}});
             fields("F_BattleLog_AffectedCard", L.ac_size, {{"cardID", &L.ac_card}, {"InstigatorID", &L.ac_inst}});
         } catch (const ReaderError&) {}
         const bool ok = L.h_logic >= 0 && L.h_log >= 0 && L.h_map >= 0 && L.le_size > 0 && L.le_idx >= 0 && L.le_type >= 0
@@ -1941,7 +1963,8 @@ private:
 public:
     // 战斗日志条目：类型 + 受影响的牌 {cardID, InstigatorID}。按条目序号缓存；最近的几条每帧重读、全部每 20 帧重读
     // （选择 / 开发的结果可能晚几帧才写进条目）。turn = 第一次读到这条时的回合（接入时已有的为 -1）
-    struct HistEntry { std::string type; std::vector<std::pair<int32_t, int32_t>> affected; int turn = -1; };
+    struct HistEntry { std::string type; std::vector<std::pair<int32_t, int32_t>> affected; int turn = -1;
+                       int32_t inst = -1; int owner = -1; };   // inst / owner：条目的发起者、OwnedByME（1 我方 0 对方）
     const std::map<int32_t, HistEntry>& history_entries() const { return hist_cache_; }
 private:
     void read_history() {
@@ -1969,6 +1992,8 @@ private:
                         const bool fresh = it == hist_cache_.end();
                         HistEntry& h = hist_cache_[idx];
                         h.type = t;
+                        if (L.le_inst >= 0) memcpy(&h.inst, e + L.le_inst, 4);
+                        if (L.le_owned >= 0) h.owner = e[L.le_owned] ? 1 : 0;
                         if (fresh) h.turn = first ? -1 : turn_;
                     }
             }

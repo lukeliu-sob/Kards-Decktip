@@ -200,7 +200,7 @@ inline constexpr UpgradeSource kUpgradeSources[];    // {id, delta, faction, res
 ### `matches/<开始时间>.jsonl`（`MatchRecorder`，`--no-record` 关闭）
 
 每行一个事件对象，以 `MatchRecorder::head` 写出的 `{"type":"…","t":<距开局秒数，两位小数>,"turn":N` 开头。事件类型：
-`header` / `turn` / `move` / `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `gap` / `footer`，
+`header` / `turn` / `move` / `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `footer`，
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。
 
 ### `overlay.ini`（悬浮窗位置与开关，`ov_save` / `ov_load`）

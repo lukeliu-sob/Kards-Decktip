@@ -272,6 +272,14 @@ Kards-Decktip/
     指令 / 反制进弃牌堆）/ discard / discard_from_deck / advance / retreat / destroyed / to_hand / to_deck / from_deck /
     created / removed /
     mulligan_return / mulligan_draw（调度换牌：退回与换上可能相差一帧，按张数配对）。
+    `destroyed` 是被效果消灭（战斗日志里有 destroy / multipledestroy 条目）时带 `destroyed_by`（消灭者 id）与
+    `destroyed_by_card` / `destroyed_by_zh`（玩家看得到时）；战斗中阵亡没有这类条目。
+  - `log`：游戏战斗日志（画面左侧）的一条，结果稳定约 1 秒后输出，之后再变就再输出一条带 `revised: true` 的。
+    `idx`（条目序号）、`kind`（`EntryType`，如 drawcard / choosecard / customability / abilitybuff / attack / damage /
+    multipletargets / destroy / multipledestroy / move / gainattack / gaindefense / operation / playfromhand-location /
+    AddToBattleLog）、`side`（me / opp）、`inst` + `card` / `zh`（发起者）、`affected`（`[{id, card, zh}]`，受影响的牌）。
+    卡名只给玩家看得到的牌：对方被效果抽到 / 开发到、仍在手里的牌只有 id。接入前已有的条目带 `pre_attach: true`、`turn` 为 -1。
+    游戏只把部分动作记进这个日志（普通抽牌、部分出牌不记），完整的动作仍以 `move` / `attack` 为准。
   - `attack`：单位攻击（`attackCountThisTurn` 增加）。闪击单位打出当帧就攻击时带 `just_played: true`，
     排在它的打出事件之后。`target`：hq / unit / null。`by` 说明目标怎么得到：
     current_target（我方攻击时游戏的 `CurrentTarget`）、hq_damage（同帧对方总部受伤）、destroyed（同帧唯一被摧毁的

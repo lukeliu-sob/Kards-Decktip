@@ -70,7 +70,7 @@ app_cpp/
 | 兜底偏移常量 | `CARD_*`, `GS_*`, `LOGIC_LOCAL_SIDE` | 反射失败时使用 |
 | 数据结构 | `Card`, `ZoneCard`, `Zone`, `DamageEntry`, `Snapshot`, `ZONE_*`, `map_card_zone` | 见 DATA_STRUCTURES.md 第 1 节 |
 | `class Reader` 公有 | `attach(pid)`, `detach()`, `take_snapshot()`, `last_read_error()`, `layout_report()`, `diag_*()`, `dump_card_data()` | `attach` 失败抛 `ReaderError` |
-| `class Reader` 私有 | `read`/`u64`/`i32`/`u8`, `find_main_module`, `validate_remote_pe`, `gate_remote_hash`, `locate_by_signature`, `fname`, `uobject`, `for_each_object`, `class_of`, `find_class`, `is_instance_of`, `for_each_property`, `find_property`, `Layout`, `resolve_layout`, `resolve_spawner`, `resolve_history` / `read_history` / `history_sources`（战斗日志 → 生成者）, `find_logic`, `read_match`, `read_battle_state`, `read_board_damage`, `scan_board_cards` | 读取管线 |
+| `class Reader` 私有 | `read`/`u64`/`i32`/`u8`, `find_main_module`, `validate_remote_pe`, `gate_remote_hash`, `locate_by_signature`, `fname`, `uobject`, `for_each_object`, `class_of`, `find_class`, `is_instance_of`, `for_each_property`, `find_property`, `Layout`, `resolve_layout`, `resolve_spawner`, `resolve_history` / `read_history` / `history_sources`（战斗日志 → 生成者，整份日志进 `Snapshot.battle_log`）, `find_logic`, `read_match`, `read_battle_state`, `read_board_damage`, `scan_board_cards` | 读取管线 |
 
 `attach()`：枚举进程 → `OpenProcess(VM_READ|QUERY)` → 找主模块 → 校验远程 PE → 磁盘 EXE 哈希比对
 （未知 → `locate_by_signature`）→ `resolve_layout()`（反射所有属性偏移，失败的保留常量 / -1）→ `find_logic()`。
@@ -91,7 +91,7 @@ app_cpp/
 | `// ---- match tracker` | `Origin`, `DeckEntry`, `PlayedCopy`, `PlayedGroup`, `KnownSection`, `KnownWhy`, `KnownRow`, `GenHow`, `GenHint`, `is_hq_card`, 亡计解析 `own_deathrattle` / `granted_deathrattle` / `kDrGrantCards` / `dr_grant_card` / `is_unit_detail`, `MatchTracker`（`reset`, `track_deaths`, `attribute`, `forecast_source`, `track_converts`, `track_grave`, `align_by_order`, `resolve_my_sources`, `origin_of`, `update`） | 跨帧记牌（含被消灭单位与授予的亡计） |
 | `// ---- states` | `HoverInfo`, `AppState`, 全局 `g`, `g_hwnd`, `g_tip` | UI 线程与轮询线程共享的状态 |
 | `// ---- snapshot io` | `g_live_dir`, `g_assets_dir`, `unix_ms`, `write_status_snapshot`, `write_snapshot` | `live/snapshot.json` |
-| `// ---- match recorder` | `MatchRecorder`（`begin`, `update`, `finish`, `on_disconnect`, `emit`, 费用推算 `kredit_lines` / `slots_for` / `spend_play`）, 全局 `g_rec` | 对局记录 JSONL |
+| `// ---- match recorder` | `MatchRecorder`（`begin`, `update`, `finish`, `on_disconnect`, `emit`, 费用推算 `kredit_lines` / `slots_for` / `spend_play`, 战斗日志 `log_events` / `log_destroyer`）, 全局 `g_rec` | 对局记录 JSONL |
 | `fill_demo` | | `--demo` 合成数据（逐步喂给 `DeckWatch` → `make_tracker_view` → `tracker.update`） |
 | `// ---- poll thread` | `poll_loop` | 后台读取循环 |
 | `// ---- rendering` / `// ---- UI 风格` | `exe_dir`, `namespace ui`（配色常量）, `ButtonId`, `g_buttons`, `g_mouse`, `g_scale`, `g_topmost`, `g_overlay_on`, 绘图原语 `fill_round` / `text` / `pill` / `tag` / `card_tile` / `panel` / `list_row` / `add_button`, 文本工具 `card_label` / `card_tip` / `weather_options_label` | GDI+ 自绘原语，主窗口与悬浮窗共用 |

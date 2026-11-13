@@ -513,6 +513,7 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
         // 菜单 / 卡组编辑器里残留的 BaseCardObject 不属于任何对局
         for (auto& side : s.zones) for (auto& z : side) z.clear();
         s.deck_ids_left.clear(); s.deck_ids_right.clear();
+        s.battle_log.clear();
         v.opp_deck_count = 0;
         return v;
     }
@@ -1067,12 +1068,39 @@ struct MatchTracker {
                 for (int loc : {LOC_HQ, LOC_FRONT, LOC_GRAVE}) for (const auto& c : s.zones[side][loc]) if (c.id == id) return side;
             return -1;
         };
+        // 战斗日志：授予亡计的牌都用 CustomAbilityAdd 给目标加能力，记成一条 customability（发起者 = 授予的牌，
+        // 受影响的牌 = 获得能力的单位）。比 CurrentTarget 可靠（对方出牌没有 CurrentTarget）
+        auto log_targets = [&](int32_t src_id) {
+            std::vector<int32_t> out;
+            for (const auto& e : s.battle_log)
+                if (e.type == "customability" && e.inst == src_id)
+                    for (int32_t a : e.affected) if (a != src_id) out.push_back(a);
+            return out;
+        };
+        // 接入前就打出的授予（日志整局累计）：接入那一帧按日志补上。之后又回到手牌 / 牌库的单位无从得知，可能偏多
+        if (frame == 1)
+            for (const auto& e : s.battle_log) {
+                if (e.type != "customability" || e.turn >= 0) continue;
+                auto nm = v.visible_names.find(e.inst);
+                const DrGrantCard* gc = nm != v.visible_names.end() ? dr_grant_card(nm->second) : nullptr;
+                if (!gc || gc->kind == DRG_STRIP || gc->kind == DRG_GEN_ZERO) continue;
+                for (int32_t a : e.affected)
+                    if (a != e.inst) dr_grants[a].push_back({nm->second, -1, gc->kind == DRG_TWICE, gc->nation});
+            }
         for (auto it = dr_pending.begin(); it != dr_pending.end();) {
             int32_t tgt = -1;
             for (int loc : {LOC_GRAVE, LOC_HQ, LOC_FRONT})
                 for (const auto& c : s.zones[it->side][loc]) if (c.id == it->src_id && c.target > 0) tgt = c.target;
             const DrGrantCard* gc = dr_grant_card(it->src);
-            if (tgt > 0 && gc) {
+            const std::vector<int32_t> lt = gc && gc->kind != DRG_STRIP ? log_targets(it->src_id) : std::vector<int32_t>{};
+            if (!lt.empty()) {
+                const DrGrant gr{it->src, it->turn, false, gc->nation};
+                for (int32_t t : lt) {
+                    dr_grants[t].push_back(gr);
+                    for (auto& du : dead) if (du.id == t && du.turn >= it->turn) du.grants.push_back(gr);
+                }
+                it = dr_pending.erase(it);
+            } else if (tgt > 0 && gc) {
                 if (gc->kind == DRG_STRIP) {
                     int o = owner_of(tgt);
                     if (o >= 0 && o != it->side) { dr_stripped.insert(tgt); dr_grants.erase(tgt); }
@@ -1913,6 +1941,11 @@ struct MatchRecorder {
     std::set<int32_t> attacked_turn;           // 本回合已记过攻击的牌（反击推断不重复）
     std::map<int32_t, int32_t> inferred_turn;  // 本回合由反击推断出的攻击：攻击者 → 目标（真实计数随后到达时不重复记）
     int hq_pending[2] = {0, 0};                // 总部已受伤（HQ_DamagedThisTurn 增量）但显示层血量条目还没到的部分
+    // 战斗日志条目（log 事件）：条目序号 → {签名, 连续不变的帧数}；签名稳定 LOG_SETTLE 帧才输出（开发结果可能晚几帧写入），
+    // 之后再变化就再输出一次（revised）
+    struct LogSeen { std::string sig; int stable = 0; std::string out; };
+    std::map<int32_t, LogSeen> log_seen;
+    static const int LOG_SETTLE = 4;
     static bool is_unit_card(const std::string& name) {
         if (const CardDetail* d = detail_of(name)) return d->type[0] && strcmp(d->type, "指令") && strcmp(d->type, "反制");
         return name.rfind("card_unit_", 0) == 0;
@@ -2069,7 +2102,7 @@ struct MatchRecorder {
         prev_op = s.op_kredits_spent;
         for (int k = 0; k < 2; ++k) { ui_last[k] = -2; ui_stable[k] = 0; hq_hp[k] = -1; ui_at_edge[k] = -2; }
         frames_since_edge = 0; hp_now.clear(); dmg_seen.clear(); inferred_turn.clear(); attacked_turn.clear();
-        hq_pending[0] = hq_pending[1] = 0;
+        hq_pending[0] = hq_pending[1] = 0; log_seen.clear();
         for (const auto& e : s.damage) { int64_t tb; memcpy(&tb, &e.time, 8); dmg_seen.insert({e.id, tb}); }   // 接入前的不补记
         if (s.turn >= 1) {
             for (int k = 0; k < 2; ++k) kr_slots[k] = slots_for(k, s.turn, v);
@@ -2356,6 +2389,43 @@ struct MatchRecorder {
         else if (now - disc_ms > DISCONNECT_GRACE_MS) { finish("disconnected", tr); closed = false; key = 0; }
     }
 
+    // 战斗日志里最后一条消灭了 id 的条目（destroy / multipledestroy）的发起者；-1 = 没有（战斗中阵亡不记这类条目）
+    static int32_t log_destroyer(const Snapshot& s, int32_t id) {
+        for (auto it = s.battle_log.rbegin(); it != s.battle_log.rend(); ++it)
+            if ((it->type == "destroy" || it->type == "multipledestroy") && it->inst > 0 && it->inst != id
+                && std::find(it->affected.begin(), it->affected.end(), id) != it->affected.end())
+                return it->inst;
+        return -1;
+    }
+    // 战斗日志 → log 事件。卡名只取玩家看得到的（visible_target：公开区 / 我方 / 曾公开的对方牌），
+    // 对方被抽到 / 被开发、仍在隐藏区的牌只给 id
+    void log_events(const TrackerView& v) {
+        for (const auto& e : v.s.battle_log) {
+            std::string sig = e.type + "|" + std::to_string(e.inst);
+            for (int32_t a : e.affected) sig += "," + std::to_string(a);
+            LogSeen& ls = log_seen[e.idx];
+            if (ls.sig != sig) { ls.sig = sig; ls.stable = 0; }
+            if (++ls.stable < LOG_SETTLE || ls.out == sig) continue;
+            const bool revised = !ls.out.empty();
+            ls.out = sig;
+            auto card = [&](int32_t id) {
+                std::string n = visible_target(state, id);
+                return std::string(",\"card\":") + qs(n) + ",\"zh\":" + qs(zh_of(n));
+            };
+            std::ostringstream o;
+            o << head("log", e.turn) << ",\"idx\":" << e.idx << ",\"kind\":" << qs(e.type)
+              << ",\"side\":" << qs(e.owner == 1 ? "me" : e.owner == 0 ? "opp" : "") << ",\"inst\":" << e.inst << card(e.inst)
+              << ",\"affected\":[";
+            for (size_t k = 0; k < e.affected.size(); ++k)
+                o << (k ? "," : "") << "{\"id\":" << e.affected[k] << card(e.affected[k]) << "}";
+            o << "]";
+            if (e.turn < 0) o << ",\"pre_attach\":true";
+            if (revised) o << ",\"revised\":true";
+            o << "}";
+            emit(o.str());
+        }
+    }
+
     void update(const TrackerView& v, const MatchTracker& tr) {
         if (!enabled) return;
         const Snapshot& s = v.s;
@@ -2417,6 +2487,14 @@ struct MatchRecorder {
                 int32_t tg = ci != cur.end() ? ci->second.target : -1;
                 std::string tn = visible_target(cur, tg);
                 if (!tn.empty()) o << ",\"target_id\":" << tg << ",\"target_card\":" << qs(tn) << ",\"target_zh\":" << qs(zh_of(tn));
+            }
+            if (to == LOC_GRAVE && (from == LOC_HQ || from == LOC_FRONT)) {   // 被效果消灭：战斗日志里消灭它的牌
+                int32_t by = log_destroyer(s, id);
+                std::string bn = visible_target(cur, by);
+                if (by > 0) {
+                    o << ",\"destroyed_by\":" << by;
+                    if (!bn.empty()) o << ",\"destroyed_by_card\":" << qs(bn) << ",\"destroyed_by_zh\":" << qs(zh_of(bn));
+                }
             }
             o << ",\"origin\":\"" << origin_of(tr, side, id) << "\"";
             if (id_generated(id)) o << ",\"gen_turn\":" << id_gen_turn(id);
@@ -2485,6 +2563,7 @@ struct MatchRecorder {
                 if (it != state.end()) c.name = it->second.name;
             }
         state = std::move(cur);
+        log_events(v);
         // 对方明牌（情报 / 揭示）
         auto reveal = [&](const std::vector<KnownCard>& ks, int loc) {
             for (const auto& kc : ks) {
@@ -6557,6 +6636,32 @@ int wmain(int argc, wchar_t** argv) {
                 check(me.from_turn == 5 && me.rows.empty() && uprising_info(dv, dt).total == 2, "73rd: window moves; uprising stays");
             }
 
+            // ---- 授予亡计的目标：战斗日志的 customability 条目（对方出牌没有 CurrentTarget）/ 接入前的授予 ----
+            {
+                MatchTracker gt;
+                Snapshot q; q.local_side = 1; q.match_key = 0x11; q.turn = 4;
+                q.zones[0][LOC_HQ] = {{50, "card_unit_106th_infantry_regiment", 0, true}};
+                q.zones[1][LOC_HQ] = {{300, "card_unit_573rd_rifles", 0, true}};
+                q.zones[1][LOC_GRAVE] = {{71, "card_event_greater_purpose", 0, true}};
+                q.battle_log = {{1, "customability", 71, 1, -1, {300}}};               // 接入前我方远大目标给了 300
+                auto gstep = [&] { TrackerView w = make_tracker_view(q, TOP_FRONT); gt.update(w); };
+                gstep();
+                auto has_grant = [&](int32_t id, const char* src, int turn) {
+                    auto it = gt.dr_grants.find(id);
+                    if (it == gt.dr_grants.end()) return false;
+                    for (const auto& g : it->second) if (g.src == src && g.turn == turn) return true;
+                    return false;
+                };
+                check(has_grant(300, "card_event_greater_purpose", -1), "deathrattle grant before attach recovered from the battle log");
+                q.zones[0][LOC_GRAVE] = {{70, "card_event_persian_corridor", 0, true}};     // 对方波斯走廊：没有 CurrentTarget
+                gstep();
+                q.battle_log.push_back({2, "customability", 70, 0, 4, {50}});               // 日志晚一帧写入
+                gstep();
+                for (int k = 0; k < 16; ++k) gstep();
+                check(has_grant(50, "card_event_persian_corridor", 4) && gt.dr_unresolved.empty(),
+                      "targeted grant (opp, no CurrentTarget) resolved from the battle log");
+            }
+
             // ---- 上一个阵亡 / 乌拉尔工厂 · 红色旗帜 ----
             {
                 MatchTracker ut;
@@ -7850,6 +7955,42 @@ int wmain(int argc, wchar_t** argv) {
                 check(all2.find("\"reason\":\"disconnected\"") != std::string::npos
                       && all2.find("\"type\":\"header\"") != all2.rfind("\"type\":\"header\""),
                       "recorder: reconnect into another match -> footer disconnected, new header");
+            }
+            // ---- 战斗日志 → 对局记录 log 事件：对方被抽到的牌只给 id；被效果消灭的单位记消灭者 ----
+            {
+                MatchTracker lt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 1; q.match_key = 0x10; q.turn = 3; q.deck_left = 5; q.deck_right = 5;
+                q.deck_ids_left = deck_of(1, 5); q.deck_ids_right = deck_of(500, 5);
+                q.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}};
+                q.zones[0][LOC_FRONT] = {{40, "card_unit_opp_tank", 0, true}};
+                q.zones[0][LOC_GRAVE] = {{17, "card_event_minor_nation_conquest", 0, true}};
+                q.zones[0][LOC_HAND] = {{30, "card_secret_drawn", 0, false}};
+                q.zones[1][LOC_HQ] = {{99, "card_location_london", 0, true}, {70, "card_unit_mine", 1, true}};
+                q.zones[1][LOC_GRAVE] = {{71, "card_event_corps_command", 0, true}};
+                q.battle_log_supported = true;
+                q.battle_log = {{1, "drawcard", 17, 0, 3, {30}}, {2, "choosecard", 70, 1, 3, {}}};
+                auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); lt.update(rv); rec.update(rv, lt); };
+                step(); step();
+                q.battle_log[1].affected = {3001};                            // 开发结果晚两帧写入
+                q.zones[1][LOC_HAND] = {{3001, "card_event_blast", 0, true}};
+                step();
+                q.battle_log.push_back({3, "destroy", 71, 1, 3, {40}});       // 我方指令消灭对方 40
+                q.zones[0][LOC_FRONT].clear();
+                q.zones[0][LOC_GRAVE].push_back({40, "card_unit_opp_tank", 1, true});
+                for (int k = 0; k < 6; ++k) step();
+                std::string all;
+                for (const auto& l : lines) all += l + "\n";
+                auto has = [&](const std::string& t) { return all.find(t) != std::string::npos; };
+                auto count = [&](const std::string& t) { size_t n = 0, p = 0; while ((p = all.find(t, p)) != std::string::npos) { ++n; ++p; } return n; };
+                check(has("\"kind\":\"drawcard\",\"side\":\"opp\",\"inst\":17,\"card\":\"card_event_minor_nation_conquest\"")
+                      && has("\"affected\":[{\"id\":30,\"card\":null,\"zh\":null}]") && !has("card_secret_drawn"),
+                      "battle log: opp effect draw -> drawn card id only, never its name");
+                check(count("\"kind\":\"choosecard\"") == 1 && has("{\"id\":3001,\"card\":\"card_event_blast\"") && !has("\"revised\""),
+                      "battle log: entry emitted once after its result settles");
+                check(has("\"action\":\"destroyed\",\"id\":40,") && has("\"destroyed_by\":71,\"destroyed_by_card\":\"card_event_corps_command\""),
+                      "battle log: unit destroyed by an effect records the destroyer");
+                Snapshot off = q; off.local_side = -1;
+                check(make_tracker_view(off).s.battle_log.empty(), "battle log: dropped when not in a match");
             }
             // ---- 不在对局 / 枚举 ----
             Snapshot m; m.local_side = -1;

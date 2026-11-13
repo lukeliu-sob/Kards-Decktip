@@ -178,6 +178,33 @@ MapProperty 的 KeyProp / ValueProp @+0x70 / +0x78。）`EntryType` 实测取值
 重读受影响的牌），对局内生成的牌（id ≥ 1000）取**最早**一条把它列为受影响、发起者不是它自己、类型不是伤害 / 攻击 / 移动 /
 攻防增益 / 消灭 / 行动之类的条目，且该条目第一次读到时的回合是这张牌的生成回合（或下一回合）；结果写进 `Card.spawner`，
 `Snapshot.spawner_prop = "battlelog"`。下游沿用生成者字段的路径：对方只给 id（`opp_spawner`），来源卡名只取玩家见过的。
+整份日志（不含快照）同时以 `Snapshot.battle_log` 传给下游，对局记录写成 `log` 事件。
+
+两局完整日志（约 110 条）核对出的语义（`OwnedByME` 是条目归属方）：
+
+| 类型 | 发起者 → 受影响的牌 | 备注 |
+| --- | --- | --- |
+| `drawcard` | 效果卡 → 加入 / 返回手牌的牌 | 第 46 突击队的 BLAST / 计划、计划抽牌、小国征服、ANZAC 精神把场上的牌弹回手牌；**普通抽牌不记**。对方的这类条目快照里是对方被抽到的牌（隐藏信息） |
+| `choosecard` | 开发卡 → 开发得到的牌 | 一段一条；结果可能晚几帧写入 |
+| `customability` | 能力的发起者 → 获得能力的牌 | 卡牌蓝图调 `CustomAbilityAdd` 时记（争夺学说 → 总部、巨人计算机 → 洗入的复制）；部分条目受影响列表为空。授予亡计的牌（远大目标、惩戒、丛林战、波斯走廊、大和号……）都用它，记牌器据此认授予目标 |
+| `abilitybuff` | 能力的发起者 → 新牌 | `SpawnCardOnBattlefield`（HMS 光辉号的剑鱼） |
+| `attack` | 攻击者 → 被攻击的单位 / 总部 | 不是每次攻击都记成 attack：有的攻击只出现一条 `damage`（攻击者 → 目标）加一条反击 `damage` |
+| `multipletargets` | 攻击者 → 多个目标 | 带溅射的攻击 |
+| `damage` | 伤害来源 → 受伤的牌 | 指令伤害、反击伤害都记 |
+| `destroy` / `multipledestroy` | 消灭效果 → 被消灭的单位 | 战斗中阵亡不记 |
+| `gainattack` / `gaindefense` | 增益来源 → 目标 | 总部加防也是 gaindefense |
+| `move` | 单位自己，受影响列表多为空 | |
+| `operation` | 单位自己 | |
+| `playfromhand-location` | 打出的牌，受影响列表为空 | 只有部分出牌记这条 |
+| `AddToBattleLog` | 牌自己 | 反制等 |
+
+日志不是完整的动作记录（普通抽牌、部分出牌、部分攻击不单独记），只能当“效果关系”的精确来源，不能替代逐帧的牌区比对。
+卡牌蓝图调用的函数（`card_data.json` 的 `names`）与条目类型的对应：`DrawCardsFromDeckBySide` / `DrawSpecificCardFromDeckBySide` /
+`SpawnCardInHandBySide` → drawcard，`selectCardToDraw` → choosecard，`CustomAbilityAdd` → customability，
+`SpawnCardOnBattlefield` → abilitybuff，`DestroyCard` → destroy，`DamageCard` → damage，`ChangeAttack` / `ChangeDefense` →
+gainattack / gaindefense，`AddToBattleLog` → AddToBattleLog（卡牌自己写）。类型字符串不在卡牌字节码里（在对局逻辑蓝图里写）。
+`ConvertCard`（25 张）、`DiscardCardFromHand` 等弃牌函数、战争财的 `TriggerDestruction` 在样本里没出现，记成什么类型未知；
+转换如果记了条目，新牌会被 `history_sources` 的通用规则归到执行转换的卡。
 
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
 

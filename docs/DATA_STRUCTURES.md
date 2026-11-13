@@ -68,6 +68,13 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 `BP_BoardCard_C` 伤害队列里的一条：`id`（受伤的牌）、`amount`、`heal`（bPositive，不可靠）、`new_value`（结算后血量）、
 `attacker`、`kind`（"damage" / "gain" / "set"）、`shock`、`time`（同一条的唯一键）。约 5 秒后从游戏里清空。
 
+### `BattleLogEntry`
+
+战斗日志（`BP_History_C`）的一条：`idx`（条目序号，从 1 起）、`type`（`EntryType`）、`inst`（发起者 id）、
+`owner`（`OwnedByME`：1 我方 0 对方 -1 未读到）、`turn`（第一次读到时的回合，接入时已有的为 -1）、`affected`（受影响的牌 id）。
+只有 id：条目里的卡牌快照对象不读（对方被抽到 / 被开发的牌的快照是隐藏信息）。`make_tracker_view` 原样保留 id
+（与 `opp_hand_ids` / `opp_spawner` 同级），不在对局时清空；卡名一律由下游按可见性另取。
+
 ### `Snapshot`
 
 | 字段 | 说明 |
@@ -86,6 +93,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `hq_damaged_turn[2]`, `fatigue[2]`, `destroyed[2]`, `op_kredits_spent`, `slots_lost[2]` | 战斗 / 费用字段 |
 | `ui_kredits_mine`, `ui_kredits_enemy` | HUD 显示的费用（真值，但有 2~4 秒动画延迟） |
 | `damage` | 当前伤害队列（全部场上牌） |
+| `battle_log`, `battle_log_supported` | 本局战斗日志（`BattleLogEntry`，按序号升序）；`supported` = 找到当前局的 `BP_History_C` 且布局反射成功 |
 | `error` | 非空 = 本帧失败（`poll_loop` 在 `ReaderError` 时也会写这里） |
 
 ## 2. 隔离层（main.cpp `// ---- tracker filter`）
@@ -159,7 +167,8 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `gv_prev`, `gv_grave`, `gv_missing`, `gv_gone` | 坟场（`track_grave`，只在稳定帧更新）：上一帧每个 id 的位置 `GvLoc{side, loc, name}`（对方隐藏区的牌 `name` 取 `known_name`，不认得为空）；进弃牌区的 id → `GvRec{side, from, name, turn, frame}`（`from` = 进入前所在区，-1 未知；`turn` -1 = 接入前）；不在任何区的 id 先进 `gv_missing`，`GV_GONE_FRAMES`（4）帧后进 `gv_gone`，重新出现即删除 |
 | `intel_obs`, `intel` | 对方牌库情报（`track_intel`）：我方打出巨人计算机 / 直布罗陀巨岩的一次出牌一条观察 `IntelObs{src, turn, deck, copies}`（`deck` = 当时对方牌库的 id，`copies` = 我方复制 id → 卡名；复制按 `my_src` 认，巨人计算机只认指令，直布罗陀巨岩按 id 顺序取每次出牌的第 1 张，且须是我方在该回合打出的）。`intel` 每帧重算 `IntelRow{name, src, turn, n, exact}`：`n` = 复制张数 − 当时在库、后来认出是同名的 id 数，且不超过当时在库、现在仍在库且卡名未知的 id 数；同名跨观察取最大 |
 | `ops`, `ops_prev`, `ops_unsure` | 我方场上豹式坦克 A 型 防磁装甲型的本局行动次数（`track_ops`：移至前线 + 攻击次数增量；回到手牌 / 牌库清零），乌拉尔类卡牌用它算目标花费 |
-| `dr_grants`, `dr_stripped`, `dr_board_prev`, `dr_pending`, `dr_unresolved`, `dr_gen_zero` | 本局授予的亡计（`DrGrant{src, turn, twice, nation}`，按 `kDrGrantCards` 登记）；从场上回到手牌 / 牌库时清除。指定目标的授予等打出牌的 `target`，约 3 秒读不到记入 `dr_unresolved`。`track_deaths` 每帧更新 |
+| `dr_grants`, `dr_stripped`, `dr_board_prev`, `dr_pending`, `dr_unresolved`, `dr_gen_zero` | 本局授予的亡计（`DrGrant{src, turn, twice, nation}`，按 `kDrGrantCards` 登记）；从场上回到手牌 / 牌库时清除。指定目标的授予优先取战斗日志里该牌的 `customability` 条目的受影响单位，其次等打出牌的 `target`，约 3 秒都读不到记入 `dr_unresolved`；
+接入那一帧按日志补上接入前的授予（`turn = -1`）。`track_deaths` 每帧更新 |
 
 `Origin`：`ORIGIN_UNKNOWN` 0 · `ORIGIN_DECK` 1 · `ORIGIN_DECK_GUESS` 2（中途接入、基线不精确）· `ORIGIN_GENERATED` 3；`origin_of(id)` 主要看 id 规则。
 
