@@ -239,6 +239,37 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 `header` / `turn` / `move` / `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `footer`，
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。
 
+### `arena/<方案名>.json`（竞技场评分方案，`arena_save` / `arena_open_set`；导入 / 导出同一格式）
+
+**完整格式、张数上限、导入规则与方案的存放位置见 [ARENA_RATINGS.md](ARENA_RATINGS.md)（单独成文，便于外部工具迁移）**；
+这里只记实现相关的部分。用户方案在 `live/arena/`，内置方案（只读）在 `assets/arena_ratings/`（`g_arena_builtin_dir`）；
+当前方案与快速评分开关存在 `live/arena.ini`（`[arena] set / set_builtin / quick`）。
+
+竞技场卡池 json（`assets/arena_pool.json`）的格式，每张卡多一个 `ratings`：
+
+```json
+{
+ "meta": {"total": 936, "rated": 2, "source": "KardsTip V2.13 竞技场评分", "format": "..."},
+ "cards": [
+  {"id": "card_event_aans", "name": "新西兰陆军护理队", "rarity": "Limited", "nations": ["anzac"],
+   "ratings": [{"range": [1, 1], "rating": 8.5}, {"range": [2, 3], "rating": 5}]},
+  {"id": "card_event_a_few_good_men", "name": "好人寥寥", "rarity": "Elite", "nations": ["usa"], "ratings": []}
+ ]
+}
+```
+
+- `ratings[].range = [A, B]`：选到这张卡的第 A~B 张（含两端，1 ≤ A ≤ B ≤ 稀有度上限）时评分为 `rating`（任意数字）。
+  区间按 A 排序；允许重叠（界面提示，`arena_rating_of` 取靠前的区间）。每张卡最多 8 个区间。
+- 写出（`arena_json`）：卡池里每张卡一行（按内部名排序，没评分的 `ratings` 为 `[]`），`rarity` / `nations` 取自 `kDraftPool`；
+  不在当前卡池但有评分的卡排在后面，只有 `id` / `name` / `ratings`。先写 `.tmp` 再替换。
+- 读入（`arena_parse`）：根是对象（取 `cards`）或直接是数组；按 `id` 认卡，没有 `id` 时按 `name`（卡池内唯一的中文卡名）；
+  没有 `ratings` 字段的卡跳过（不改本地），`ratings: []` = 这张卡没有评分。`range` 也可以是单个数字（= `[A, A]`），
+  键名也接受 `rage`，省略 = 不区分张数；不合规的区间（非整数、A > B、`rating` 不是数字）跳过，起点超出稀有度上限的跳过、
+  终点超出的截断，分别计数。可带 UTF-8 BOM。
+- 导入（合并）只覆盖文件里 `ratings` 非空的卡；导入（替换）先清空。导入前把当前方案文件复制为 `<方案名>.json.bak`；
+  打开方案时读坏的文件复制为 `<方案名>.json.broken`，并停止自动保存（`g_arena_loaded = false`），直到导入一份。
+  `--arena-test` 在临时目录里读写（结束删掉）；`--render-png ... arena`（`g_arena_persist = false`）不读写任何文件。
+
 ### `overlay.ini`（悬浮窗位置与开关，`ov_save` / `ov_load`）
 
 ```ini

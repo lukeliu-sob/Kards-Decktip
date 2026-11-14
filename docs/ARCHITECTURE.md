@@ -94,6 +94,7 @@ app_cpp/
 | `// ---- snapshot io` | `g_live_dir`, `g_assets_dir`, `unix_ms`, `write_status_snapshot`, `write_snapshot` | `live/snapshot.json` |
 | `// ---- match recorder` | `MatchRecorder`（`begin`, `update`, `finish`, `on_disconnect`, `emit`, 费用推算 `kredit_lines` / `slots_for` / `spend_play`, 战斗日志 `log_events` / `log_destroyer`）, 全局 `g_rec` | 对局记录 JSONL |
 | `fill_demo` | | `--demo` 合成数据（逐步喂给 `DeckWatch` → `make_tracker_view` → `tracker.update`） |
+| `// ---- arena ratings` | `ArenaRange` / `ArenaRatings` / `g_arena`, `kNationKeys` / `kRarityKeys`, 张数上限 `kRarityMaxCopies` / `arena_max_copies`, `arena_is_flat`（不区分张数）, `g_arena_quick` / `arena_quick_save`（`live/arena.ini`）, `arena_overlap`, `arena_rating_of`（第 n 张的评分，选卡提示用）, 最小 JSON 解析 `JVal` / `json_parse` / `json_escape`, `arena_parse` / `arena_json`, 评分方案 `ArenaSet` / `g_arena_sets` / `g_arena_set` / `g_arena_set_builtin` / `g_arena_builtin_dir` / `arena_readonly` / `arena_scan_sets` / `arena_open_set` / `arena_switch` / `arena_create_set` / `arena_rename_set` / `arena_delete_set` / `arena_ini_save`, `arena_load` / `arena_save` / `arena_import` / `arena_import_new` / `arena_export`, `g_arena_persist` / `g_arena_recycle` | 竞技场评分的数据与评分方案（用户方案 `live/arena/*.json`、内置只读方案 `assets/arena_ratings/*.json`，格式与位置见 docs/ARENA_RATINGS.md）；仅 UI 线程 |
 | `// ---- poll thread` | `poll_loop` | 后台读取循环 |
 | `// ---- rendering` / `// ---- UI 风格` | `exe_dir`, `namespace ui`（配色常量）, `ButtonId`, `g_buttons`, `g_mouse`, `g_scale`, `g_topmost`, `g_overlay_on`, 绘图原语 `fill_round` / `text` / `pill` / `tag` / `card_tile` / `panel` / `list_row` / `add_button`, 文本工具 `card_label` / `card_tip` / `weather_options_label` | GDI+ 自绘原语，主窗口与悬浮窗共用 |
 | `// ---- 面板滚动` | `PanelId`, `ClickInfo`, `g_clicks`, `g_detail`（详情栈）, `PanelScroll`, `g_scroll[]`, `Scroller`, `draw_detail`, `open_detail` | 面板滚动、卡牌详情层 |
@@ -102,6 +103,7 @@ app_cpp/
 | `save_png` | | 离屏渲染输出 |
 | `// ---- 局内计数（悬浮窗用）` | `opp_ally_info`, `board_threat`, `mine_has` / `opp_played` / `opp_nation`, `UprisingInfo` / `uprising_info`, `active_lr`, `DrSummary` / `deathrattle_summary`, `LastDeadInfo` / `last_dead_info`, `pool_unit` / `upgrade_source` / `upgrade_pool` / `UpgradeInfo` / `upgrade_info` / `upgrade_title`, `unit_type_zh`, 坟场 `GraveCat` / `hq_grant_card` / `GraveInfo` / `grave_info` | 盟国、场攻、起义、步兵第七十三联队、上一个阵亡、乌拉尔类卡牌候选、坟场的汇总 |
 | `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_atk` / `ov_paint_fat`（场攻 / 疲劳）, `ov_small_head`, 三种样式 `ov_frame` / `ov_counter`（计数器）/ `ov_card_begin`（信息卡）/ `ov_list_begin`（列表面板）, `ov_paint_uprising`, `ov_paint_d73` / `ov_d73_measure`（七十三联队）, `ov_paint_last`（上一个阵亡）, `ov_paint_upgrade` / `ov_upgrade_measure`（乌拉尔类卡牌）, `ov_paint_grave` / `ov_grave_h`（坟场）, `ov_paint_intel` / `ov_intel_h`（对方牌库情报）, `ov_paint_counter` / `ov_counter_h`（反制提示）, `kOvCats` / `g_ov_cat` / `draw_overlay_page`（设置页分类栏）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
+| `// ---- 主窗口“竞技场”页` | `ArEdit` / `g_ar_edit`（自绘输入框的焦点与内容）, `g_ar_sel`, 筛选 `g_ar_nation` / `g_ar_rarity` / `g_ar_rated` / `g_ar_search`, `g_ar_list`, `ar_cards`, `ar_field` / `ar_chip`, `draw_arena_page`, `ar_commit` / `ar_begin` / `ar_step`, `arena_char`（`WM_CHAR`）/ `arena_key`（`WM_KEYDOWN`）/ `arena_page_button` | 竞技场页：卡池列表、评分编辑、导入 / 导出 |
 | `// ---- wndproc` | `button_at`, `logical`, `wndproc` | 主窗口消息 |
 | `wmain` | | 命令行分支 → 初始化目录 / GDI+ → 窗口 + 线程 |
 
@@ -123,12 +125,18 @@ app_cpp/
 
 - **主窗口**：无边框、逻辑坐标 × `g_scale`（DPI/96）。`draw` 每帧重建 `g_buttons` / `g_clicks` / `g.hovers`，
   命中测试用这些表（`button_at`、`WM_LBUTTONDOWN` 查 `g_clicks` → `open_detail`）。面板滚动状态在 `g_scroll[PanelId]`，
-  用 `Scroller` 包一段内容。详情层 `draw_detail` 读 `g_detail` 栈顶。
+  用 `Scroller` 包一段内容（每帧开头清掉所有面板的 `frame` / `track`，只有本帧画出的面板接滚轮）。详情层 `draw_detail` 读 `g_detail` 栈顶。
+  侧栏页面 `g_page`：`PAGE_LIVE` / `PAGE_OVERLAY`（`draw_overlay_page`）/ `PAGE_ARENA`（`draw_arena_page`）。
+  竞技场页的输入框是自绘的：点击时 `ar_begin` 设焦点，`WM_CHAR` → `arena_char`，Enter / Tab / Esc → `arena_key`，
+  点任何别处先 `ar_commit`；快速评分的输入框是 `AF_QUICK`（`ar_select` 选中即聚焦，Enter / Tab → `ar_step(1)`）；方案名输入是 `AF_SETNAME`
+  （`g_ar_name_op` 新建 / 复制 / 改名，内容另存 `g_ar_name_buf`，`ar_name_apply` 生效）；内置方案只读由 `arena_readonly` 在
+  `ar_begin` / `arena_page_button` / `arena_save` / `arena_import` 处拦住；滚动在视图里的按钮用 `ar_clip_last_button` 把命中区裁到可视区。
 - **悬浮窗**：`ov_collect`（加锁拷出 `OvData`）→ `ov_layout`（根据游戏客户区算三个窗的屏幕矩形，`fx/fy/fh` 为客户区比例，
   `<0` = 默认）→ `ov_paint`（每窗自己的 32 位预乘 DIB，GDI+ 画在 1920×1080 设计坐标 × `g_ov_k`）→ `ov_present`
   （`UpdateLayeredWindow`）。交互在 `overlay_proc`：拖标题移动、拖底边调高、滚轮、双击复位，结束时 `ov_save`。
 - 改界面后的验证：`--render-png out.png [缩放] [detail]`、`--render-overlay-png out.png [宽 高] [default|custom]`、
-  `--overlay-test`（真实窗口 + 模拟交互），`--bench-draw` 看耗时。
+  `--overlay-test`（真实窗口 + 模拟交互），`--bench-draw` 看耗时。竞技场页：`--render-png out.png 1 arena[-quick][:搜索]`、
+  `--arena-test`（隐藏主窗口 + 窗口消息，ctest 里也跑）。
 
 ## 7. 常见改动的落点
 

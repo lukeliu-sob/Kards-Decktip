@@ -21,6 +21,7 @@
 #include <windowsx.h>
 #include <objbase.h>   
 #include <commctrl.h>
+#include <commdlg.h>
 #include <gdiplus.h>
 #include <shellapi.h>
 #include <dwmapi.h>
@@ -46,6 +47,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "uxtheme.lib")
+#pragma comment(lib, "comdlg32.lib")
 
 using namespace kards;
 using Gdiplus::REAL;
@@ -3412,6 +3414,656 @@ static void fill_demo() {
     g_app.status =L"已连接 · steam 客户端 · PID 4242"; g_app.status_kind = 1;
 }
 
+// ------------------------------------------------------------ arena ratings
+// 竞技场评分（B-030）：给竞技场卡池（kDraftPool）的卡打分，按“这是选到的第几张”分区间：
+//   ratings: [{"range": [A, B], "rating": C}] = 选第 A~B 张（含两端）这张卡时评分为 C。
+// 本地存 live/arena_ratings.json；导入 / 导出同一格式（完整定义见 docs/ARENA_RATINGS.md）：assets/arena_pool.json 的格式
+// （meta + cards[{id, name, rarity, nations}]）每张卡多一个 ratings 字段。导入时按 id 认卡，没有 id 时按中文卡名（卡池内唯一）；
+// 区间键也接受 "rage"；只有 rating 没有 range = 不区分张数（[1, 上限]）。
+// 张数上限按稀有度（arena_max_copies）：精英 1、特殊 2、限定 3、标准 4；所有入口（界面输入、导入、读本地文件）都截到上限内。
+// 仅 UI 线程读写（自检除外）。
+struct ArenaRange { int lo = 1, hi = 1; double rating = 0; };
+using ArenaRatings = std::map<std::string, std::vector<ArenaRange>>;   // 卡牌内部名 → 区间（按 lo 排序）
+static ArenaRatings g_arena;
+static const int ARENA_MAX_RANGES = 8;                                 // 每张卡最多几个区间（界面按钮编号用）
+static const char* const kNationKeys[11] = {"", "germany", "britain", "japan", "soviet", "usa", "france", "italy",
+                                            "poland", "finland", "anzac"};   // EFactionEnum 1..10 = DraftCard.nations 的位
+static const wchar_t* const kNationZh[11] = {L"全部", L"德国", L"英国", L"日本", L"苏联", L"美国", L"法国", L"意大利",
+                                             L"波兰", L"芬兰", L"澳新"};
+static const char* const kRarityKeys[5] = {"", "Standard", "Limited", "Special", "Elite"};   // DraftCard.rarity 1..4
+static const wchar_t* const kRarityZh[5] = {L"全部", L"标准", L"限定", L"特殊", L"精英"};
+static const int kRarityMaxCopies[5] = {4, 4, 3, 2, 1};                // 一副竞技场卡组里同名卡的张数上限（按稀有度）
+// 这张卡最多能选几张：按竞技场卡池里的稀有度；不在卡池（稀有度未知）时按标准卡的 4 张
+static int arena_max_copies(const std::string& id) {
+    const DraftCard* d = draft_of(id);
+    return d && d->rarity >= 1 && d->rarity <= 4 ? kRarityMaxCopies[d->rarity] : kRarityMaxCopies[1];
+}
+// 只有一个区间且覆盖全部张数 = “不区分张数”的评分（快速评分写出的就是这种）
+static bool arena_is_flat(const std::vector<ArenaRange>& v, int maxc) {
+    return v.size() == 1 && v[0].lo == 1 && v[0].hi >= maxc;
+}
+
+static void arena_sort(std::vector<ArenaRange>& v) {
+    std::stable_sort(v.begin(), v.end(), [](const ArenaRange& a, const ArenaRange& b) { return a.lo < b.lo; });
+}
+// 区间有重叠时返回提示（区间本身总是 1 <= lo <= hi <= arena_max_copies）；没问题返回空
+static std::wstring arena_overlap(const std::vector<ArenaRange>& v) {
+    std::vector<ArenaRange> s = v;
+    arena_sort(s);
+    for (size_t k = 1; k < s.size(); ++k)
+        if (s[k].lo <= s[k - 1].hi)
+            return L"区间重叠：第 " + std::to_wstring(s[k].lo) + L" 张同时落在两个区间里（按靠前的区间计分）";
+    return L"";
+}
+// 第 n 张（从 1 起）这张卡的评分；没有覆盖 n 的区间返回 false。选卡提示用
+static bool arena_rating_of(const ArenaRatings& m, const std::string& id, int n, double& out) {
+    auto it = m.find(id);
+    if (it == m.end()) return false;
+    for (const auto& r : it->second) if (n >= r.lo && n <= r.hi) { out = r.rating; return true; }
+    return false;
+}
+static std::string arena_num(double d) {
+    char b[32];
+    snprintf(b, sizeof(b), "%.6g", d);
+    return b;
+}
+
+// ---- 最小 JSON 解析（只用于评分文件）：对象 / 数组 / 字符串（含 \u 转义，转 UTF-8）/ 数字 / true false null
+struct JVal {
+    enum Type { NUL, BOOL, NUM, STR, ARR, OBJ } t = NUL;
+    bool b = false;
+    double n = 0;
+    std::string s;
+    std::vector<JVal> items;          // ARR 的元素；OBJ 的值（与 keys 对应）
+    std::vector<std::string> keys;    // OBJ 的键
+    const JVal* get(const char* k) const {
+        if (t != OBJ) return nullptr;
+        for (size_t i = 0; i < keys.size(); ++i) if (keys[i] == k) return &items[i];
+        return nullptr;
+    }
+};
+struct JParser {
+    const char* p;
+    const char* e;
+    std::string err;
+    int depth = 0;
+    void ws() { while (p < e && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p; }
+    bool fail(const char* what) { if (err.empty()) err = what; return false; }
+    static void put_utf8(std::string& o, uint32_t c) {
+        if (c < 0x80) o += (char)c;
+        else if (c < 0x800) { o += (char)(0xC0 | (c >> 6)); o += (char)(0x80 | (c & 0x3F)); }
+        else if (c < 0x10000) { o += (char)(0xE0 | (c >> 12)); o += (char)(0x80 | ((c >> 6) & 0x3F)); o += (char)(0x80 | (c & 0x3F)); }
+        else { o += (char)(0xF0 | (c >> 18)); o += (char)(0x80 | ((c >> 12) & 0x3F)); o += (char)(0x80 | ((c >> 6) & 0x3F));
+               o += (char)(0x80 | (c & 0x3F)); }
+    }
+    bool hex4(uint32_t& c) {
+        if (e - p < 4) return false;
+        c = 0;
+        for (int k = 0; k < 4; ++k, ++p) {
+            char h = *p;
+            c <<= 4;
+            if (h >= '0' && h <= '9') c |= (uint32_t)(h - '0');
+            else if (h >= 'a' && h <= 'f') c |= (uint32_t)(h - 'a' + 10);
+            else if (h >= 'A' && h <= 'F') c |= (uint32_t)(h - 'A' + 10);
+            else return false;
+        }
+        return true;
+    }
+    bool str(std::string& o) {
+        ++p;   // 开头的引号
+        while (p < e && *p != '"') {
+            if ((unsigned char)*p < 0x20) return fail("字符串里有控制字符");
+            if (*p != '\\') { o += *p++; continue; }
+            if (++p >= e) break;
+            char c = *p++;
+            switch (c) {
+            case '"': o += '"'; break;
+            case '\\': o += '\\'; break;
+            case '/': o += '/'; break;
+            case 'b': o += '\b'; break;
+            case 'f': o += '\f'; break;
+            case 'n': o += '\n'; break;
+            case 'r': o += '\r'; break;
+            case 't': o += '\t'; break;
+            case 'u': {
+                uint32_t u;
+                if (!hex4(u)) return fail("\\u 转义不完整");
+                if (u >= 0xD800 && u < 0xDC00 && e - p >= 6 && p[0] == '\\' && p[1] == 'u') {
+                    const char* save = p;
+                    p += 2;
+                    uint32_t lo;
+                    if (hex4(lo) && lo >= 0xDC00 && lo < 0xE000) u = 0x10000 + ((u - 0xD800) << 10) + (lo - 0xDC00);
+                    else p = save;
+                }
+                put_utf8(o, u);
+                break;
+            }
+            default: return fail("未知的转义字符");
+            }
+        }
+        if (p >= e) return fail("字符串没有结束");
+        ++p;
+        return true;
+    }
+    bool val(JVal& v) {
+        ws();
+        if (p >= e) return fail("内容不完整");
+        if (++depth > 64) return fail("嵌套太深");
+        bool ok = true;
+        if (*p == '{') {
+            v.t = JVal::OBJ;
+            ++p; ws();
+            if (p < e && *p == '}') ++p;
+            else for (;;) {
+                ws();
+                if (p >= e || *p != '"') { ok = fail("对象的键应为字符串"); break; }
+                std::string k;
+                if (!(ok = str(k))) break;
+                ws();
+                if (p >= e || *p != ':') { ok = fail("缺少冒号"); break; }
+                ++p;
+                v.keys.push_back(k);
+                v.items.emplace_back();
+                if (!(ok = val(v.items.back()))) break;
+                ws();
+                if (p < e && *p == ',') { ++p; continue; }
+                if (p < e && *p == '}') { ++p; break; }
+                ok = fail("对象缺少逗号或右花括号");
+                break;
+            }
+        } else if (*p == '[') {
+            v.t = JVal::ARR;
+            ++p; ws();
+            if (p < e && *p == ']') ++p;
+            else for (;;) {
+                v.items.emplace_back();
+                if (!(ok = val(v.items.back()))) break;
+                ws();
+                if (p < e && *p == ',') { ++p; continue; }
+                if (p < e && *p == ']') { ++p; break; }
+                ok = fail("数组缺少逗号或右方括号");
+                break;
+            }
+        } else if (*p == '"') {
+            v.t = JVal::STR;
+            ok = str(v.s);
+        } else if (e - p >= 4 && !strncmp(p, "true", 4)) { v.t = JVal::BOOL; v.b = true; p += 4; }
+        else if (e - p >= 5 && !strncmp(p, "false", 5)) { v.t = JVal::BOOL; p += 5; }
+        else if (e - p >= 4 && !strncmp(p, "null", 4)) { p += 4; }
+        else if (*p == '-' || (*p >= '0' && *p <= '9')) {
+            const char* q = p;
+            while (q < e && (strchr("+-.eE", *q) || (*q >= '0' && *q <= '9'))) ++q;
+            std::string num(p, q);
+            char* end = nullptr;
+            v.t = JVal::NUM;
+            v.n = strtod(num.c_str(), &end);
+            if (!end || *end) ok = fail("数字格式不对");
+            p = q;
+        } else ok = fail("无法识别的内容");
+        --depth;
+        return ok;
+    }
+};
+// 解析整个文本；失败时 err 给出原因和大致位置
+static bool json_parse(const std::string& text, JVal& out, std::string& err) {
+    const char* b = text.data();
+    const char* e = b + text.size();
+    if (e - b >= 3 && (unsigned char)b[0] == 0xEF && (unsigned char)b[1] == 0xBB && (unsigned char)b[2] == 0xBF) b += 3;
+    JParser ps{b, e};
+    bool ok = ps.val(out);
+    if (ok) { ps.ws(); if (ps.p != e) ok = ps.fail("末尾有多余内容"); }
+    if (!ok) {
+        int line = 1;
+        for (const char* q = b; q < ps.p && q < e; ++q) line += *q == '\n';
+        err = ps.err + "（第 " + std::to_string(line) + " 行附近）";
+    }
+    return ok;
+}
+static void json_escape(std::string& o, const std::string& s) {
+    o += '"';
+    for (unsigned char c : s) {
+        if (c == '"') o += "\\\"";
+        else if (c == '\\') o += "\\\\";
+        else if (c == '\n') o += "\\n";
+        else if (c == '\r') o += "\\r";
+        else if (c == '\t') o += "\\t";
+        else if (c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); o += b; }
+        else o += (char)c;
+    }
+    o += '"';
+}
+
+// ---- 评分文件 ↔ ArenaRatings
+struct ArenaImportStats {
+    int cards = 0;        // 读到评分的卡
+    int ranges = 0;       // 读到的区间
+    int unknown = 0;      // 对不上卡池的条目（id 不在卡池、卡名找不到或有歧义）
+    int bad = 0;          // 格式不对、被跳过的区间
+    int over = 0;         // 起始张数超过该卡稀有度上限、被跳过的区间
+    int clamped = 0;      // 结束张数超过上限、截到上限的区间
+    int outside = 0;      // id 不在当前卡池、但照样保留评分的卡
+};
+// 中文卡名 → 卡池内部名（卡池内同名的不收，导入时算对不上）
+static const std::map<std::string, std::string>& arena_name_index() {
+    static std::map<std::string, std::string> m;
+    static bool built = false;
+    if (!built) {
+        built = true;
+        std::set<std::string> dup;
+        for (size_t k = 0; k < kDraftPoolCount; ++k) {
+            const char* id = kDraftPool[k].id;
+            if (!id[0]) continue;
+            std::string zh = zh_of(id);
+            if (zh.empty()) continue;
+            if (!m.emplace(zh, id).second) dup.insert(zh);
+        }
+        for (const auto& d : dup) m.erase(d);
+    }
+    return m;
+}
+// 一个区间：{"range": [A, B], "rating": C}；range 也可写成单个数字（= [A, A]），键也接受 "rage"；
+// 没有 range 只有 rating = 不区分张数（[1, maxc]）。张数按 maxc（该卡稀有度的上限）检查：
+// 返回 0 = 收下（B 超出上限时截到上限，clamped 置 true）、1 = 格式不对、2 = A 超出上限
+static int arena_parse_range(const JVal& r, int maxc, ArenaRange& out, bool& clamped) {
+    const JVal* rg = r.get("range");
+    if (!rg) rg = r.get("rage");
+    const JVal* rt = r.get("rating");
+    if (r.t != JVal::OBJ || !rt || rt->t != JVal::NUM || !std::isfinite(rt->n)) return 1;
+    double a, b;
+    if (!rg) { a = 1; b = maxc; }
+    else if (rg->t == JVal::NUM) a = b = rg->n;
+    else if (rg->t == JVal::ARR && rg->items.size() == 2 && rg->items[0].t == JVal::NUM && rg->items[1].t == JVal::NUM) {
+        a = rg->items[0].n; b = rg->items[1].n;
+    } else return 1;
+    if (a != std::floor(a) || b != std::floor(b) || a < 1 || b < a || b > 1000) return 1;
+    if (a > maxc) return 2;
+    clamped = b > maxc;
+    out.lo = (int)a; out.hi = (int)std::min(b, (double)maxc); out.rating = rt->n;
+    return 0;
+}
+// 解析评分文件。只收有 ratings 字段的卡（空数组 = 这张卡没有评分）；同一张卡出现多次时以后面的为准
+static bool arena_parse(const std::string& text, ArenaRatings& out, ArenaImportStats& st, std::string& err) {
+    JVal root;
+    if (!json_parse(text, root, err)) return false;
+    const JVal* cards = root.t == JVal::ARR ? &root : root.get("cards");
+    if (!cards || cards->t != JVal::ARR) { err = "找不到 cards 数组（应为竞技场卡池 json 的格式）"; return false; }
+    const auto& names = arena_name_index();
+    for (const JVal& c : cards->items) {
+        if (c.t != JVal::OBJ) { ++st.unknown; continue; }
+        const JVal* rs = c.get("ratings");
+        if (!rs) continue;
+        std::string id;
+        if (const JVal* jid = c.get("id"); jid && jid->t == JVal::STR) id = jid->s;
+        if (id.empty()) {
+            const JVal* jn = c.get("name");
+            auto it = jn && jn->t == JVal::STR ? names.find(jn->s) : names.end();
+            if (it == names.end()) { ++st.unknown; continue; }
+            id = it->second;
+        }
+        if (rs->t != JVal::ARR) { ++st.bad; continue; }
+        const int maxc = arena_max_copies(id);
+        std::vector<ArenaRange> v;
+        for (const JVal& r : rs->items) {
+            ArenaRange a;
+            bool cl = false;
+            const int res = arena_parse_range(r, maxc, a, cl);
+            if (res == 2) { ++st.over; continue; }
+            if (res != 0 || (int)v.size() >= ARENA_MAX_RANGES) { ++st.bad; continue; }
+            st.clamped += cl ? 1 : 0;
+            v.push_back(a);
+        }
+        arena_sort(v);
+        if (!draft_of(id)) ++st.outside;
+        ++st.cards;
+        st.ranges += (int)v.size();
+        out[id] = v;
+    }
+    return true;
+}
+// 写出：卡池里每张卡一行（没评分的 ratings 为 []），按内部名排序；不在当前卡池但有评分的卡排在后面，照样保留
+static std::string arena_json(const ArenaRatings& m) {
+    int rated = 0;
+    for (const auto& kv : m) rated += kv.second.empty() ? 0 : 1;
+    std::string o = "{\n \"meta\": {\"total\": " + std::to_string(kDraftPoolCount) + ", \"rated\": " + std::to_string(rated)
+                  + ", \"source\": ";
+    json_escape(o, std::string("KardsTip ") + narrow(APP_VERSION_W) + " 竞技场评分");
+    o += ", \"format\": ";
+    json_escape(o, "ratings[].range = [A, B]：选到第 A~B 张（含两端）时这张卡的评分为 rating；"
+                   "张数上限 精英 1 / 特殊 2 / 限定 3 / 标准 4；range 为 [1, 上限] = 不区分张数。见 docs/ARENA_RATINGS.md");
+    o += "},\n \"cards\": [";
+    bool first = true;
+    auto card = [&](const std::string& id, const DraftCard* dc) {
+        o += first ? "\n  {" : ",\n  {";
+        first = false;
+        o += "\"id\": "; json_escape(o, id);
+        o += ", \"name\": "; json_escape(o, zh_of(id));
+        if (dc) {
+            o += ", \"rarity\": "; json_escape(o, dc->rarity >= 1 && dc->rarity <= 4 ? kRarityKeys[dc->rarity] : "");
+            o += ", \"nations\": [";
+            bool f2 = true;
+            for (int n = 1; n <= 10; ++n)
+                if (dc->nations & (1 << n)) { if (!f2) o += ", "; f2 = false; json_escape(o, kNationKeys[n]); }
+            o += "]";
+        }
+        o += ", \"ratings\": [";
+        auto it = m.find(id);
+        if (it != m.end())
+            for (size_t k = 0; k < it->second.size(); ++k) {
+                const ArenaRange& r = it->second[k];
+                o += (k ? ", " : "") + std::string("{\"range\": [") + std::to_string(r.lo) + ", " + std::to_string(r.hi)
+                   + "], \"rating\": " + arena_num(r.rating) + "}";
+            }
+        o += "]}";
+    };
+    for (size_t k = 0; k < kDraftPoolCount; ++k) if (kDraftPool[k].id[0]) card(kDraftPool[k].id, &kDraftPool[k]);
+    for (const auto& kv : m) if (!kv.second.empty() && !draft_of(kv.first)) card(kv.first, nullptr);
+    o += "\n ]\n}\n";
+    return o;
+}
+static bool read_file(const std::wstring& path, std::string& out) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return false;
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    out = ss.str();
+    return true;
+}
+// 先写 .tmp 再替换，写到一半退出不会弄坏原文件
+static bool write_file_atomic(const std::wstring& path, const std::string& data) {
+    std::wstring tmp = path + L".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return false;
+        f.write(data.data(), (std::streamsize)data.size());
+        if (!f) return false;
+    }
+    return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+// ---- 评分方案（B-032）：可以有多套评分，切换使用。
+//   用户方案：live/arena/<方案名>.json（用户数据，不在发布包里，更新程序不会覆盖；开发端 live/ 已 gitignore）
+//   内置方案：assets/arena_ratings/<方案名>.json（随发布包附带，只读；要改先复制成用户方案）
+//   当前方案与快速评分开关记在 live/arena.ini（[arena] set / set_builtin / quick）。
+//   每个方案的备份 / 读坏副本是同目录的 <方案名>.json.bak / .json.broken（扩展名不是 .json，不会被当成方案）。
+//   旧版的单文件 live/arena_ratings.json 在 live/arena/ 里还没有方案时自动迁成“默认”方案。
+struct ArenaSet { std::wstring name; bool builtin = false; };
+static std::vector<ArenaSet> g_arena_sets;   // 用户方案（按名字）在前，内置方案在后
+static std::wstring g_arena_set = L"默认";    // 当前方案
+static bool g_arena_set_builtin = false;
+static std::wstring g_arena_builtin_dir;     // assets/arena_ratings（wmain 里按 exe 位置解析）
+static bool g_arena_loaded = false;   // 当前方案文件读坏时为 false：不自动保存，免得覆盖掉（已另存一份 .broken）
+static bool g_arena_persist = true;   // false = 不读写任何评分文件（演示渲染）
+static bool g_arena_recycle = true;   // 删除方案时移到回收站（--arena-test 设 false：直接删临时目录里的文件）
+static bool g_arena_quick = false;    // 快速评分：不区分张数，一张卡一个评分（存 live/arena.ini 的 quick）
+static std::wstring g_arena_msg;      // 竞技场页底部的状态提示
+static bool g_arena_msg_err = false;
+static void arena_set_msg(const std::wstring& m, bool err) { g_arena_msg = m; g_arena_msg_err = err; }
+static std::wstring arena_user_dir() { return g_live_dir + L"\\arena"; }
+static std::wstring arena_ini() { return g_live_dir + L"\\arena.ini"; }
+static std::wstring arena_set_path(const std::wstring& name, bool builtin) {
+    return (builtin ? g_arena_builtin_dir : arena_user_dir()) + L"\\" + name + L".json";
+}
+static std::wstring arena_file() { return arena_set_path(g_arena_set, g_arena_set_builtin); }
+static bool arena_readonly() { return g_arena_set_builtin; }
+static bool file_exists(const std::wstring& p) {
+    const DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+static void arena_ini_save() {
+    if (!g_arena_persist || g_live_dir.empty()) return;
+    CreateDirectoryW(g_live_dir.c_str(), nullptr);
+    WritePrivateProfileStringW(L"arena", L"quick", g_arena_quick ? L"1" : L"0", arena_ini().c_str());
+    WritePrivateProfileStringW(L"arena", L"set", g_arena_set.c_str(), arena_ini().c_str());
+    WritePrivateProfileStringW(L"arena", L"set_builtin", g_arena_set_builtin ? L"1" : L"0", arena_ini().c_str());
+}
+static void arena_quick_save() { arena_ini_save(); }
+// 方案名：去掉首尾空白；不能为空、不超过 32 个字符、不能含文件名非法字符、不能以“.”结尾、不能是设备名
+static std::wstring arena_name_error(std::wstring& name) {
+    while (!name.empty() && iswspace(name.back())) name.pop_back();
+    while (!name.empty() && iswspace(name.front())) name.erase(name.begin());
+    if (name.empty()) return L"方案名不能为空";
+    if (name.size() > 32) return L"方案名最多 32 个字";
+    for (wchar_t c : name) if (c < 32 || wcschr(L"\\/:*?\"<>|", c)) return L"方案名不能含 \\ / : * ? \" < > |";
+    if (name.back() == L'.') return L"方案名不能以“.”结尾";
+    std::wstring up = name;
+    for (auto& c : up) c = (wchar_t)towupper(c);
+    static const wchar_t* kDev[] = {L"CON", L"PRN", L"AUX", L"NUL", L"COM1", L"COM2", L"COM3", L"COM4", L"LPT1", L"LPT2", L"LPT3"};
+    for (const wchar_t* d : kDev) if (up == d) return L"方案名不能是 " + up;
+    return L"";
+}
+static bool arena_set_exists(const std::wstring& name, bool builtin) {
+    for (const auto& s : g_arena_sets) if (s.builtin == builtin && _wcsicmp(s.name.c_str(), name.c_str()) == 0) return true;
+    return false;
+}
+// 没被占用的用户方案名：base、base 2、base 3…
+static std::wstring arena_free_name(const std::wstring& base) {
+    if (!arena_set_exists(base, false)) return base;
+    for (int k = 2;; ++k) {
+        std::wstring n = base + L" " + std::to_wstring(k);
+        if (!arena_set_exists(n, false)) return n;
+    }
+}
+static std::vector<std::wstring> arena_list_dir(const std::wstring& dir) {
+    std::vector<std::wstring> names;
+    if (dir.empty()) return names;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*.json").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return names;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        std::wstring n = fd.cFileName;
+        if (n.size() <= 5 || _wcsicmp(n.c_str() + n.size() - 5, L".json") != 0) continue;   // *.json 也会匹配 *.json.bak 的短名
+        names.push_back(n.substr(0, n.size() - 5));
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    std::sort(names.begin(), names.end());
+    return names;
+}
+// 重新列出两个目录里的方案（当前方案即使还没写过文件也列出）
+static void arena_scan_sets() {
+    g_arena_sets.clear();
+    if (g_arena_persist && !g_live_dir.empty())
+        for (auto& n : arena_list_dir(arena_user_dir())) g_arena_sets.push_back({n, false});
+    if (!g_arena_set_builtin && !arena_set_exists(g_arena_set, false)) {
+        auto at = std::upper_bound(g_arena_sets.begin(), g_arena_sets.end(), g_arena_set,
+                                   [](const std::wstring& n, const ArenaSet& x) { return n < x.name; });
+        g_arena_sets.insert(at, {g_arena_set, false});
+    }
+    if (g_arena_persist) for (auto& n : arena_list_dir(g_arena_builtin_dir)) g_arena_sets.push_back({n, true});
+    if (g_arena_set_builtin && !arena_set_exists(g_arena_set, true)) g_arena_sets.push_back({g_arena_set, true});
+}
+static bool arena_save() {
+    if (!g_arena_persist || arena_readonly()) return true;            // 内置方案只读：不写 assets
+    if (g_live_dir.empty()) return false;
+    if (!g_arena_loaded) {
+        arena_set_msg(L"方案“" + g_arena_set + L"”的文件读取失败，未保存（原文件另存为 " + g_arena_set + L".json.broken）", true);
+        return false;
+    }
+    CreateDirectoryW(g_live_dir.c_str(), nullptr);
+    CreateDirectoryW(arena_user_dir().c_str(), nullptr);
+    if (!write_file_atomic(arena_file(), arena_json(g_arena))) { arena_set_msg(L"保存失败：无法写入 " + arena_file(), true); return false; }
+    return true;
+}
+// 打开一个方案：读进 g_arena，记为当前方案。文件不存在 = 空方案；读坏时另存 .broken 并停止自动保存
+static void arena_open_set(const std::wstring& name, bool builtin) {
+    g_arena.clear();
+    g_arena_set = name;
+    g_arena_set_builtin = builtin;
+    g_arena_loaded = true;
+    arena_ini_save();
+    std::string text;
+    if (!g_arena_persist || !read_file(arena_file(), text)) return;
+    ArenaRatings m;
+    ArenaImportStats st;
+    std::string err;
+    if (!arena_parse(text, m, st, err)) {
+        if (!builtin) {
+            CopyFileW(arena_file().c_str(), (arena_file() + L".broken").c_str(), FALSE);
+            g_arena_loaded = false;
+        }
+        arena_set_msg(L"方案“" + name + L"”读取失败：" + widen(err)
+                      + (builtin ? L"" : L"。原文件已另存为 " + name + L".json.broken；修好后重新选择这个方案，或导入（替换）一份评分"), true);
+        return;
+    }
+    for (auto& kv : m) if (!kv.second.empty()) g_arena[kv.first] = std::move(kv.second);
+}
+// 启动：读开关与当前方案；旧版单文件迁成“默认”方案；记下的方案不存在时用第一个用户方案（都没有就是空的“默认”）
+static void arena_load() {
+    g_arena.clear();
+    g_arena_loaded = true;
+    if (g_live_dir.empty() || !g_arena_persist) { arena_scan_sets(); return; }
+    g_arena_quick = GetPrivateProfileIntW(L"arena", L"quick", 0, arena_ini().c_str()) != 0;
+    const std::wstring legacy = g_live_dir + L"\\arena_ratings.json";
+    std::wstring note;
+    if (arena_list_dir(arena_user_dir()).empty() && file_exists(legacy)) {
+        CreateDirectoryW(arena_user_dir().c_str(), nullptr);
+        if (MoveFileExW(legacy.c_str(), arena_set_path(L"默认", false).c_str(), MOVEFILE_COPY_ALLOWED))
+            note = L"旧的评分文件 live\\arena_ratings.json 已迁移为方案“默认”（live\\arena\\默认.json）";
+    }
+    wchar_t buf[256];
+    GetPrivateProfileStringW(L"arena", L"set", L"", buf, 256, arena_ini().c_str());
+    std::wstring want = buf;
+    const bool want_builtin = GetPrivateProfileIntW(L"arena", L"set_builtin", 0, arena_ini().c_str()) != 0;
+    std::wstring name = L"默认";
+    bool builtin = false;
+    const auto users = arena_list_dir(arena_user_dir());
+    if (!want.empty() && arena_name_error(want).empty() && file_exists(arena_set_path(want, want_builtin))) { name = want; builtin = want_builtin; }
+    else if (!users.empty()) name = users[0];
+    arena_open_set(name, builtin);
+    arena_scan_sets();
+    if (!note.empty() && g_arena_msg.empty()) arena_set_msg(note, false);
+}
+// 切换到已有的方案（先保存不需要：每次修改都已即时保存）
+static void arena_switch(const std::wstring& name, bool builtin) {
+    if (name == g_arena_set && builtin == g_arena_set_builtin) return;
+    arena_set_msg(L"", false);
+    arena_open_set(name, builtin);
+    arena_scan_sets();
+    if (g_arena_msg.empty())
+        arena_set_msg(L"已切换到" + std::wstring(builtin ? L"内置方案“" : L"方案“") + name + L"”"
+                      + (builtin ? L"（只读，复制后可编辑）" : L""), false);
+}
+// 新建用户方案：from = 初始评分（空 = 空方案）。返回是否成功（失败时已设提示）
+static bool arena_create_set(std::wstring name, const ArenaRatings& from) {
+    const std::wstring e = arena_name_error(name);
+    if (!e.empty()) { arena_set_msg(e, true); return false; }
+    if (arena_set_exists(name, false)) { arena_set_msg(L"已经有叫“" + name + L"”的方案了", true); return false; }
+    if (g_arena_persist) {
+        CreateDirectoryW(g_live_dir.c_str(), nullptr);
+        CreateDirectoryW(arena_user_dir().c_str(), nullptr);
+        if (!write_file_atomic(arena_set_path(name, false), arena_json(from))) {
+            arena_set_msg(L"新建失败：无法写入 " + arena_set_path(name, false), true);
+            return false;
+        }
+    }
+    g_arena = from;
+    g_arena_set = name;
+    g_arena_set_builtin = false;
+    g_arena_loaded = true;
+    arena_ini_save();
+    arena_scan_sets();
+    return true;
+}
+static bool arena_rename_set(std::wstring name) {
+    if (arena_readonly()) { arena_set_msg(L"内置方案不能改名", true); return false; }
+    const std::wstring e = arena_name_error(name);
+    if (!e.empty()) { arena_set_msg(e, true); return false; }
+    if (name == g_arena_set) return true;
+    if (arena_set_exists(name, false) && _wcsicmp(name.c_str(), g_arena_set.c_str()) != 0) {
+        arena_set_msg(L"已经有叫“" + name + L"”的方案了", true);
+        return false;
+    }
+    const std::wstring from = arena_file(), to = arena_set_path(name, false);
+    if (g_arena_persist && file_exists(from) && !MoveFileExW(from.c_str(), to.c_str(), 0)) {
+        arena_set_msg(L"改名失败：无法把 " + from + L" 改为 " + to, true);
+        return false;
+    }
+    const std::wstring old = g_arena_set;
+    g_arena_set = name;
+    arena_ini_save();
+    arena_scan_sets();
+    arena_set_msg(L"方案“" + old + L"”已改名为“" + name + L"”", false);
+    return true;
+}
+// 删除当前用户方案（移到回收站）；之后切到第一个剩下的用户方案，没有就新建空的“默认”
+static bool arena_delete_set() {
+    if (arena_readonly()) { arena_set_msg(L"内置方案不能删除（它随程序发布）", true); return false; }
+    const std::wstring old = g_arena_set, path = arena_file();
+    if (g_arena_persist && file_exists(path) && !g_arena_recycle) DeleteFileW(path.c_str());
+    else if (g_arena_persist && file_exists(path)) {
+        std::wstring dbl = path + L'\0';                            // SHFileOperation 要求双 0 结尾
+        SHFILEOPSTRUCTW op{};
+        op.wFunc = FO_DELETE;
+        op.pFrom = dbl.c_str();
+        op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+        if (SHFileOperationW(&op) != 0 || op.fAnyOperationsAborted) { arena_set_msg(L"删除失败：" + path, true); return false; }
+    }
+    g_arena_sets.erase(std::remove_if(g_arena_sets.begin(), g_arena_sets.end(),
+                                      [&](const ArenaSet& s) { return !s.builtin && s.name == old; }), g_arena_sets.end());
+    std::wstring next;
+    for (const auto& s : g_arena_sets) if (!s.builtin) { next = s.name; break; }
+    if (next.empty()) arena_create_set(L"默认", {});
+    else arena_open_set(next, false);
+    arena_scan_sets();
+    arena_set_msg(L"已删除方案“" + old + L"”（在回收站里可以找回），当前方案：" + g_arena_set, false);
+    return true;
+}
+static void arena_import_msg(const ArenaImportStats& st, int n, const std::wstring& head, const std::wstring& tail) {
+    std::wstring msg = head + std::to_wstring(n) + L" 张卡、" + std::to_wstring(st.ranges) + L" 个区间";
+    if (st.outside) msg += L"；" + std::to_wstring(st.outside) + L" 张不在当前卡池（已保留）";
+    if (st.unknown) msg += L"；" + std::to_wstring(st.unknown) + L" 条对不上卡牌（已跳过）";
+    if (st.bad) msg += L"；" + std::to_wstring(st.bad) + L" 个区间格式不对（已跳过）";
+    if (st.over) msg += L"；" + std::to_wstring(st.over) + L" 个区间超出稀有度张数上限（已跳过）";
+    if (st.clamped) msg += L"；" + std::to_wstring(st.clamped) + L" 个区间截到稀有度张数上限";
+    arena_set_msg(msg + tail, st.unknown || st.bad || st.over || st.clamped);
+}
+static bool arena_read_import(const std::wstring& path, ArenaRatings& m, ArenaImportStats& st) {
+    std::string text, err;
+    if (!read_file(path, text)) { arena_set_msg(L"导入失败：无法读取 " + path, true); return false; }
+    if (!arena_parse(text, m, st, err)) { arena_set_msg(L"导入失败：" + widen(err), true); return false; }
+    return true;
+}
+// 导入到当前方案：replace = 先清空当前方案；否则只覆盖文件里有评分的卡（文件里 ratings 为 [] 的卡不动）。
+// 导入前把当前方案文件备份为 <方案名>.json.bak。内置方案只读，不能导入
+static void arena_import(const std::wstring& path, bool replace) {
+    if (arena_readonly()) { arena_set_msg(L"内置方案只读：先“复制”成自己的方案，或用“导入为新方案”", true); return; }
+    ArenaRatings m;
+    ArenaImportStats st;
+    if (!arena_read_import(path, m, st)) return;
+    if (g_arena_persist && file_exists(arena_file())) CopyFileW(arena_file().c_str(), (arena_file() + L".bak").c_str(), FALSE);
+    if (replace) g_arena.clear();
+    int n = 0;
+    for (auto& kv : m) {
+        if (kv.second.empty()) continue;
+        g_arena[kv.first] = std::move(kv.second);
+        ++n;
+    }
+    g_arena_loaded = true;   // 导入后以导入结果为准（文件读坏时也能用导入恢复）
+    if (arena_save())
+        arena_import_msg(st, n, replace ? L"已替换为导入的评分：" : L"已导入（合并）：",
+                         L"。原评分已备份为 arena\\" + g_arena_set + L".json.bak");
+}
+// 导入为新方案：方案名取文件名（重名时加序号），导入后切换过去
+static void arena_import_new(const std::wstring& path) {
+    ArenaRatings m;
+    ArenaImportStats st;
+    if (!arena_read_import(path, m, st)) return;
+    std::wstring base = path.substr(path.find_last_of(L"\\/") + 1);
+    if (base.size() > 5 && _wcsicmp(base.c_str() + base.size() - 5, L".json") == 0) base.resize(base.size() - 5);
+    if (!arena_name_error(base).empty()) base = L"导入的方案";
+    ArenaRatings keep;
+    int n = 0;
+    for (auto& kv : m) if (!kv.second.empty()) { keep[kv.first] = std::move(kv.second); ++n; }
+    const std::wstring name = arena_free_name(base);
+    if (arena_create_set(name, keep)) arena_import_msg(st, n, L"已导入为新方案“" + name + L"”：", L"");
+}
+static void arena_export(const std::wstring& path) {
+    if (write_file_atomic(path, arena_json(g_arena))) {
+        int rated = 0;
+        for (const auto& kv : g_arena) rated += kv.second.empty() ? 0 : 1;
+        arena_set_msg(L"已导出方案“" + g_arena_set + L"”（" + std::to_wstring(rated) + L" 张卡的评分）：" + path, false);
+    } else arena_set_msg(L"导出失败：无法写入 " + path, true);
+}
+
 // --------------------------------------------------------------- poll thread
 static void poll_loop() {
     Reader reader;
@@ -3523,12 +4175,23 @@ enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BT
                 BTN_OVERLAY, BTN_CM_EXCLUDE /* 反制提示的次级开关：按本回合操作排除 */, BTN_STAGE0 = 100 /* 详情层多段开发的分段按钮：BTN_STAGE0 + 段号 */, BTN_STAGE_END = 108,
                 BTN_PAGE0 = 120 /* 侧栏页面：BTN_PAGE0 + AppPage */,
                 BTN_OVW0 = 130 /* 悬浮窗页：开关 BTN_OVW0 + 窗号 */, BTN_OVMIN0 = 150 /* 最小化 / 还原 */,
-                BTN_OVRESET0 = 170 /* 复位位置 */, BTN_OVCAT0 = 190 /* 悬浮窗页左侧分类：BTN_OVCAT0 + 分类号 */ };
-// 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）
-enum AppPage { PAGE_LIVE = 0, PAGE_OVERLAY, PAGE_COUNT };
+                BTN_OVRESET0 = 170 /* 复位位置 */, BTN_OVCAT0 = 190 /* 悬浮窗页左侧分类：BTN_OVCAT0 + 分类号 */,
+                // 竞技场页：筛选（国家 / 稀有度 / 是否已评分）、搜索框、评分区间输入框（+ 行号 × 3 + 列）/ 删除（+ 行号）、
+                // 卡池列表行（BTN_AR_ROW0 + 筛选结果里的序号，放在最后，不设上限）
+                BTN_AR_NAT0 = 300, BTN_AR_RAR0 = 320, BTN_AR_RATED0 = 330, BTN_AR_SEARCH = 340, BTN_AR_SEARCH_CLR,
+                BTN_AR_ADD, BTN_AR_CLEAR, BTN_AR_IMPORT, BTN_AR_IMPORT_REPLACE, BTN_AR_EXPORT, BTN_AR_OPEN_DIR,
+                BTN_AR_PREV, BTN_AR_NEXT, BTN_AR_QUICK /* 快速评分开关 */, BTN_AR_QUICK_FIELD /* 快速评分输入框 */,
+                // 评分方案：更多（弹出菜单）/ 新建 / 复制 / 改名 / 删除 / 导入为新方案 / 方案名输入的确定、取消、输入框；
+                // 方案胶囊 BTN_AR_SET0 + g_arena_sets 序号
+                BTN_AR_SET_MORE, BTN_AR_SET_NEW, BTN_AR_SET_COPY, BTN_AR_SET_RENAME, BTN_AR_SET_DEL, BTN_AR_IMPORT_NEW,
+                BTN_AR_NAME_OK, BTN_AR_NAME_CANCEL, BTN_AR_NAME_FIELD, BTN_AR_FIELD0 = 400, BTN_AR_DEL0 = 440, BTN_AR_SET0 = 2000, BTN_AR_ROW0 = 10000 };
+// 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）/ 竞技场（卡池评分）
+enum AppPage { PAGE_LIVE = 0, PAGE_OVERLAY, PAGE_ARENA, PAGE_COUNT };
 static int g_page = PAGE_LIVE;
 // 悬浮窗设置页（定义在悬浮窗代码之后）：总开关一栏 + 各窗一栏
 static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gdiplus::RectF rWins);
+// 竞技场页（定义在悬浮窗设置页之后）：卡池列表 / 评分编辑 / 评分文件
+static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplus::RectF rEdit, Gdiplus::RectF rData);
 struct UiButton { Gdiplus::RectF rc; int id; };
 static std::vector<UiButton> g_buttons;        // 逻辑坐标；仅 UI 线程读写
 static Gdiplus::PointF g_mouse(-1, -1);        // 逻辑坐标
@@ -3807,7 +4470,7 @@ static void add_button(Gdiplus::Graphics& g, Gdiplus::RectF r, const std::wstrin
 
 // ------------------------------------------------------------------ 面板滚动
 // 每个面板的内容区都可滚动：滚轮（悬停在面板上）或拖动右侧滚动条。逻辑坐标；仅 UI 线程读写。
-enum PanelId { PNL_MY_DECK = 0, PNL_OPP_DECK, PNL_HINTS, PNL_PLAYED, PNL_DETAIL, PNL_COUNT };
+enum PanelId { PNL_MY_DECK = 0, PNL_OPP_DECK, PNL_HINTS, PNL_PLAYED, PNL_DETAIL, PNL_ARENA, PNL_ARENA_EDIT, PNL_COUNT };
 // 点击卡牌 → 详情层。g_clicks 每帧重建（逻辑坐标）；详情层打开时只登记详情层内的点击
 struct ClickInfo { Gdiplus::RectF rc; std::string card; };
 static std::vector<ClickInfo> g_clicks;
@@ -4196,6 +4859,8 @@ static void draw(HDC hdc, RECT& rc) {
     const float W = rc.right / g_scale, H = rc.bottom / g_scale;
     g_buttons.clear();
     g_clicks.clear();
+    // 只有本帧画出来的面板可滚动（别的页面留下的面板区域不接滚轮 / 滚动条点击）
+    for (auto& ps : g_scroll) ps.frame = ps.track = ps.thumb = Gdiplus::RectF();
 
     std::lock_guard<std::mutex> lk(g_app.mtx);
     g_app.hovers.clear();
@@ -4217,6 +4882,10 @@ static void draw(HDC hdc, RECT& rc) {
     // 悬浮窗页：总开关（上）+ 各悬浮窗（下）
     const float set_w = std::min(cx1 - cx0, 760.f);
     Gdiplus::RectF rMaster(cx0, y0, set_w, 118), rWins(cx0, y0 + 118 + gap, set_w, std::min(y1 - y0 - 118 - gap, 580.f));
+    // 竞技场页：卡池列表（左）｜ 评分编辑（右上）+ 评分文件（右下）
+    const float ar_wl = std::floor((cx1 - cx0 - gap) * 0.5f), ar_dh = 270;
+    Gdiplus::RectF rArList(cx0, y0, ar_wl, y1 - y0), rArEdit(cx0 + ar_wl + gap, y0, cx1 - cx0 - ar_wl - gap, y1 - y0 - ar_dh - gap),
+        rArData(rArEdit.X, y1 - ar_dh, rArEdit.Width, ar_dh);
 
     // ---- 背景 + 静态外观：渐变底、柔光、侧栏、各面板投影与白底（大面积抗锯齿 / 多层投影很贵：
     //      按窗口尺寸 + 面板布局缓存成位图，1:1 贴图）----
@@ -4262,6 +4931,7 @@ static void draw(HDC hdc, RECT& rc) {
             fill_round(bgg, nav, 12, ui::SURFACE);
             fill_round_grad(bgg, Gdiplus::RectF(nav.X + 6, nav.Y + 11, 3, 20), 1.5f, ui::ACCENT2, ui::ACCENT);
             if (g_page == PAGE_OVERLAY) for (const auto& r : {rMaster, rWins}) panel_chrome(bgg, r);
+            else if (g_page == PAGE_ARENA) for (const auto& r : {rArList, rArEdit, rArData}) panel_chrome(bgg, r);
             else for (const auto& r : {rMy, rOpp, rHints, rPlayed}) panel_chrome(bgg, r);
         }
         gfx.ResetTransform();
@@ -4277,14 +4947,23 @@ static void draw(HDC hdc, RECT& rc) {
     text(gfx, L"对局助手", Gdiplus::RectF(89, 69, 110, 18), 11, ui::NAV);
     text(gfx, L"工作台", Gdiplus::RectF(40, 122, 100, 18), 10.5f, ui::SUB, true);
     {   // 页面导航：当前页的底色在背景缓存里；其余页悬停时出淡底
-        const wchar_t* names[PAGE_COUNT] = {L"实时记牌", L"悬浮窗"};
+        const wchar_t* names[PAGE_COUNT] = {L"实时记牌", L"悬浮窗", L"竞技场"};
         for (int pg = 0; pg < PAGE_COUNT; ++pg) {
             Gdiplus::RectF r(30, 148 + pg * 48.f, 160, 42);
             const bool act = pg == g_page;
             if (!act && hovered(r)) fill_round(gfx, r, 12, with_alpha(ui::SURFACE, 0x90));
             Gdiplus::Color ic = act ? ui::ACCENT : ui::NAV;
             if (pg == PAGE_LIVE) doc_icon(gfx, 54, r.Y + 21, 16, ic);
-            else {   // 悬浮窗图标：两个叠放的小窗
+            else if (pg == PAGE_ARENA) {   // 竞技场图标：五角星（评分）
+                Gdiplus::PointF pts[10];
+                for (int k = 0; k < 10; ++k) {
+                    const float a = -1.5707963f + k * 0.6283185f, rad = k % 2 ? 3.6f : 8.5f;
+                    pts[k] = Gdiplus::PointF(54 + rad * std::cos(a), r.Y + 22 + rad * std::sin(a));
+                }
+                Gdiplus::Pen pen(ic, 1.6f);
+                pen.SetLineJoin(Gdiplus::LineJoinRound);
+                gfx.DrawPolygon(&pen, pts, 10);
+            } else {   // 悬浮窗图标：两个叠放的小窗
                 Gdiplus::Pen pen(ic, 1.6f);
                 gfx.DrawRectangle(&pen, 46.f, r.Y + 13, 13.f, 10.f);
                 gfx.DrawRectangle(&pen, 50.f, r.Y + 18, 13.f, 10.f);
@@ -4325,10 +5004,12 @@ static void draw(HDC hdc, RECT& rc) {
     text(gfx, std::wstring(APP_VERSION) + L" · 250 ms 实时刷新", Gdiplus::RectF(18, H - 52, 184, 20), 10, ui::SMALL, false, 1);
 
     // ---- 标题区 ----
-    text(gfx, g_page == PAGE_OVERLAY ? L"悬浮窗" : L"实时记牌", Gdiplus::RectF(cx0, 32, 400, 40), 26, ui::TITLE, true);
+    text(gfx, g_page == PAGE_OVERLAY ? L"悬浮窗" : g_page == PAGE_ARENA ? L"竞技场" : L"实时记牌",
+         Gdiplus::RectF(cx0, 32, 400, 40), 26, ui::TITLE, true);
     text(gfx, g_page == PAGE_OVERLAY ? L"选择在游戏画面上显示哪些悬浮窗；悬浮窗标题栏的“–”可把它最小化成小条"
-                                     : L"只显示游戏界面可见、或本局公开过的信息；滚轮或拖动右侧滚动条查看全部",
-         Gdiplus::RectF(cx0 + 2, 74, 560, 22), 12, ui::SUB);
+            : g_page == PAGE_ARENA ? L"给竞技场卡池的卡打分：按选到第几张分区间，改动即时保存；可存多套评分方案切换，可导入 / 导出"
+                                   : L"只显示游戏界面可见、或本局公开过的信息；滚轮或拖动右侧滚动条查看全部",
+         Gdiplus::RectF(cx0 + 2, 74, std::max(300.f, W - 222 - 420), 22), 12, ui::SUB);
     // 右上：最小化 / 关闭（无边框，悬停时出底色；关闭悬停为红色）
     for (int k = 0; k < 2; ++k) {
         Gdiplus::RectF b(W - 78 + k * 36, 20, 28, 28);
@@ -4356,6 +5037,11 @@ static void draw(HDC hdc, RECT& rc) {
 
     if (g_page == PAGE_OVERLAY) {
         draw_overlay_page(gfx, rMaster, rWins);
+        return;
+    }
+    if (g_page == PAGE_ARENA) {
+        draw_arena_page(gfx, rArList, rArEdit, rArData);
+        draw_detail(gfx, W, H);
         return;
     }
 
@@ -7210,6 +7896,735 @@ static void overlay_toggle(HWND main) {
     InvalidateRect(main, nullptr, FALSE);
 }
 
+// ---- 主窗口“竞技场”页（B-030）：左侧竞技场卡池列表（搜索 / 国家 / 稀有度 / 是否已评分），右上编辑选中卡的评分区间，
+//      右下评分文件（导入 / 导出）。数据见 // ---- arena ratings。仅 UI 线程。
+// 输入框是自绘的：点击获得焦点，WM_CHAR 输入，Enter 确认、Tab 下一项、Esc 取消；点别处也算确认。
+// 快速评分（g_arena_quick）：一张卡只有一个“不区分张数”的评分（写成 [1, 张数上限]），选中卡牌即聚焦输入框，
+// Enter / Tab 保存并跳到下一张，不输入直接 Enter 跳过
+enum ArField { AF_NONE = 0, AF_SEARCH, AF_LO, AF_HI, AF_RATING, AF_QUICK, AF_SETNAME };
+// 方案名输入（新建 / 复制 / 改名）：输入框内容另存在 g_ar_name_buf，点“确定”前确认输入框不会丢掉它
+enum ArNameOp { AN_NONE = 0, AN_NEW, AN_COPY, AN_RENAME };
+static int g_ar_name_op = AN_NONE;
+static std::wstring g_ar_name_buf;
+struct ArEdit { int field = AF_NONE, row = -1; std::wstring buf; };
+static ArEdit g_ar_edit;
+static std::string g_ar_sel;                        // 选中的卡（内部名）
+static int g_ar_nation = 0, g_ar_rarity = 0;        // 筛选：0 = 全部；国家 1..10 / 稀有度 1..4
+static int g_ar_rated = 0;                          // 筛选：0 全部 1 已评分 2 未评分
+static std::wstring g_ar_search;
+static std::vector<std::string> g_ar_list;          // 当前筛选结果（每帧重建），上一张 / 下一张用
+static bool g_ar_reveal = false;                    // 下一帧把选中行滚进可视区（键盘切换卡牌后）
+struct ArCard { std::string id; std::wstring zh, key; int nation = 0, cost = 99, rarity = 0, nations = 0; };
+// 卡池按 国家 → 费用 → 卡名 排序（key：小写的卡名 + 内部名，搜索用）
+static const std::vector<ArCard>& ar_cards() {
+    static std::vector<ArCard> v;
+    if (!v.empty()) return v;
+    for (size_t k = 0; k < kDraftPoolCount; ++k) {
+        const DraftCard& d = kDraftPool[k];
+        if (!d.id[0]) continue;
+        ArCard c;
+        c.id = d.id;
+        c.zh = widen(zh_of(d.id));
+        if (c.zh.empty()) c.zh = widen(d.id);
+        c.key = c.zh + L" " + widen(d.id);
+        for (auto& ch : c.key) ch = (wchar_t)towlower(ch);
+        for (int n = 1; n <= 10; ++n) if (d.nations & (1 << n)) { c.nation = n; break; }
+        if (const CardDetail* det = detail_of(d.id)) if (det->cost >= 0) c.cost = det->cost;
+        c.rarity = d.rarity;
+        c.nations = d.nations;
+        v.push_back(c);
+    }
+    std::stable_sort(v.begin(), v.end(), [](const ArCard& a, const ArCard& b) {
+        return std::tie(a.nation, a.cost, a.zh) < std::tie(b.nation, b.cost, b.zh);
+    });
+    return v;
+}
+static const ArCard* ar_card(const std::string& id) {
+    for (const auto& c : ar_cards()) if (c.id == id) return &c;
+    return nullptr;
+}
+static std::wstring ar_nations_text(int mask) {
+    std::wstring s;
+    for (int n = 1; n <= 10; ++n) if (mask & (1 << n)) s += (s.empty() ? L"" : L" / ") + std::wstring(kNationZh[n]);
+    return s;
+}
+// 列表行右侧的评分摘要：“1: 8.5 · 2-3: 5”；不区分张数的为“全部张数: 8”
+static std::wstring ar_summary(const std::vector<ArenaRange>& v, int maxc) {
+    if (arena_is_flat(v, maxc)) return L"全部张数: " + widen(arena_num(v[0].rating));
+    std::wstring s;
+    for (const auto& r : v) {
+        if (!s.empty()) s += L" · ";
+        s += std::to_wstring(r.lo) + (r.lo == r.hi ? L"" : L"-" + std::to_wstring(r.hi)) + L": " + widen(arena_num(r.rating));
+    }
+    return s;
+}
+static int ar_field_btn(int field, int row) {
+    return field == AF_SEARCH ? BTN_AR_SEARCH : field == AF_QUICK ? BTN_AR_QUICK_FIELD : field == AF_SETNAME ? BTN_AR_NAME_FIELD
+         : field >= AF_LO ? BTN_AR_FIELD0 + row * 3 + (field - AF_LO) : BTN_NONE;
+}
+// 在 view 里画的按钮：命中区裁到 view（滚出可视区的部分不可点）
+static void ar_clip_last_button(const Gdiplus::RectF& view) {
+    if (g_buttons.empty()) return;
+    Gdiplus::RectF c;
+    if (Gdiplus::RectF::Intersect(c, g_buttons.back().rc, view)) g_buttons.back().rc = c;
+    else g_buttons.pop_back();
+}
+static void ar_field(Gdiplus::Graphics& g, Gdiplus::RectF r, const std::wstring& val, const std::wstring& placeholder,
+                     int field, int row, int align = 0) {
+    const bool ed = g_ar_edit.field == field && g_ar_edit.row == row;
+    const bool h = hovered(r);
+    fill_round(g, r, 8, ed ? ui::BG_BOT : h ? ui::ROW_HOT : ui::ROW);
+    stroke_round(g, r, 8, ed ? ui::ACCENT : h ? with_alpha(ui::ACCENT, 0x55) : ui::CARD_EDGE, ed ? 1.4f : 1);
+    Gdiplus::RectF tr(r.X + 10, r.Y, r.Width - 20, r.Height);
+    const std::wstring& s = ed ? g_ar_edit.buf : val;
+    if (s.empty() && !ed) text(g, placeholder, tr, 12, ui::SMALL, false, align);
+    else if (s.empty()) text(g, placeholder, Gdiplus::RectF(tr.X + 6, tr.Y, tr.Width - 6, tr.Height), 12, with_alpha(ui::SMALL, 0x90));
+    else text(g, s, tr, 12.5f, ui::NAME, ed, ed ? 0 : align);
+    if (ed) {   // 光标（不闪烁）
+        float cx = tr.X + (s.empty() ? 0 : text_width(g, s + L"|", 12.5f, true) - text_width(g, L"|", 12.5f, true)) + 1;
+        Gdiplus::Pen pen(ui::ACCENT2, 1.4f);
+        g.DrawLine(&pen, cx, r.Y + 8, cx, r.Y + r.Height - 8);
+    }
+    g_buttons.push_back({r, ar_field_btn(field, row)});
+}
+// 筛选胶囊；返回宽度（只量不画：draw = false）
+static float ar_chip(Gdiplus::Graphics& g, float x, float y, const std::wstring& s, bool act, int id, bool draw = true) {
+    const float w = text_width(g, s, 11.5f, true) + 20;
+    if (!draw) return w;
+    Gdiplus::RectF r(x, y, w, 26);
+    if (act) fill_round_grad(g, r, 13, ui::ACCENT2, ui::ACCENT, true);
+    else { fill_round(g, r, 13, hovered(r) ? ui::ACCENT_SOFT : ui::SURFACE); stroke_round(g, r, 13, ui::CARD_EDGE); }
+    text(g, s, r, 11.5f, act ? ui::WHITE : ui::LIGHT_TXT, true, 1);
+    if (!act) g_buttons.push_back({r, id});
+    return w;
+}
+static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplus::RectF rEdit, Gdiplus::RectF rData) {
+    const auto& cards = ar_cards();
+    // ---- 左：卡池列表
+    std::wstring needle = g_ar_search;
+    for (auto& ch : needle) ch = (wchar_t)towlower(ch);
+    while (!needle.empty() && needle.back() == L' ') needle.pop_back();
+    while (!needle.empty() && needle.front() == L' ') needle.erase(needle.begin());
+    std::vector<const ArCard*> shown;
+    for (const auto& c : cards) {
+        if (g_ar_nation && !(c.nations & (1 << g_ar_nation))) continue;
+        if (g_ar_rarity && c.rarity != g_ar_rarity) continue;
+        const bool rated = g_arena.count(c.id) != 0;
+        if ((g_ar_rated == 1 && !rated) || (g_ar_rated == 2 && rated)) continue;
+        if (!needle.empty() && c.key.find(needle) == std::wstring::npos) continue;
+        shown.push_back(&c);
+    }
+    g_ar_list.clear();
+    for (const ArCard* c : shown) g_ar_list.push_back(c->id);
+    {
+        Gdiplus::RectF in = panel(gfx, rList, L"竞技场卡池",
+                                  L"显示 " + std::to_wstring(shown.size()) + L" / " + std::to_wstring(cards.size()));
+        float y = in.Y - 4;
+        Gdiplus::RectF sr(in.X, y, in.Width, 32);
+        ar_field(gfx, sr, g_ar_search, L"搜索卡名 / 内部名（Ctrl+V 粘贴）", AF_SEARCH, -1);
+        if (!g_ar_search.empty()) {   // 清空搜索
+            Gdiplus::RectF xr(sr.X + sr.Width - 30, sr.Y + 5, 22, 22);
+            fill_round(gfx, xr, 11, hovered(xr) ? ui::ACCENT_SOFT : ui::MUTED_BG);
+            text(gfx, L"×", xr, 13, ui::LIGHT_TXT, true, 1);
+            g_buttons.insert(g_buttons.end() - 1, {xr, BTN_AR_SEARCH_CLR});   // 排在搜索框前面：先命中“×”
+        }
+        y += 40;
+        // 筛选胶囊：国家一组；稀有度 + 是否已评分一组。放不下时换行
+        float x = in.X;
+        auto flow = [&](const std::wstring& s, bool act, int id) {
+            float w = ar_chip(gfx, 0, 0, s, act, id, false);
+            if (x > in.X && x + w > in.X + in.Width) { x = in.X; y += 32; }
+            ar_chip(gfx, x, y, s, act, id);
+            x += w + 6;
+        };
+        for (int n = 0; n <= 10; ++n) flow(kNationZh[n], g_ar_nation == n, BTN_AR_NAT0 + n);
+        x = in.X; y += 34;
+        for (int r = 0; r <= 4; ++r) flow(r ? kRarityZh[r] : L"全部稀有度", g_ar_rarity == r, BTN_AR_RAR0 + r);
+        x = in.X; y += 32;
+        static const wchar_t* kRated[3] = {L"评分：全部", L"已评分", L"未评分"};
+        for (int r = 0; r <= 2; ++r) flow(kRated[r], g_ar_rated == r, BTN_AR_RATED0 + r);
+        y += 36;
+        Gdiplus::RectF view(in.X, y, in.Width, in.Y + in.Height - y);
+        Scroller sc(gfx, PNL_ARENA, rList, view);
+        if (shown.empty()) sc.note(cards.empty() ? L"内置竞技场卡池为空" : L"没有符合条件的卡");
+        const float RH = 44;
+        for (size_t k = 0; k < shown.size(); ++k) {
+            const ArCard& c = *shown[k];
+            Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
+            sc.y += RH + 5;
+            const bool sel = c.id == g_ar_sel;
+            if (sel && g_ar_reveal) {   // 键盘切换后把选中行滚进可视区（下一帧生效）
+                g_ar_reveal = false;
+                PanelScroll& ps = g_scroll[PNL_ARENA];
+                if (r.Y < view.Y) ps.off -= view.Y - r.Y;
+                else if (r.Y + r.Height > view.Y + view.Height) ps.off += r.Y + r.Height - view.Y - view.Height;
+                if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
+            }
+            if (!sc.visible(r)) continue;
+            auto it = g_arena.find(c.id);
+            const bool rated = it != g_arena.end();
+            std::wstring right = rated ? ar_summary(it->second, kRarityMaxCopies[c.rarity >= 1 && c.rarity <= 4 ? c.rarity : 1]) : L"未评分";
+            float rw = std::min(r.Width * 0.45f, text_width(gfx, right, 10.5f, true) + 22);
+            std::wstring sub = std::wstring(c.rarity >= 1 && c.rarity <= 4 ? kRarityZh[c.rarity] : L"") + L" · "
+                             + ar_nations_text(c.nations);
+            list_row(gfx, r, c.cost < 99 ? std::to_wstring(c.cost) : L"", ui::NUM, c.id, c.zh, sub, rw + 8,
+                     sel || sc.hot(r) ? 1 : 0);
+            if (sel) stroke_round(gfx, r, 10, ui::ACCENT, 1.4f);
+            const bool warn = rated && !arena_overlap(it->second).empty();
+            Gdiplus::RectF pr(r.X + r.Width - rw - 8, r.Y + RH / 2 - 10, rw, 20);
+            fill_round(gfx, pr, 10, warn ? with_alpha(ui::ERR, 0x30) : rated ? ui::ACCENT_SOFT : ui::MUTED_BG);
+            text(gfx, right, Gdiplus::RectF(pr.X + 8, pr.Y, pr.Width - 16, pr.Height), 10.5f,
+                 warn ? ui::ERR : rated ? ui::ACCENT_TXT : ui::MUTED_TXT, true, 1);
+            g_buttons.push_back({r, BTN_AR_ROW0 + (int)k});
+            ar_clip_last_button(view);
+        }
+        sc.finish();
+    }
+    // ---- 右上：选中卡的评分区间
+    {
+        const ArCard* c = g_ar_sel.empty() ? nullptr : ar_card(g_ar_sel);
+        auto it = c ? g_arena.find(c->id) : g_arena.end();
+        const size_t nr = it == g_arena.end() ? 0 : it->second.size();
+        const int maxc = c ? arena_max_copies(c->id) : 4;
+        const bool flat = nr && arena_is_flat(it->second, maxc);
+        Gdiplus::RectF in = panel(gfx, rEdit, L"评分",
+                                  !c ? L"" : flat ? L"不区分张数" : nr ? std::to_wstring(nr) + L" 个区间" : L"未评分");
+        {   // 快速评分开关（不随内容滚动）
+            const float qw = text_width(gfx, L"快速评分", 12.5f, true);
+            text(gfx, L"快速评分", Gdiplus::RectF(in.X + 6, in.Y - 6, qw + 4, 22), 12.5f, ui::HEAD, true);
+            text(gfx, L"不区分张数，一张卡一个分；Enter 保存并跳到下一张",
+                 Gdiplus::RectF(in.X + 14 + qw, in.Y - 6, in.Width - qw - 80, 22), 11, ui::SUB);
+            draw_switch(gfx, Gdiplus::RectF(in.X + in.Width - 52, in.Y - 7, 44, 24), g_arena_quick, BTN_AR_QUICK);
+            hline(gfx, in.X + 4, in.X + in.Width - 4, in.Y + 24.5f, ui::HAIR);
+            in.Y += 34; in.Height -= 34;
+        }
+        Scroller sc(gfx, PNL_ARENA_EDIT, rEdit, in);
+        if (arena_readonly()) {   // 内置方案只读
+            Gdiplus::RectF wr(sc.x() + 4, sc.y, sc.w() - 8, 36);
+            if (sc.visible(wr))
+                text(gfx, L"当前是内置方案“" + g_arena_set + L"”（只读）：在右下点“复制”生成自己的方案后再编辑", wr, 11.5f, ui::WAIT,
+                     true, 0, true);
+            sc.y += 40;
+        }
+        if (!c) {
+            sc.note(g_arena_quick
+                        ? L"从左侧列表选择一张卡，直接输入评分后按 Enter：保存并自动跳到下一张。\n不输入直接 Enter 跳过；↑ / ↓ 切换卡牌；Esc 结束输入。"
+                          L"\n快速评分不区分张数（第 1 张到该卡稀有度上限都按这个分）。"
+                        : L"从左侧列表选择一张卡，给它打分。\n评分按“选到这张卡的第几张”分区间：例如第 1 张 8 分、第 2~3 张 5 分。"
+                          L"\n张数上限按稀有度：精英 1、特殊 2、限定 3、标准 4。↑ / ↓ 切换卡牌；改动即时保存在本地。", 80);
+        } else {
+            const Gdiplus::RectF view = sc.ps.view;
+            // 卡头：卡图（点击看详情）+ 卡名 + 稀有度 / 国家 / 数值；右侧上一张 / 下一张
+            Gdiplus::RectF hr(sc.x(), sc.y, sc.w(), 72);
+            if (sc.visible(hr)) {
+                Gdiplus::RectF tile(hr.X + 2, hr.Y + 2, 64, 64);
+                card_tile(gfx, c->id, tile, 10);
+                sc.click(tile, c->id);
+                sc.hover(tile, card_tip(c->id, 0, L""));
+                const float bx = hr.X + hr.Width - 140;
+                text(gfx, c->zh, Gdiplus::RectF(hr.X + 78, hr.Y + 2, bx - hr.X - 84, 26), 17, ui::HEAD, true);
+                const CardDetail* d = detail_of(c->id);
+                text(gfx, join_sub(c->rarity >= 1 && c->rarity <= 4 ? kRarityZh[c->rarity] : L"", ar_nations_text(c->nations)),
+                     Gdiplus::RectF(hr.X + 78, hr.Y + 28, hr.Width - 84, 20), 11.5f, ui::BODY);
+                text(gfx, join_sub(stats_line(d), widen(c->id)), Gdiplus::RectF(hr.X + 78, hr.Y + 48, hr.Width - 84, 18), 10.5f,
+                     ui::SMALL);
+                add_button(gfx, Gdiplus::RectF(bx, hr.Y + 2, 66, 28), L"上一张", BTN_AR_PREV, false);
+                ar_clip_last_button(view);
+                add_button(gfx, Gdiplus::RectF(bx + 72, hr.Y + 2, 66, 28), L"下一张", BTN_AR_NEXT, false);
+                ar_clip_last_button(view);
+            }
+            sc.y += 80;
+            const std::wstring lim = std::wstring(kRarityZh[c->rarity >= 1 && c->rarity <= 4 ? c->rarity : 1]) + L"卡至多 "
+                                   + std::to_wstring(maxc) + L" 张";
+            if (g_arena_quick) {   // 快速评分：一个输入框
+                sc.section(L"评分（不区分张数）", lim);
+                Gdiplus::RectF r(sc.x(), sc.y, sc.w(), 44);
+                sc.y += 50;
+                if (sc.visible(r)) {
+                    fill_round(gfx, r, 10, with_alpha(ui::SURFACE, 0x80));
+                    stroke_round(gfx, r, 10, ui::HAIR);
+                    text(gfx, L"评分", Gdiplus::RectF(r.X + 14, r.Y, 40, r.Height), 12.5f, ui::BODY, true);
+                    std::wstring cur = flat ? widen(arena_num(it->second[0].rating)) : L"";
+                    std::wstring ph = flat ? L"当前 " + cur + L"，输入新值替换" : nr ? L"已按张数分区间，输入后替换" : L"未评分，输入评分";
+                    ar_field(gfx, Gdiplus::RectF(r.X + 56, r.Y + 6, std::min(240.f, r.Width - 70), r.Height - 12), cur, ph, AF_QUICK, -1);
+                    ar_clip_last_button(view);
+                }
+                if (nr && !flat)
+                    sc.note(L"这张卡按张数分了区间（" + ar_summary(it->second, maxc) + L"）；输入后替换为不区分张数的评分，"
+                            L"关掉快速评分可逐区间编辑", 40);
+                if (nr && !arena_readonly()) {
+                    Gdiplus::RectF br(sc.x(), sc.y + 2, 120, 32);
+                    if (sc.visible(br)) { add_button(gfx, br, L"清除本卡评分", BTN_AR_CLEAR, false); ar_clip_last_button(view); }
+                    sc.y += 42;
+                }
+                sc.note(L"Enter / Tab 保存并跳到下一张 · 不输入直接 Enter 跳过 · ↑ / ↓ 切换卡牌 · Esc 结束输入", 38);
+                sc.finish();
+                goto arena_data_panel;
+            }
+            sc.section(L"评分区间", L"选到第 A~B 张时的评分 · " + lim);
+            const float RH = 40;
+            for (size_t k = 0; k < nr; ++k) {
+                const ArenaRange& rg = it->second[k];
+                Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
+                sc.y += RH + 6;
+                if (!sc.visible(r)) continue;
+                fill_round(gfx, r, 10, with_alpha(ui::SURFACE, 0x80));
+                stroke_round(gfx, r, 10, ui::HAIR);
+                const int row = (int)k;
+                float x = r.X + 12, fy = r.Y + 5, fh = RH - 10;
+                text(gfx, L"第", Gdiplus::RectF(x, r.Y, 20, RH), 12.5f, ui::BODY);
+                x += 20;
+                ar_field(gfx, Gdiplus::RectF(x, fy, 52, fh), std::to_wstring(rg.lo), L"", AF_LO, row, 1);
+                ar_clip_last_button(view);
+                x += 52;
+                text(gfx, L"~", Gdiplus::RectF(x, r.Y, 20, RH), 12.5f, ui::BODY, false, 1);
+                x += 20;
+                ar_field(gfx, Gdiplus::RectF(x, fy, 52, fh), std::to_wstring(rg.hi), L"", AF_HI, row, 1);
+                ar_clip_last_button(view);
+                x += 58;
+                text(gfx, L"张", Gdiplus::RectF(x, r.Y, 24, RH), 12.5f, ui::BODY);
+                x += 34;
+                text(gfx, L"评分", Gdiplus::RectF(x, r.Y, 36, RH), 12.5f, ui::BODY, true);
+                x += 38;
+                const float dw = 58, fw = std::max(70.f, std::min(120.f, r.X + r.Width - 12 - dw - 10 - x));
+                ar_field(gfx, Gdiplus::RectF(x, fy, fw, fh), widen(arena_num(rg.rating)), L"", AF_RATING, row, 1);
+                ar_clip_last_button(view);
+                if (!arena_readonly()) {
+                    add_button(gfx, Gdiplus::RectF(r.X + r.Width - 12 - dw, fy + 1, dw, fh - 2), L"删除", BTN_AR_DEL0 + row, false);
+                    ar_clip_last_button(view);
+                }
+            }
+            if (!nr) sc.note(arena_readonly() ? L"这个方案没有给这张卡评分。" : L"还没有评分：点“添加区间”。", 26);
+            Gdiplus::RectF br(sc.x(), sc.y + 2, 120, 32);
+            if (sc.visible(br) && !arena_readonly()) {
+                if ((int)nr < ARENA_MAX_RANGES) { add_button(gfx, br, L"+ 添加区间", BTN_AR_ADD, true); ar_clip_last_button(view); }
+                if (nr) {
+                    add_button(gfx, Gdiplus::RectF(br.X + 130, br.Y, 120, 32), L"清除本卡评分", BTN_AR_CLEAR, false);
+                    ar_clip_last_button(view);
+                }
+            }
+            sc.y += 42;
+            if (nr) {
+                std::wstring ov = arena_overlap(it->second);
+                Gdiplus::RectF wr(sc.x() + 4, sc.y, sc.w() - 8, 20);
+                if (!ov.empty()) { if (sc.visible(wr)) text(gfx, ov, wr, 11.5f, ui::ERR, true); sc.y += 24; }
+            }
+            sc.note(L"Enter 确认 · Tab 下一项 · Esc 取消 · ↑ / ↓ 切换卡牌 · 张数 1~" + std::to_wstring(maxc) + L"（" + lim + L"）", 38);
+        }
+        sc.finish();
+    }
+arena_data_panel:
+    // ---- 右下：评分方案（切换 / 新建 / 复制 / 改名 / 删除 / 导入 / 导出）
+    {
+        int rated = 0;
+        for (const auto& kv : g_arena) rated += kv.second.empty() ? 0 : 1;
+        Gdiplus::RectF in = panel(gfx, rData, L"评分方案", L"已评分 " + std::to_wstring(rated) + L" / " + std::to_wstring(cards.size()));
+        // 方案胶囊：用户方案在前，内置方案标“内置”；最多两行，放不下的收进“更多”菜单
+        float x = in.X + 4, y = in.Y - 8;
+        const float right = in.X + in.Width - 4;
+        int row = 0;
+        bool overflow = false, cur_hidden = false;
+        const float more_w = ar_chip(gfx, 0, 0, L"更多 ▾", false, 0, false) + 30;
+        for (size_t k = 0; k < g_arena_sets.size(); ++k) {
+            const ArenaSet& s = g_arena_sets[k];
+            const std::wstring lbl = (s.builtin ? L"内置 · " : L"") + s.name;
+            const bool act = s.name == g_arena_set && s.builtin == g_arena_set_builtin;
+            const float w = ar_chip(gfx, 0, 0, lbl, act, 0, false);
+            if (!overflow && x > in.X + 4 && x + w > right - (row == 1 ? more_w : 0)) {
+                if (row == 1) overflow = true;
+                else { ++row; x = in.X + 4; y += 32; }
+            }
+            if (overflow) { cur_hidden = cur_hidden || act; continue; }
+            ar_chip(gfx, x, y, lbl, act, BTN_AR_SET0 + (int)k);
+            x += w + 6;
+        }
+        if (overflow) {
+            const std::wstring lbl = cur_hidden ? L"当前：" + g_arena_set + L" ▾" : L"更多 ▾";
+            ar_chip(gfx, x, y, lbl, false, BTN_AR_SET_MORE);
+        }
+        y += 34;
+        {
+            const std::wstring path = arena_file();
+            wchar_t full[MAX_PATH * 2];
+            const DWORD n = GetFullPathNameW(path.c_str(), MAX_PATH * 2, full, nullptr);
+            text(gfx, (arena_readonly() ? L"内置方案（只读，随程序发布）：" : L"保存在（每次修改即时保存）：")
+                          + std::wstring(n && n < MAX_PATH * 2 ? full : path.c_str()),
+                 Gdiplus::RectF(in.X + 6, y, in.Width - 12, 20), 11, arena_readonly() ? ui::WAIT : ui::SUB);
+        }
+        y += 24;
+        struct ArBtn { const wchar_t* l; int id; float w; };
+        auto buttons = [&](std::initializer_list<ArBtn> bs) {
+            float bx = in.X + 4;
+            for (const ArBtn& b : bs) {
+                if (bx + b.w > in.X + in.Width) break;
+                add_button(gfx, Gdiplus::RectF(bx, y, b.w, 32), b.l, b.id, false);
+                bx += b.w + 8;
+            }
+            y += 38;
+        };
+        if (g_ar_name_op != AN_NONE) {   // 方案名输入：一行输入框 + 确定 / 取消
+            const wchar_t* lbl = g_ar_name_op == AN_NEW ? L"新方案名" : g_ar_name_op == AN_COPY ? L"复制为" : L"改名为";
+            text(gfx, lbl, Gdiplus::RectF(in.X + 6, y, 70, 32), 12, ui::BODY, true);
+            const float fw = std::max(120.f, in.Width - 76 - 2 * 72 - 8);
+            ar_field(gfx, Gdiplus::RectF(in.X + 76, y, fw, 32), g_ar_name_buf, L"方案名", AF_SETNAME, -1);
+            add_button(gfx, Gdiplus::RectF(in.X + 80 + fw, y, 64, 32), L"确定", BTN_AR_NAME_OK, true);
+            add_button(gfx, Gdiplus::RectF(in.X + 150 + fw, y, 64, 32), L"取消", BTN_AR_NAME_CANCEL, false);
+            y += 38;
+        } else if (arena_readonly()) buttons({{L"复制为我的方案", BTN_AR_SET_COPY, 130}, {L"新建", BTN_AR_SET_NEW, 64},
+                                              {L"打开文件夹", BTN_AR_OPEN_DIR, 96}});
+        else buttons({{L"新建", BTN_AR_SET_NEW, 64}, {L"复制", BTN_AR_SET_COPY, 64}, {L"改名", BTN_AR_SET_RENAME, 64},
+                      {L"删除", BTN_AR_SET_DEL, 64}, {L"打开文件夹", BTN_AR_OPEN_DIR, 96}});
+        if (arena_readonly()) buttons({{L"导入为新方案", BTN_AR_IMPORT_NEW, 116}, {L"导出", BTN_AR_EXPORT, 64}});
+        else buttons({{L"导入为新方案", BTN_AR_IMPORT_NEW, 116}, {L"导入（合并）", BTN_AR_IMPORT, 104},
+                      {L"导入（替换）", BTN_AR_IMPORT_REPLACE, 104}, {L"导出", BTN_AR_EXPORT, 56}});
+        const std::wstring msg = !g_arena_msg.empty() ? g_arena_msg
+            : L"一个方案 = 一套评分（live\\arena\\<方案名>.json），可随时切换；内置方案随程序发布、只读。"
+              L"导入 / 导出的文件格式见 docs/ARENA_RATINGS.md";
+        text(gfx, msg, Gdiplus::RectF(in.X + 6, y, in.Width - 12, std::max(20.f, in.Y + in.Height - y + 8)), 11,
+             g_arena_msg.empty() ? ui::SMALL : g_arena_msg_err ? ui::ERR : ui::OK, false, 0, true);
+    }
+}
+
+// ---- 竞技场页的编辑 / 按钮（主窗口 UI 线程）
+static std::vector<ArenaRange>* ar_ranges() {
+    auto it = g_arena.find(g_ar_sel);
+    return it == g_arena.end() ? nullptr : &it->second;
+}
+static std::wstring ar_value_text(int field, int row) {
+    if (field == AF_SEARCH) return g_ar_search;
+    if (field == AF_SETNAME) return g_ar_name_buf;
+    if (field == AF_QUICK) return L"";                              // 快速评分：空着输入，当前值显示为提示
+    auto* v = ar_ranges();
+    if (!v || row < 0 || row >= (int)v->size()) return L"";
+    const ArenaRange& r = (*v)[row];
+    return field == AF_LO ? std::to_wstring(r.lo) : field == AF_HI ? std::to_wstring(r.hi) : widen(arena_num(r.rating));
+}
+static void ar_readonly_msg() {
+    arena_set_msg(L"内置方案“" + g_arena_set + L"”只读：点右下“复制为我的方案”后再编辑", true);
+}
+static void ar_begin(int field, int row) {
+    if (arena_readonly() && field >= AF_LO && field <= AF_QUICK) {   // 内置方案：评分输入框不可编辑
+        g_ar_edit = ArEdit();
+        ar_readonly_msg();
+        return;
+    }
+    g_ar_edit.field = field;
+    g_ar_edit.row = row;
+    g_ar_edit.buf = ar_value_text(field, row);
+}
+// 确认正在编辑的输入框；返回编辑的区间排序后的新行号（-1 = 不是区间输入框 / 输入无效）
+static int ar_commit() {
+    ArEdit e = g_ar_edit;
+    g_ar_edit = ArEdit();
+    if (e.field == AF_SETNAME) { g_ar_name_buf = e.buf; return -1; }   // 方案名：点“确定”才生效
+    if (e.field == AF_QUICK) {                                       // 快速评分：整张卡换成一个 [1, 上限] 区间
+        std::wstring b = e.buf;
+        while (!b.empty() && iswspace(b.back())) b.pop_back();
+        if (b.empty() || g_ar_sel.empty()) return -1;               // 没输入 = 不改
+        wchar_t* end = nullptr;
+        double d = wcstod(b.c_str(), &end);
+        if (end == b.c_str() || *end || !std::isfinite(d)) { arena_set_msg(L"评分应为数字：" + b, true); return -1; }
+        g_arena[g_ar_sel] = {ArenaRange{1, arena_max_copies(g_ar_sel), d}};
+        if (arena_save()) arena_set_msg(L"", false);
+        return -1;
+    }
+    if (e.field < AF_LO) return -1;
+    auto* v = ar_ranges();
+    if (!v || e.row < 0 || e.row >= (int)v->size()) return -1;
+    std::wstring b = e.buf;
+    while (!b.empty() && iswspace(b.back())) b.pop_back();
+    while (!b.empty() && iswspace(b.front())) b.erase(b.begin());
+    if (b.empty()) return e.row;                                     // 清空 = 不改
+    ArenaRange& r = (*v)[e.row];
+    wchar_t* end = nullptr;
+    if (e.field == AF_RATING) {
+        double d = wcstod(b.c_str(), &end);
+        if (end == b.c_str() || *end || !std::isfinite(d)) { arena_set_msg(L"评分应为数字：" + b, true); return e.row; }
+        r.rating = d;
+    } else {
+        long n = wcstol(b.c_str(), &end, 10);
+        if (end == b.c_str() || *end) { arena_set_msg(L"张数应为整数：" + b, true); return e.row; }
+        const long maxc = arena_max_copies(g_ar_sel);                // 张数上限按稀有度
+        if (n > maxc) arena_set_msg(card_label(g_ar_sel, 0) + L"：" + kRarityZh[draft_of(g_ar_sel) ? draft_of(g_ar_sel)->rarity : 1]
+                                    + L"卡至多 " + std::to_wstring(maxc) + L" 张，已改为 " + std::to_wstring(maxc), true);
+        n = std::max(1L, std::min(n, maxc));
+        if (e.field == AF_LO) { r.lo = (int)n; if (r.hi < r.lo) r.hi = r.lo; }
+        else { r.hi = (int)n; if (r.lo > r.hi) r.lo = r.hi; }
+    }
+    const ArenaRange keep = r;
+    arena_sort(*v);
+    int row = e.row;
+    for (size_t k = 0; k < v->size(); ++k)
+        if ((*v)[k].lo == keep.lo && (*v)[k].hi == keep.hi && (*v)[k].rating == keep.rating) { row = (int)k; break; }
+    if (arena_save() && !g_arena_msg_err) arena_set_msg(L"", false);
+    return row;
+}
+static void ar_select(const std::string& id) {
+    ar_commit();
+    if (id != g_ar_sel) g_scroll[PNL_ARENA_EDIT].off = 0;
+    g_ar_sel = id;
+    if (g_arena_quick && !id.empty() && !arena_readonly()) ar_begin(AF_QUICK, -1);   // 快速评分：选中即可输入
+}
+// 方案名输入：开始（op = 新建 / 复制 / 改名，name = 预填的名字）/ 确定 / 取消
+static void ar_name_begin(int op, const std::wstring& name) {
+    ar_commit();
+    g_ar_name_op = op;
+    g_ar_name_buf = name;
+    ar_begin(AF_SETNAME, -1);
+}
+static void ar_name_cancel() {
+    if (g_ar_edit.field == AF_SETNAME) g_ar_edit = ArEdit();
+    g_ar_name_op = AN_NONE;
+}
+static void ar_name_apply() {
+    if (g_ar_edit.field == AF_SETNAME) ar_commit();
+    const int op = g_ar_name_op;
+    const std::wstring from = g_arena_set;
+    const bool from_builtin = g_arena_set_builtin;
+    bool ok = false;
+    if (op == AN_NEW) {
+        ok = arena_create_set(g_ar_name_buf, {});
+        if (ok) arena_set_msg(L"已新建空方案“" + g_arena_set + L"”", false);
+    } else if (op == AN_COPY) {
+        const ArenaRatings copy = g_arena;
+        ok = arena_create_set(g_ar_name_buf, copy);
+        if (ok) arena_set_msg(L"已把" + std::wstring(from_builtin ? L"内置方案“" : L"方案“") + from + L"”复制为“" + g_arena_set
+                              + L"”，现在编辑的是副本", false);
+    } else if (op == AN_RENAME) ok = arena_rename_set(g_ar_name_buf);
+    if (ok) g_ar_name_op = AN_NONE;
+    else if (op != AN_NONE) ar_begin(AF_SETNAME, -1);               // 名字不行：留在输入框里改
+}
+// 切换方案（胶囊 / 更多菜单）
+static void ar_switch_set(size_t k) {
+    if (k >= g_arena_sets.size()) return;
+    ar_commit();
+    ar_name_cancel();
+    const ArenaSet s = g_arena_sets[k];
+    arena_switch(s.name, s.builtin);
+    g_ar_edit = ArEdit();
+    if (g_arena_quick && !g_ar_sel.empty() && !arena_readonly()) ar_begin(AF_QUICK, -1);
+}
+static void ar_step(int d) {
+    if (g_ar_list.empty()) return;
+    auto it = std::find(g_ar_list.begin(), g_ar_list.end(), g_ar_sel);
+    int k = it == g_ar_list.end() ? (d > 0 ? 0 : (int)g_ar_list.size() - 1)
+                                  : std::max(0, std::min((int)(it - g_ar_list.begin()) + d, (int)g_ar_list.size() - 1));
+    ar_select(g_ar_list[k]);
+    g_ar_reveal = true;
+}
+static bool ar_file_dialog(HWND hwnd, bool save, std::wstring& path) {
+    wchar_t buf[4096] = L"";
+    if (save) wcscpy_s(buf, (g_arena_set + L".json").c_str());     // 导出：默认文件名 = 方案名
+    OPENFILENAMEW of{};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = hwnd;
+    of.lpstrFilter = L"JSON 文件 (*.json)\0*.json\0所有文件 (*.*)\0*.*\0";
+    of.lpstrFile = buf;
+    of.nMaxFile = (DWORD)(sizeof(buf) / sizeof(buf[0]));
+    of.lpstrDefExt = L"json";
+    of.lpstrTitle = save ? L"导出竞技场评分" : L"导入竞技场评分";
+    of.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST);
+    if (!(save ? GetSaveFileNameW(&of) : GetOpenFileNameW(&of))) return false;
+    path = buf;
+    return true;
+}
+// 输入：可打印字符进输入框（数字框只收数字 / 小数点 / 负号，全角转半角）；Ctrl+V 粘贴。返回 true = 已处理
+static bool arena_char(wchar_t ch) {
+    if (g_page != PAGE_ARENA || g_ar_edit.field == AF_NONE) return false;
+    std::wstring& b = g_ar_edit.buf;
+    const bool num = g_ar_edit.field != AF_SEARCH && g_ar_edit.field != AF_SETNAME;
+    auto put = [&](wchar_t c) {
+        if (c >= 0xFF10 && c <= 0xFF19) c = (wchar_t)(L'0' + (c - 0xFF10));    // 全角数字
+        if (c == 0x3002 || c == 0xFF0E) c = L'.';                                // 中文输入法的句号
+        if (c == 0xFF0D) c = L'-';
+        if (num && !(iswdigit(c) || c == L'.' || c == L'-')) return;
+        if (c < 32 || b.size() >= (num ? 16u : g_ar_edit.field == AF_SETNAME ? 32u : 40u)) return;
+        b += c;
+    };
+    if (ch == 8) { if (!b.empty()) b.pop_back(); }
+    else if (ch == 0x16) {                                                        // Ctrl+V
+        if (OpenClipboard(g_hwnd)) {
+            if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+                if (const wchar_t* t = (const wchar_t*)GlobalLock(h)) {
+                    for (const wchar_t* q = t; *q && *q != L'\r' && *q != L'\n'; ++q) put(*q);
+                    GlobalUnlock(h);
+                }
+            }
+            CloseClipboard();
+        }
+    } else if (ch >= 32 && ch != 0x7F) put(ch);
+    if (g_ar_edit.field == AF_SEARCH) { g_ar_search = b; g_scroll[PNL_ARENA].off = 0; }
+    if (g_ar_edit.field == AF_SETNAME) g_ar_name_buf = b;
+    return true;
+}
+// 按键：Enter / Tab / Esc 作用于输入框；没在输入时 ↑ / ↓ 切换卡牌。返回 true = 已处理
+static bool arena_key(WPARAM vk) {
+    if (g_page != PAGE_ARENA || !g_detail.empty()) return false;
+    if (g_ar_edit.field == AF_SETNAME) {                             // 方案名：Enter 确定、Esc 取消
+        if (vk == VK_RETURN) { ar_name_apply(); return true; }
+        if (vk == VK_ESCAPE) { ar_name_cancel(); return true; }
+        return vk == VK_UP || vk == VK_DOWN || vk == VK_TAB;
+    }
+    if (g_ar_edit.field == AF_QUICK) {                               // 快速评分：Enter / Tab 保存并跳到下一张
+        if (vk == VK_ESCAPE) { g_ar_edit = ArEdit(); return true; }
+        if (vk == VK_RETURN || vk == VK_TAB || vk == VK_DOWN) { ar_step(1); return true; }
+        if (vk == VK_UP) { ar_step(-1); return true; }
+        return false;
+    }
+    if (g_ar_edit.field != AF_NONE) {
+        if (vk == VK_ESCAPE) { g_ar_edit = ArEdit(); return true; }
+        if (vk == VK_RETURN) { ar_commit(); return true; }
+        if (vk == VK_TAB) {
+            const int f = g_ar_edit.field;
+            const int row = ar_commit();
+            const auto* v = ar_ranges();
+            if (f >= AF_LO && row >= 0 && v) {
+                if (f < AF_RATING) ar_begin(f + 1, row);
+                else if (row + 1 < (int)v->size()) ar_begin(AF_LO, row + 1);
+            }
+            return true;
+        }
+        return vk == VK_UP || vk == VK_DOWN;            // 输入时不切换卡牌
+    }
+    if (vk == VK_UP || vk == VK_DOWN) { ar_step(vk == VK_UP ? -1 : 1); return true; }
+    return false;
+}
+// 按钮。返回 true = 竞技场页的按钮
+static bool arena_page_button(HWND hwnd, int btn) {
+    const bool edits = btn == BTN_AR_ADD || btn == BTN_AR_CLEAR || btn == BTN_AR_IMPORT || btn == BTN_AR_IMPORT_REPLACE
+                    || (btn >= BTN_AR_DEL0 && btn < BTN_AR_DEL0 + ARENA_MAX_RANGES);
+    if (edits && arena_readonly()) { ar_readonly_msg(); return true; }
+    if (btn >= BTN_AR_SET0 && btn < BTN_AR_ROW0) { ar_switch_set((size_t)(btn - BTN_AR_SET0)); return true; }
+    switch (btn) {
+    case BTN_AR_SET_MORE: {                                          // 全部方案的弹出菜单
+        HMENU menu = CreatePopupMenu();
+        bool sep = false;
+        for (size_t k = 0; k < g_arena_sets.size(); ++k) {
+            const ArenaSet& s = g_arena_sets[k];
+            if (s.builtin && !sep && k > 0) { AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); sep = true; }
+            const bool act = s.name == g_arena_set && s.builtin == g_arena_set_builtin;
+            AppendMenuW(menu, MF_STRING | (act ? MF_CHECKED : 0), k + 1, ((s.builtin ? L"内置 · " : L"") + s.name).c_str());
+        }
+        POINT pt;
+        GetCursorPos(&pt);
+        const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
+        DestroyMenu(menu);
+        if (cmd > 0) ar_switch_set((size_t)(cmd - 1));
+        return true;
+    }
+    case BTN_AR_SET_NEW: ar_name_begin(AN_NEW, arena_free_name(L"新方案")); return true;
+    case BTN_AR_SET_COPY: ar_name_begin(AN_COPY, arena_free_name(g_arena_set_builtin ? g_arena_set : g_arena_set + L" 副本")); return true;
+    case BTN_AR_SET_RENAME:
+        if (arena_readonly()) arena_set_msg(L"内置方案不能改名", true);
+        else ar_name_begin(AN_RENAME, g_arena_set);
+        return true;
+    case BTN_AR_NAME_FIELD: if (g_ar_edit.field != AF_SETNAME) ar_begin(AF_SETNAME, -1); return true;
+    case BTN_AR_NAME_OK: ar_name_apply(); return true;
+    case BTN_AR_NAME_CANCEL: ar_name_cancel(); return true;
+    case BTN_AR_SET_DEL:
+        if (arena_readonly()) { arena_set_msg(L"内置方案不能删除（它随程序发布）", true); return true; }
+        if (MessageBoxW(hwnd, (L"删除评分方案“" + g_arena_set + L"”？\n文件会移到回收站，需要时可以从回收站还原。").c_str(),
+                        L"删除方案", MB_OKCANCEL | MB_ICONQUESTION) == IDOK) {
+            ar_name_cancel();
+            arena_delete_set();
+        }
+        return true;
+    case BTN_AR_IMPORT_NEW: {
+        std::wstring path;
+        if (ar_file_dialog(hwnd, false, path)) { ar_name_cancel(); arena_import_new(path); }
+        return true;
+    }
+    }
+    if (btn >= BTN_AR_ROW0) {
+        const size_t k = (size_t)(btn - BTN_AR_ROW0);
+        if (k < g_ar_list.size()) ar_select(g_ar_list[k]);
+        return true;
+    }
+    if (btn >= BTN_AR_NAT0 && btn <= BTN_AR_NAT0 + 10) { g_ar_nation = btn - BTN_AR_NAT0; g_scroll[PNL_ARENA].off = 0; return true; }
+    if (btn >= BTN_AR_RAR0 && btn <= BTN_AR_RAR0 + 4) { g_ar_rarity = btn - BTN_AR_RAR0; g_scroll[PNL_ARENA].off = 0; return true; }
+    if (btn >= BTN_AR_RATED0 && btn <= BTN_AR_RATED0 + 2) { g_ar_rated = btn - BTN_AR_RATED0; g_scroll[PNL_ARENA].off = 0; return true; }
+    if (btn == BTN_AR_SEARCH) { if (g_ar_edit.field != AF_SEARCH) ar_begin(AF_SEARCH, -1); return true; }
+    if (btn == BTN_AR_SEARCH_CLR) { g_ar_search.clear(); g_ar_edit = ArEdit(); g_scroll[PNL_ARENA].off = 0; return true; }
+    if (btn == BTN_AR_QUICK) {
+        g_arena_quick = !g_arena_quick;
+        arena_quick_save();
+        g_scroll[PNL_ARENA_EDIT].off = 0;
+        if (g_arena_quick && !g_ar_sel.empty()) ar_begin(AF_QUICK, -1);
+        else g_ar_edit = ArEdit();
+        return true;
+    }
+    if (btn == BTN_AR_QUICK_FIELD) { if (g_ar_edit.field != AF_QUICK) ar_begin(AF_QUICK, -1); return true; }
+    if (btn >= BTN_AR_FIELD0 && btn < BTN_AR_FIELD0 + ARENA_MAX_RANGES * 3) {
+        const int row = (btn - BTN_AR_FIELD0) / 3, f = AF_LO + (btn - BTN_AR_FIELD0) % 3;
+        if (g_ar_edit.field != f || g_ar_edit.row != row) ar_begin(f, row);
+        return true;
+    }
+    if (btn >= BTN_AR_DEL0 && btn < BTN_AR_DEL0 + ARENA_MAX_RANGES) {
+        auto* v = ar_ranges();
+        const size_t k = (size_t)(btn - BTN_AR_DEL0);
+        if (v && k < v->size()) {
+            v->erase(v->begin() + (std::ptrdiff_t)k);
+            if (v->empty()) g_arena.erase(g_ar_sel);
+            if (arena_save()) arena_set_msg(L"", false);
+        }
+        return true;
+    }
+    switch (btn) {
+    case BTN_AR_PREV: ar_step(-1); return true;
+    case BTN_AR_NEXT: ar_step(1); return true;
+    case BTN_AR_ADD: {
+        if (g_ar_sel.empty()) return true;
+        auto& v = g_arena[g_ar_sel];
+        if ((int)v.size() >= ARENA_MAX_RANGES) return true;
+        ArenaRange r;
+        if (!v.empty()) {
+            const int last = v.back().hi, maxc = arena_max_copies(g_ar_sel);
+            if (last >= maxc) {
+                arena_set_msg(std::wstring(kRarityZh[draft_of(g_ar_sel) ? draft_of(g_ar_sel)->rarity : 1]) + L"卡至多 "
+                              + std::to_wstring(maxc) + L" 张，区间已覆盖全部张数，不能再加", true);
+                return true;
+            }
+            r.lo = r.hi = last + 1;
+            r.rating = v.back().rating;
+        }
+        v.push_back(r);
+        if (arena_save()) arena_set_msg(L"", false);
+        ar_begin(AF_RATING, (int)v.size() - 1);   // 直接输入新区间的评分
+        g_ar_edit.buf.clear();
+        return true;
+    }
+    case BTN_AR_CLEAR:
+        g_arena.erase(g_ar_sel);
+        if (arena_save()) arena_set_msg(L"已清除 " + card_label(g_ar_sel, 0) + L" 的评分", false);
+        return true;
+    case BTN_AR_IMPORT:
+    case BTN_AR_IMPORT_REPLACE: {
+        std::wstring path;
+        if (!ar_file_dialog(hwnd, false, path)) return true;
+        if (btn == BTN_AR_IMPORT_REPLACE
+            && MessageBoxW(hwnd, (L"用导入文件里的评分替换方案“" + g_arena_set + L"”的全部评分？\n现有评分会先备份为 live\\arena\\"
+                                  + g_arena_set + L".json.bak。").c_str(),
+                           L"导入（替换）", MB_OKCANCEL | MB_ICONQUESTION) != IDOK)
+            return true;
+        arena_import(path, btn == BTN_AR_IMPORT_REPLACE);
+        return true;
+    }
+    case BTN_AR_EXPORT: {
+        std::wstring path;
+        if (ar_file_dialog(hwnd, true, path)) arena_export(path);
+        return true;
+    }
+    case BTN_AR_OPEN_DIR: {                                          // 当前方案所在的文件夹
+        const std::wstring dir = arena_readonly() ? g_arena_builtin_dir : arena_user_dir();
+        CreateDirectoryW(g_live_dir.c_str(), nullptr);
+        if (!arena_readonly()) CreateDirectoryW(dir.c_str(), nullptr);
+        ShellExecuteW(hwnd, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return true;
+    }
+    }
+    return false;
+}
+
 // --------------------------------------------------------------------- wndproc
 static int button_at(Gdiplus::PointF p) {
     for (const auto& b : g_buttons) if (b.rc.Contains(p)) return b.id;
@@ -7301,6 +8716,10 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE && !g_detail.empty()) { g_detail.pop_back(); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (arena_key(wp)) { InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        break;
+    case WM_CHAR:
+        if (arena_char((wchar_t)wp)) { InvalidateRect(hwnd, nullptr, FALSE); return 0; }
         break;
     case WM_LBUTTONDOWN: {
         Gdiplus::PointF p = logical(lp, hwnd, false);
@@ -7373,6 +8792,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_drag >= 0) { g_drag = -1; ReleaseCapture(); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
         Gdiplus::PointF p = logical(lp, hwnd, false);
         int btn = button_at(p);
+        // 竞技场页：点输入框以外的地方 = 确认正在编辑的内容
+        if (g_ar_edit.field != AF_NONE && btn != ar_field_btn(g_ar_edit.field, g_ar_edit.row)) ar_commit();
         if (btn == BTN_DETAIL_CLOSE) g_detail.clear();
         else if (btn == BTN_DETAIL_BACK) { if (!g_detail.empty()) g_detail.pop_back(); g_detail_stage = 0; }
         else if (btn >= BTN_STAGE0 && btn < BTN_STAGE_END) g_detail_stage = btn - BTN_STAGE0;
@@ -7389,6 +8810,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case BTN_OVERLAY: overlay_toggle(hwnd); break;
         default:
             if (btn >= BTN_PAGE0 && btn < BTN_PAGE0 + PAGE_COUNT) { g_page = btn - BTN_PAGE0; g_detail.clear(); }
+            else if (g_page == PAGE_ARENA) arena_page_button(hwnd, btn);
             else overlay_page_button(btn);
             break;
         case BTN_TOPMOST:
@@ -9415,6 +10837,67 @@ int wmain(int argc, wchar_t** argv) {
             check(map_card_zone(1, 4, o, z) && o == 0 && z == ZONE_HAND, "enum: side left + Hand_Right -> owner by side");
             check(map_card_zone(0, 6, o, z) && o == 1 && z == ZONE_HQ, "enum: Board_HQRight implies right");
             check(!map_card_zone(0, 7, o, z) && !map_card_zone(1, 0, o, z), "enum: frontline w/o side / NotAvailable rejected");
+            // ---- 竞技场评分：评分文件的解析 / 导出、稀有度张数上限（不读写磁盘）----
+            {
+                std::string by_r[5];                                 // 每种稀有度一张卡池里中文名唯一的卡（按卡名导入用）
+                std::string std2;                                    // 另一张标准卡
+                for (const auto& kv : arena_name_index()) {
+                    const DraftCard* d = draft_of(kv.second);
+                    if (!d || d->rarity < 1 || d->rarity > 4) continue;
+                    if (by_r[d->rarity].empty()) by_r[d->rarity] = kv.second;
+                    else if (d->rarity == 1 && std2.empty()) std2 = kv.second;
+                }
+                const std::string& sa = by_r[1];
+                const std::string& el = by_r[4];
+                check(kDraftPoolCount > 900 && !sa.empty() && !by_r[2].empty() && !by_r[3].empty() && !el.empty() && !std2.empty(),
+                      "arena: draft pool has uniquely named cards of every rarity");
+                check(arena_max_copies(sa) == 4 && arena_max_copies(by_r[2]) == 3 && arena_max_copies(by_r[3]) == 2
+                      && arena_max_copies(el) == 1 && arena_max_copies("card_not_in_pool") == 4,
+                      "arena: copy limit by rarity (standard 4 / limited 3 / special 2 / elite 1; unknown 4)");
+                std::string txt = "\xEF\xBB\xBF{\"meta\": {}, \"cards\": ["
+                    "{\"id\": \"" + sa + "\", \"ratings\": [{\"rage\": [2, 3], \"rating\": 5}, {\"range\": [1, 1], \"rating\": 8.5}]},"
+                    "{\"name\": \"" + zh_of(el) + "\", \"ratings\": [{\"range\": 2, \"rating\": -1.25}, {\"range\": [1, 4], \"rating\": 3},"
+                    " {\"range\": [3, 1], \"rating\": 1}, {\"range\": [1.5, 2], \"rating\": 1}, {\"range\": [1, 1], \"rating\": \"x\"}]},"
+                    "{\"id\": \"" + std2 + "\", \"ratings\": [{\"rating\": 6}]},"
+                    "{\"id\": \"card_not_in_pool\", \"ratings\": [{\"range\": [1, 2], \"rating\": 3}]},"
+                    "{\"name\": \"\\u4e0d\\u5b58\\u5728\", \"ratings\": []},"
+                    "{\"id\": \"" + sa + "x\"}"
+                    "]}";
+                ArenaRatings ar;
+                ArenaImportStats st;
+                std::string err;
+                check(arena_parse(txt, ar, st, err), "arena: parse rating file (BOM, rage / range, number range)");
+                const auto& va = ar[sa];
+                check(va.size() == 2 && va[0].lo == 1 && va[0].hi == 1 && va[0].rating == 8.5 && va[1].lo == 2 && va[1].hi == 3,
+                      "arena: ranges sorted by start, values kept");
+                const auto& ve = ar[el];
+                check(ve.size() == 1 && ve[0].lo == 1 && ve[0].hi == 1 && ve[0].rating == 3 && st.over == 1 && st.clamped == 1,
+                      "arena: elite card by name: copy 2 rejected, [1,4] clamped to [1,1]");
+                check(ar[std2].size() == 1 && ar[std2][0].lo == 1 && ar[std2][0].hi == 4 && ar[std2][0].rating == 6
+                      && arena_is_flat(ar[std2], 4) && !arena_is_flat(va, 4),
+                      "arena: rating without range = not by copy count ([1, limit])");
+                check(st.bad == 3 && st.unknown == 1 && st.outside == 1 && st.cards == 4 && ar.count("card_not_in_pool"),
+                      "arena: bad ranges / unknown names counted; cards outside the pool kept; card without ratings skipped");
+                double r = 0;
+                check(arena_rating_of(ar, sa, 3, r) && r == 5 && arena_rating_of(ar, sa, 1, r) && r == 8.5 && !arena_rating_of(ar, sa, 4, r)
+                      && arena_rating_of(ar, std2, 4, r) && r == 6, "arena: rating of the n-th copy");
+                check(arena_overlap(va).empty() && !arena_overlap({{1, 2, 1}, {2, 3, 1}}).empty(), "arena: overlapping ranges detected");
+                ArenaRatings back;
+                ArenaImportStats st2;
+                const std::string out = arena_json(ar);
+                check(arena_parse(out, back, st2, err) && back[sa].size() == 2 && back[sa][1].rating == 5 && back[el][0].hi == 1
+                      && arena_is_flat(back[std2], 4) && back.count("card_not_in_pool") && st2.bad == 0 && st2.unknown == 0
+                      && st2.over == 0 && st2.clamped == 0, "arena: export -> import round trip");
+                check(st2.cards == (int)kDraftPoolCount + 1 && out.find("\"ratings\": [{\"range\": [1, 1], \"rating\": 8.5}") != std::string::npos
+                      && out.find("\"ratings\": [{\"range\": [1, 4], \"rating\": 6}]") != std::string::npos,
+                      "arena: export lists every pool card, ratings as range / rating (flat = [1, limit])");
+                JVal jv;
+                check(json_parse("{\"s\": \"\\u4e2d\\ud83d\\ude00\"}", jv, err) && jv.get("s") && jv.get("s")->s == "\xE4\xB8\xAD\xF0\x9F\x98\x80",
+                      "arena: json \\u escapes incl. surrogate pair -> UTF-8");
+                ArenaRatings bad;
+                check(!arena_parse("{\"cards\": [{\"id\": \"x\", }]}", bad, st, err) && !err.empty()
+                      && !arena_parse("{\"meta\": 1}", bad, st, err), "arena: malformed json / missing cards rejected");
+            }
             return fails ? 1 : 0;
         }
         if (wcscmp(argv[i], L"--diag-revealed") == 0) {
@@ -9900,6 +11383,9 @@ int wmain(int argc, wchar_t** argv) {
     { std::wstring d = exe_dir() + L"\\assets\\cards";
       if (GetFileAttributesW(d.c_str()) != INVALID_FILE_ATTRIBUTES) g_assets_dir = d;
       else g_assets_dir = exe_dir() + L"\\..\\assets\\cards"; }
+    // 内置评分方案：exe 旁 assets\arena_ratings → bin/ 运行时回退 ..\assets\arena_ratings
+    g_arena_builtin_dir = (GetFileAttributesW((exe_dir() + L"\\assets").c_str()) != INVALID_FILE_ATTRIBUTES ? exe_dir() : exe_dir() + L"\\..")
+                        + L"\\assets\\arena_ratings";
     // 快照输出：独立部署（exe 旁有 assets）写 exe 旁 live；bin/ 构建目录写 ../live
     { std::wstring d = exe_dir() + L"\\live";
       if (GetFileAttributesW((exe_dir() + L"\\assets").c_str()) != INVALID_FILE_ATTRIBUTES) g_live_dir = d;
@@ -9950,6 +11436,30 @@ int wmain(int argc, wchar_t** argv) {
             if (i + 3 < argc && wcsncmp(argv[i + 3], L"overlay", 7) == 0 && (!argv[i + 3][7] || argv[i + 3][7] == L':')) {
                 g_page = PAGE_OVERLAY;                                                   // 悬浮窗设置页；overlay:<分类号> 选中左侧分类
                 if (argv[i + 3][7] == L':') g_ov_cat = std::max(0, std::min(_wtoi(argv[i + 3] + 8), OV_CAT_COUNT - 1));
+            }
+            // arena[:搜索]：竞技场页（演示评分，不读写本地评分文件），选中筛选结果里的第一张
+            if (i + 3 < argc && wcsncmp(argv[i + 3], L"arena", 5) == 0) {
+                const wchar_t* q = argv[i + 3] + 5;
+                g_page = PAGE_ARENA;
+                g_arena_persist = false;
+                if (!wcsncmp(q, L"-quick", 6)) { g_arena_quick = true; q += 6; }
+                if (*q == L':') g_ar_search = q + 1;
+                const auto& cs = ar_cards();
+                for (size_t k = 0; k < cs.size() && k < 12; k += 2) {
+                    const int mc = arena_max_copies(cs[k].id);
+                    if (k % 4 == 2 || mc == 1) g_arena[cs[k].id] = {{1, mc, 7.0 - k * 0.25}};   // 不区分张数
+                    else g_arena[cs[k].id] = {{1, 1, 9.0 - k * 0.5}, {2, mc, 6.5 - k * 0.25}};
+                }
+                if (cs.size() > 3 && arena_max_copies(cs[3].id) >= 2) g_arena[cs[3].id] = {{1, 2, 7}, {2, 2, 3}};   // 区间重叠：列表标红
+                std::wstring nd = g_ar_search;
+                for (auto& ch : nd) ch = (wchar_t)towlower(ch);
+                for (const auto& c : cs) if (c.key.find(nd) != std::wstring::npos) { g_ar_sel = c.id; break; }
+                if (g_arena.count(g_ar_sel) == 0) g_arena[g_ar_sel] = {{1, 1, 8.5}, {2, arena_max_copies(g_ar_sel), 5}};
+                if (g_arena_quick) { g_ar_edit.field = AF_QUICK; g_ar_edit.buf = L"7"; }
+                else { g_ar_edit.field = AF_RATING; g_ar_edit.row = 1; g_ar_edit.buf = L"5.5"; }
+                g_arena_set = L"自用";
+                g_arena_sets = {{L"默认", false}, {L"自用", false}, {L"轴心速攻", false}, {L"主播推荐", true}};
+                arena_set_msg(L"已切换到方案“自用”", false);
             }
             // card:<卡牌 id>[#段号]：打开指定卡牌的详情层（多段开发可指定看第几段，从 0 起）
             if (i + 3 < argc && wcsncmp(argv[i + 3], L"card:", 5) == 0) {
@@ -10062,6 +11572,255 @@ int wmain(int argc, wchar_t** argv) {
                 if (L.show[id]) printf("  %ls: %ldx%ld at (%ld,%ld)\n", OV_KEY[id], L.rc[id].right - L.rc[id].left,
                                        L.rc[id].bottom - L.rc[id].top, L.rc[id].left, L.rc[id].top);
             return ok ? 0 : 1;
+        }
+
+    // --arena-test：竞技场页的真实交互：隐藏的主窗口（wndproc）+ 窗口消息（点击 / 输入 / 按键 / 滚轮），每步前离屏重绘
+    //   以重建按钮，逐项检查后退出。评分方案读写在临时目录里（%TEMP%\kardstip_arena_test_<pid>，结束时删掉），
+    //   不碰本地的 live / assets
+    for (int i = 1; i < argc; ++i)
+        if (wcscmp(argv[i], L"--arena-test") == 0) {
+            wchar_t tmpd[MAX_PATH];
+            GetTempPathW(MAX_PATH, tmpd);
+            const std::wstring troot = std::wstring(tmpd) + L"kardstip_arena_test_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(troot.c_str(), nullptr);
+            g_live_dir = troot + L"\\live";
+            g_arena_builtin_dir = troot + L"\\builtin";
+            g_arena_persist = true;
+            g_arena_recycle = false;
+            CreateDirectoryW(g_arena_builtin_dir.c_str(), nullptr);
+            const std::string bi_card = kDraftPool[0].id;                 // 内置方案“推荐”：给卡池第一张卡 9 分
+            const std::string bi_text = "{\"cards\": [{\"id\": \"" + bi_card + "\", \"ratings\": [{\"rating\": 9}]}]}";
+            write_file_atomic(g_arena_builtin_dir + L"\\推荐.json", bi_text);
+            arena_load();
+            WNDCLASSW wc{};
+            wc.lpfnWndProc = wndproc;
+            wc.hInstance = GetModuleHandleW(nullptr);
+            wc.lpszClassName = L"KardsTipArenaTest";
+            RegisterClassW(&wc);
+            HWND hw = CreateWindowW(wc.lpszClassName, L"", WS_POPUP, 0, 0, 1180, 820, nullptr, nullptr, wc.hInstance, nullptr);
+            g_hwnd = hw;
+            g_scale = 1.0f;                                         // 逻辑坐标 = 客户区像素
+            RECT rc{0, 0, 1180, 820};
+            HDC screen = GetDC(nullptr);
+            HDC mem = CreateCompatibleDC(screen);
+            BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = rc.right;
+            bi.bmiHeader.biHeight = -rc.bottom; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+            void* bits = nullptr;
+            HBITMAP hb = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            SelectObject(mem, hb);
+            int fails = 0;
+            auto check = [&](bool c, const char* what) { printf("  %s  %s\n", c ? "PASS" : "FAIL", what); fails += !c; };
+            auto paint = [&] { draw(mem, rc); };
+            auto press = [&](int id) {                              // 点按钮中心；找不到按钮返回 false
+                paint();
+                for (const auto& b : g_buttons)
+                    if (b.id == id) {
+                        SendMessageW(hw, WM_LBUTTONUP, 0, MAKELPARAM((int)(b.rc.X + b.rc.Width / 2), (int)(b.rc.Y + b.rc.Height / 2)));
+                        paint();
+                        return true;
+                    }
+                return false;
+            };
+            auto type = [&](const wchar_t* s) { for (; *s; ++s) SendMessageW(hw, WM_CHAR, *s, 0); paint(); };
+            auto key = [&](WPARAM vk) { SendMessageW(hw, WM_KEYDOWN, vk, 0); paint(); };
+            auto rg = [&]() -> std::vector<ArenaRange> { auto it = g_arena.find(g_ar_sel); return it == g_arena.end() ? std::vector<ArenaRange>() : it->second; };
+
+            check(press(BTN_PAGE0 + PAGE_ARENA) && g_page == PAGE_ARENA, "sidebar: third page opens the arena page");
+            check(g_ar_list.size() == ar_cards().size() && ar_cards().size() > 900, "list: whole draft pool shown");
+            g_arena_quick = false;
+            check(press(BTN_AR_RAR0 + 1) && press(BTN_AR_ROW0) && g_ar_sel == g_ar_list[0] && arena_max_copies(g_ar_sel) == 4,
+                  "list: clicking a row selects the card (standard)");
+            const std::string first = g_ar_sel;
+            check(press(BTN_AR_ADD) && rg().size() == 1 && g_ar_edit.field == AF_RATING && g_ar_edit.buf.empty(),
+                  "add range: [1,1], focus goes to its rating");
+            type(L"7.5"); key(VK_RETURN);
+            check(rg().size() == 1 && rg()[0].lo == 1 && rg()[0].hi == 1 && rg()[0].rating == 7.5 && g_ar_edit.field == AF_NONE,
+                  "type rating + Enter -> saved");
+            check(press(BTN_AR_ADD) && rg().size() == 2 && rg()[1].lo == 2 && rg()[1].hi == 2, "second range starts after the first");
+            type(L"\xFF15"); key(VK_TAB);                            // 全角 5；最后一个输入框 Tab -> 结束
+            check(rg()[1].rating == 5 && g_ar_edit.field == AF_NONE, "full-width digit accepted; Tab on the last field ends editing");
+            check(press(BTN_AR_FIELD0 + 1 * 3 + 1) && g_ar_edit.field == AF_HI && g_ar_edit.buf == L"2", "click 'to' field -> editing");
+            type(L"\b3x");                                // 字母被忽略
+            check(press(BTN_AR_FIELD0 + 0 * 3 + 2) && rg()[1].hi == 3 && g_ar_edit.field == AF_RATING,
+                  "click another field commits (letters ignored): range 2~3");
+            type(L"9"); key(VK_ESCAPE);
+            check(rg()[0].rating == 7.5 && g_ar_edit.field == AF_NONE, "Esc cancels the edit");
+            check(press(BTN_AR_FIELD0 + 1 * 3 + 0), "edit 'from' field of row 2");
+            type(L"\b1"); key(VK_RETURN);
+            check(rg().size() == 2 && rg()[1].lo == 1 && !arena_overlap(rg()).empty(), "overlapping ranges kept and flagged");
+            check(press(BTN_AR_FIELD0 + 0 * 3 + 1), "edit 'to' field of row 1");
+            type(L"\b0"); key(VK_TAB);                    // 0 -> 1（下限 1）；Tab -> 本行评分
+            check(rg()[0].lo == 1 && rg()[0].hi == 1 && g_ar_edit.field == AF_RATING && g_ar_edit.row == 0,
+                  "count clamped to 1; Tab moves to the rating of the same range");
+            key(VK_ESCAPE);
+            check(press(BTN_AR_FIELD0 + 1 * 3 + 1), "edit 'to' field of row 2 again");
+            type(L"\b\b9"); key(VK_RETURN);
+            check(rg()[1].hi == 4 && g_arena_msg_err, "standard card: 9 copies clamped to 4, user told why");
+            check(press(BTN_AR_DEL0 + 1) && rg().size() == 1 && rg()[0].rating == 7.5, "delete a range");
+            press(BTN_AR_RAR0);                                       // 去掉稀有度筛选
+            {
+                const size_t k0 = (size_t)(std::find(g_ar_list.begin(), g_ar_list.end(), first) - g_ar_list.begin());
+                key(VK_DOWN);
+                check(k0 + 1 < g_ar_list.size() && g_ar_sel == g_ar_list[k0 + 1], "Down arrow selects the next card");
+            }
+            check(press(BTN_AR_PREV) && g_ar_sel == first, "previous-card button");
+            {
+                SendMessageW(hw, WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)(-WHEEL_DELTA)), MAKELPARAM(400, 600));
+                paint();
+                check(g_scroll[PNL_ARENA].off > 0 && g_scroll[PNL_MY_DECK].off == 0, "wheel scrolls the arena list, not a hidden live panel");
+            }
+            check(press(BTN_AR_RATED0 + 1) && g_ar_list.size() == 1 && g_ar_list[0] == first, "filter: rated only");
+            check(press(BTN_AR_RATED0 + 2) && std::find(g_ar_list.begin(), g_ar_list.end(), first) == g_ar_list.end(), "filter: unrated only");
+            press(BTN_AR_RATED0);
+            check(press(BTN_AR_NAT0 + 8) && !g_ar_list.empty()
+                  && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return draft_of(id)->nations & (1 << 8); }),
+                  "filter: nation (Poland)");
+            check(press(BTN_AR_RAR0 + 2) && !g_ar_list.empty()
+                  && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return draft_of(id)->rarity == 2 && (draft_of(id)->nations & (1 << 8)); }),
+                  "filter: nation + rarity (Polish limited)");
+            press(BTN_AR_NAT0); press(BTN_AR_RAR0);
+            check(press(BTN_AR_SEARCH) && g_ar_edit.field == AF_SEARCH, "search box takes focus");
+            type(L"\x864E\x5F0F");                                    // “虎式”
+            check(!g_ar_list.empty() && g_ar_list.size() < 10
+                  && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return zh_of(id).find("\xE8\x99\x8E\xE5\xBC\x8F") != std::string::npos; }),
+                  "search filters by Chinese name while typing");
+            check(press(BTN_AR_SEARCH_CLR) && g_ar_search.empty() && g_ar_list.size() == ar_cards().size(), "clear search");
+            {   // 导入：合并只覆盖文件里有评分的卡；替换先清空
+                wchar_t tmp[MAX_PATH];
+                GetTempPathW(MAX_PATH, tmp);
+                std::wstring path = std::wstring(tmp) + L"kardstip_arena_test.json";
+                std::string other;                                   // 另一张卡（至少能选 2 张）
+                for (const auto& id : g_ar_list) if (id != first && arena_max_copies(id) >= 2) { other = id; break; }
+                std::string body = "{\"cards\": [{\"id\": \"" + other + "\", \"ratings\": [{\"range\": [1, 2], \"rating\": 4}]},"
+                                   " {\"id\": \"" + first + "\", \"ratings\": []}]}";
+                write_file_atomic(path, body);
+                arena_import(path, false);
+                check(g_arena.count(first) && g_arena[first][0].rating == 7.5 && g_arena.count(other) && g_arena[other][0].hi == 2
+                      && !g_arena_msg_err, "import (merge): new card added, empty ratings in the file keep the local ones");
+                arena_import(path, true);
+                check(!g_arena.count(first) && g_arena.size() == 1, "import (replace): local ratings replaced");
+                write_file_atomic(path, "{\"cards\": [");
+                arena_import(path, true);
+                check(g_arena.size() == 1 && g_arena_msg_err, "import of a broken file changes nothing and reports the error");
+                DeleteFileW(path.c_str());
+            }
+            ar_select(g_arena.empty() ? g_ar_list[2] : g_arena.begin()->first);
+            check(press(BTN_AR_CLEAR) && g_arena.empty(), "clear the selected card's ratings");
+            {   // 精英卡：只能有第 1 张
+                press(BTN_AR_RAR0 + 4);
+                check(press(BTN_AR_ROW0) && arena_max_copies(g_ar_sel) == 1 && press(BTN_AR_ADD) && rg().size() == 1, "elite card: first range [1,1]");
+                type(L"4"); key(VK_RETURN);
+                check(press(BTN_AR_ADD) && rg().size() == 1 && g_arena_msg_err, "elite card: no second range (at most 1 copy)");
+                press(BTN_AR_CLEAR);
+            }
+            {   // 快速评分：选中即输入，Enter 保存并跳下一张，空 Enter 跳过，旧的分区间评分被替换
+                const std::string e0 = g_ar_list[0], e1 = g_ar_list[1], e2 = g_ar_list[2];
+                g_arena[e2] = {{1, 1, 2}};
+                check(press(BTN_AR_QUICK) && g_arena_quick && press(BTN_AR_ROW0) && g_ar_sel == e0 && g_ar_edit.field == AF_QUICK,
+                      "quick mode: switch on; selecting a card focuses the rating box");
+                type(L"8.5"); key(VK_RETURN);
+                check(g_arena[e0].size() == 1 && g_arena[e0][0].lo == 1 && g_arena[e0][0].hi == 1 && g_arena[e0][0].rating == 8.5
+                      && g_ar_sel == e1 && g_ar_edit.field == AF_QUICK, "quick mode: Enter saves [1, limit] and moves to the next card");
+                key(VK_RETURN);
+                check(!g_arena.count(e1) && g_ar_sel == e2, "quick mode: empty Enter skips the card");
+                type(L"3"); key(VK_TAB);
+                check(g_arena[e2].size() == 1 && g_arena[e2][0].rating == 3 && arena_is_flat(g_arena[e2], 1),
+                      "quick mode: replaces a card's per-copy ranges");
+                key(VK_UP);
+                check(g_ar_sel == e2 && g_ar_edit.field == AF_QUICK, "quick mode: Up goes back");
+                key(VK_ESCAPE);
+                check(g_ar_edit.field == AF_NONE && press(BTN_AR_QUICK_FIELD) && g_ar_edit.field == AF_QUICK, "quick mode: Esc ends input; click the box to resume");
+                check(press(BTN_AR_QUICK) && !g_arena_quick && g_ar_edit.field == AF_NONE, "quick mode: switch off");
+                g_arena.clear();
+                press(BTN_AR_RAR0);
+            }
+            {   // ---- 评分方案：新建 / 切换 / 复制 / 改名 / 删除 / 内置只读 / 记住当前方案 / 旧文件迁移
+                auto set_idx = [](const std::wstring& n, bool b) {
+                    for (size_t k = 0; k < g_arena_sets.size(); ++k) if (g_arena_sets[k].name == n && g_arena_sets[k].builtin == b) return (int)k;
+                    return -1;
+                };
+                auto user_file = [](const std::wstring& n) { return file_exists(arena_set_path(n, false)); };
+                auto clear_name = [&] { for (int k = 0; k < 40; ++k) SendMessageW(hw, WM_CHAR, 8, 0); };
+                const std::string c0 = ar_cards()[0].id, c1 = ar_cards()[1].id;
+                g_arena_quick = false;
+                check(g_arena_set == L"默认" && !g_arena_set_builtin && set_idx(L"默认", false) == 0 && set_idx(L"推荐", true) == 1,
+                      "sets: fresh start -> user set \"默认\", built-in set listed after it");
+                ar_select(c0);
+                check(press(BTN_AR_ADD), "sets: rate a card in \"默认\"");
+                type(L"7"); key(VK_RETURN);
+                check(user_file(L"默认") && g_arena.count(c0), "sets: \"默认\" saved to live\\arena\\默认.json");
+                check(press(BTN_AR_SET_NEW) && g_ar_name_op == AN_NEW && g_ar_edit.field == AF_SETNAME && g_ar_name_buf == L"新方案",
+                      "new set: name box focused, prefilled");
+                clear_name(); type(L"测试"); key(VK_RETURN);
+                check(g_arena_set == L"测试" && g_arena.empty() && user_file(L"测试") && g_ar_name_op == AN_NONE && set_idx(L"测试", false) >= 0,
+                      "new set: created empty, switched to it, file written");
+                check(press(BTN_AR_SET0 + set_idx(L"默认", false)) && g_arena_set == L"默认" && g_arena.count(c0) && g_arena[c0][0].rating == 7,
+                      "switch set: ratings of \"默认\" back");
+                check(press(BTN_AR_SET_NEW), "new set again");
+                clear_name(); type(L"测试"); key(VK_RETURN);
+                check(g_ar_name_op == AN_NEW && g_arena_msg_err && g_arena_set == L"默认", "new set: duplicate name refused, box stays open");
+                clear_name(); type(L"a/b"); press(BTN_AR_NAME_OK);
+                check(g_ar_name_op == AN_NEW && g_arena_msg_err && !user_file(L"a/b"), "new set: illegal file name refused (click OK)");
+                key(VK_ESCAPE);
+                check(g_ar_name_op == AN_NONE && g_ar_edit.field == AF_NONE, "new set: Esc cancels");
+                check(press(BTN_AR_SET_COPY) && g_ar_name_buf == L"默认 副本", "copy set: name prefilled");
+                key(VK_RETURN);
+                check(g_arena_set == L"默认 副本" && g_arena.count(c0) && user_file(L"默认 副本") && user_file(L"默认"),
+                      "copy set: copy has the same ratings, original kept");
+                check(press(BTN_AR_SET_RENAME) && g_ar_name_buf == L"默认 副本", "rename: current name prefilled");
+                clear_name(); type(L"改名后"); press(BTN_AR_NAME_OK);
+                check(g_arena_set == L"改名后" && user_file(L"改名后") && !user_file(L"默认 副本") && set_idx(L"默认 副本", false) < 0,
+                      "rename: file renamed, list updated (click OK)");
+                check(press(BTN_AR_SET0 + set_idx(L"推荐", true)) && g_arena_set_builtin && g_arena.count(bi_card)
+                      && g_arena[bi_card][0].rating == 9 && arena_is_flat(g_arena[bi_card], arena_max_copies(bi_card)),
+                      "built-in set: switch, ratings from assets (rating without range)");
+                {
+                    std::string before;
+                    read_file(arena_file(), before);
+                    ar_select(c1);
+                    const bool add = press(BTN_AR_ADD);                   // 只读：不画“添加区间”
+                    SendMessageW(hw, WM_KEYDOWN, VK_RETURN, 0);
+                    arena_import(L"nothing.json", false);
+                    std::string after;
+                    read_file(arena_file(), after);
+                    check(!add && !g_arena.count(c1) && before == after && g_arena_msg_err, "built-in set: read-only (no add, no import, file untouched)");
+                    g_arena_quick = true;
+                    ar_select(c1);
+                    check(g_ar_edit.field == AF_NONE, "built-in set: quick rating does not open the input box");
+                    g_arena_quick = false;
+                }
+                check(press(BTN_AR_SET_COPY) && g_ar_name_buf == L"推荐", "copy built-in: prefilled with its name (free among user sets)");
+                key(VK_RETURN);
+                check(!g_arena_set_builtin && g_arena_set == L"推荐" && g_arena.count(bi_card) && user_file(L"推荐"),
+                      "copy built-in: editable user set with its ratings");
+                check(arena_delete_set() && !user_file(L"推荐") && set_idx(L"推荐", false) < 0 && !g_arena_set_builtin
+                      && set_idx(g_arena_set, false) >= 0, "delete set: file gone, switched to another user set");
+                press(BTN_AR_SET0 + set_idx(L"测试", false));
+                arena_load();                                             // 重启：记住当前方案
+                check(g_arena_set == L"测试" && !g_arena_set_builtin, "restart: current set remembered (live\\arena.ini)");
+                {   // 旧版单文件 → “默认”
+                    const std::wstring live2 = troot + L"\\live2";
+                    CreateDirectoryW(live2.c_str(), nullptr);
+                    write_file_atomic(live2 + L"\\arena_ratings.json", "{\"cards\": [{\"id\": \"" + c0 + "\", \"ratings\": [{\"range\": [1, 1], \"rating\": 4}]}]}");
+                    g_live_dir = live2;
+                    arena_load();
+                    check(g_arena_set == L"默认" && g_arena.count(c0) && g_arena[c0][0].rating == 4 && file_exists(live2 + L"\\arena\\默认.json")
+                          && !file_exists(live2 + L"\\arena_ratings.json"), "migration: old live\\arena_ratings.json becomes set \"默认\"");
+                }
+                g_arena.clear();
+            }
+            check(press(BTN_PAGE0 + PAGE_LIVE) && g_page == PAGE_LIVE, "back to the live page");
+            {   // 删掉临时目录
+                std::wstring dbl = troot + L'\0';
+                SHFILEOPSTRUCTW op{};
+                op.wFunc = FO_DELETE;
+                op.pFrom = dbl.c_str();
+                op.fFlags = FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+                SHFileOperationW(&op);
+            }
+            DestroyWindow(hw);
+            printf("arena-test: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
+            return fails ? 1 : 0;
         }
 
     // --overlay-test [截图.png]：在主显示器上用演示数据真实显示三个悬浮窗，模拟操作（拖动移动 / 拖底边调高 /
@@ -10365,6 +12124,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     g_demo = demo;
     g_rec.dir = g_live_dir + L"\\matches";  // 对局记录（JSONL）
+    arena_load();                           // 竞技场评分方案（live/arena/*.json + assets/arena_ratings/*.json）
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     WNDCLASSW wc{};

@@ -1,6 +1,6 @@
 # Kards-Decktip — KARDS 记牌器（C++ 独立版）
 
-当前版本：**V2.13**
+当前版本：**V2.14**
 
 > **只想使用记牌器？** 下载 Release 里的压缩包，用法见 [使用说明.txt](使用说明.txt)。本 README 面向开发者。
 
@@ -33,8 +33,8 @@ CMake + Ninja + MSVC，工程文件是仓库根的 `CMakeLists.txt` / `CMakePres
 ```cmd
 app_cpp\build.cmd            Release → app_cpp\bin\KardsTip.exe
 app_cpp\build.cmd debug      Debug   → app_cpp\bin\KardsTip_d.exe（带 .pdb）
-app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest
-app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<版本>.zip（exe、使用说明.txt、assets/cards）
+app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest 与 --arena-test
+app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<版本>.zip（exe、使用说明.txt、assets/cards、assets/arena_ratings/*.json、docs/ARENA_RATINGS.md）
 ```
 
 - 需要 **Visual Studio 2022 Build Tools 17.14**，组件：“MSVC v143 x64/x86 生成工具”“Windows 11 SDK (10.0.26100.0)”
@@ -82,7 +82,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
 `.github/workflows/ci.yml`（GitHub Actions，`windows-2022` 托管机：带 VS 2022 17.14；`windows-2025` / `windows-latest` 已迁到 VS 2026，没有 VS 2022）：
 
 - **push 到 main / PR**（build 任务，约 2 分钟）：用镜像自带的 VS 2022 17.14 跑 `build.cmd test`（编译 `/W4 /WX` +
-  `--filter-selftest`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
+  `--filter-selftest` + `--arena-test`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
   （镜像版本常滞后或超前，不等时哈希不可比对，不算失败），exe 作为产物保留 7 天。
 - **推送 `v*` tag / 手动“发版预演”**（release 任务，约 10–15 分钟）：下载 `toolchain.ini` 的固定版本安装程序（校验微软签名
   与版本号）装到 `C:\vs-pinned`，以 `KARDS_STRICT_TOOLCHAIN=1`（cl 补丁号不符即失败）跑 `build.cmd package`；
@@ -275,6 +275,28 @@ Kards-Decktip/
     显示；游戏最小化、未连接时隐藏；不在对局时只显示一个小状态条，不显示任何牌。
   - 内容与主窗口同源（`opp_deck_summary` / `opp_hand_slots`，只读已过滤的视图），不增加任何可见信息。
     以 1920×1080 为基准等比缩放。游戏须为窗口化 / 无边框全屏（独占全屏下 Windows 不允许其他窗口覆盖）。
+- **竞技场评分**（侧栏“工作台 → 竞技场”页）：给内置竞技场卡池（936 张）的卡逐张打分，为之后的选卡提示做准备。
+  - 左侧卡池列表：按国家 → 费用 → 卡名排序；搜索框（卡名 / 内部名，可用中文输入法，Ctrl+V 粘贴）；按国家、稀有度、
+    是否已评分筛选。每行右侧是评分摘要（“1: 8.5 · 2-3: 5”；不区分张数的为“全部张数: 8”），区间重叠时标红。
+  - 右上编辑选中的卡：评分按**选到这张卡的第几张**分区间——“第 A~B 张，评分 C”（例如第 1 张 8 分、第 2~3 张 5 分）；
+    “+ 添加区间”接着上一个区间往后加，点输入框直接改，Enter 确认、Tab 下一项、Esc 取消；“上一张 / 下一张”或 ↑ / ↓ 切换卡牌；
+    点卡图看卡牌详情。区间重叠时允许保存但会提示（按靠前的区间计分）。
+  - **张数上限按稀有度**：精英 1、特殊 2、限定 3、标准 4（同名卡在一副竞技场卡组里最多几张）。输入超出时改成上限并提示，
+    区间已到上限时不能再加；导入时起点超出上限的区间跳过、终点超出的截到上限。
+  - **快速评分**（编辑区顶部开关，存 `live/arena.ini`）：不区分张数，一张卡一个分（写成 `[1, 上限]`）。选中卡牌即可输入，
+    Enter / Tab 保存并跳到下一张，不输入直接 Enter 跳过，↑ / ↓ 切换，Esc 结束输入；已按张数分区间的卡输入后被替换。
+  - **评分方案**（右下）：可以存多套评分，点方案名切换（放不下时收进“更多”菜单），并可新建（空方案）/ 复制 / 改名 / 删除（移到回收站）。
+    用户方案存在 `live/arena/<方案名>.json`，每次修改即时保存（先写临时文件再替换）；`live/` 不在发布包里，更新程序不会覆盖。
+    **内置方案**放在 `assets/arena_ratings/`，随发布包附带、只读（标“内置 ·”），“复制为我的方案”后编辑副本。
+    当前方案记在 `live/arena.ini`，下次打开还是它。旧版的 `live/arena_ratings.json` 首次启动时自动迁成方案“默认”。
+    方案文件读坏时另存为 `<方案名>.json.broken`、这个方案不再自动保存，导入（替换）一份或修好后重新选择即可。
+  - **导入为新方案**：按文件名新建一个方案；**导入（合并）**只覆盖当前方案里文件中有评分的卡（文件里 `ratings` 为空的卡不动）；
+    **导入（替换）**先清空当前方案（会先确认）；两种导入前都把当前方案备份为 `<方案名>.json.bak`。
+    **导出**把当前方案写成同一格式的完整文件（卡池里每张卡一行，没评分的 `ratings` 为 `[]`；默认文件名 = 方案名）。
+  - 文件格式 = 竞技场卡池 json（`assets/arena_pool.json`：`meta` + `cards[{id, name, rarity, nations}]`）每张卡加
+    `ratings: [{"range": [A, B], "rating": C}]`（省略 `range` = 不区分张数）。导入时按 `id` 认卡，没有 `id` 时按中文卡名
+    （卡池内唯一才认）；不合法的区间逐个跳过并在页面底部报告条数。不在当前卡池的卡照样保留评分（卡池更新后不丢）。
+    完整的格式与导入规则（便于从其他工具迁移）见 [docs/ARENA_RATINGS.md](docs/ARENA_RATINGS.md)。
 - **对局记录**（默认开启，`--no-record` 关闭）：每局写一个 `live/matches/<开始时间>.jsonl`，
   每行一个 JSON 事件，逐帧 flush（程序或游戏崩溃也只丢最后一帧）。由 `MatchRecorder` 逐帧比较**已过滤**的视图生成，
   信息范围与界面相同：
@@ -380,8 +402,9 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 | `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |
 | `--bench-draw [缩放]` | 离屏渲染演示数据，输出每帧绘制耗时（默认 2 倍缩放） |
 | `--render-overlay-png <输出.png> [宽] [高] [default\|custom\|mini\|detail\|detail-hand\|card:<卡牌id>[#段]]` | 离屏渲染游戏内悬浮窗（演示数据，叠在示意的游戏画面上，默认 1920×1080 默认布局；`custom` = 我方牌库调矮、对方牌库移位并调高、手牌条移位；`detail` / `detail-hand` = 模拟点击对方牌库最后一行 / 手牌条最后一个卡位，带出卡牌详情窗），输出各窗位置与每帧绘制耗时 |
+| `--arena-test` | 不需要游戏：隐藏的主窗口 + 窗口消息，检查竞技场页的交互（切页、选卡、添加 / 编辑 / 删除区间、稀有度张数上限、快速评分、键盘输入与 Enter / Tab / Esc、全角数字、筛选、搜索、滚轮、导入合并 / 替换 / 坏文件、评分方案的新建 / 复制 / 改名 / 删除 / 切换 / 内置只读 / 记住当前方案 / 旧文件迁移）。在临时目录里读写，不碰本地的 `live` / `assets`；`build.cmd test` 里与 `--filter-selftest` 一起跑 |
 | `--overlay-test [截图.png]` | 在主显示器上用演示数据真实显示三个悬浮窗约 1 秒，模拟操作并逐项检查：默认布局、不遮挡中央、卡图、屏幕合成、拖标题移动、拖底边调高、最小高度、滚轮滚动、双击复位、拖动手牌条、点击卡牌弹出详情窗（位置、候选 / 返回 / 关闭、再点关闭）、不在对局只留状态条且关闭详情；游戏在运行时报告找到的游戏窗口。不读写 `overlay.ini` |
-| `--render-png <输出.png> [缩放] [detail\|overlay[:<分类号>]\|card:<卡牌id>[#段]]` | 离屏渲染演示数据为 PNG（默认 1 倍；`overlay` 渲染悬浮窗设置页，`:分类号`（从 0 起）选中左侧分类；加 `detail` 同时打开卡牌详情层，`card:` 打开指定卡牌的详情，多段开发可用 `#段号`（从 0 起）指定看哪一段），检查界面美术用 |
+| `--render-png <输出.png> [缩放] [detail\|overlay[:<分类号>]\|arena[-quick][:<搜索>]\|card:<卡牌id>[#段]]` | 离屏渲染演示数据为 PNG（默认 1 倍；`overlay` 渲染悬浮窗设置页，`:分类号`（从 0 起）选中左侧分类；`arena` 渲染竞技场页（演示评分，不读写本地评分文件），`arena-quick` 为快速评分模式，`:搜索` 先按卡名搜索；加 `detail` 同时打开卡牌详情层，`card:` 打开指定卡牌的详情，多段开发可用 `#段号`（从 0 起）指定看哪一段），检查界面美术用 |
 | `--diag-dump <类> <属性[,属性…]> [秒]` | 递归展开某类全部实例上的属性（数组 / 映射 / 结构体，卡牌对象显示 id + 内部名）；`?属性` 打印该 FField 的内部指针（找内层类型用）；带秒数时每 500ms 只打印变化。输出含对方隐藏信息，只用于本地研究（如 `--diag-dump BP_History_C BattleLog_Instigator,InstigatorToAffectedCardsMap`）。数组 / 映射默认只展开前 60 个元素，环境变量 `KARDSTIP_DUMP_MAX` 可调大 |
 | `--diag-spawner` | 衍生归因实测：生成者字段候选、带生成者的牌、`spawnCardChosen` 已写入的牌（只输出“set”，不输出值；对方隐藏牌不输出卡名）；`--diag-spawner <秒>` 持续观察，打印字段写入 / 清空和新出现的牌 |
 | `--diag-revealed` | 输出各牌区 isRevealed/cardSeen 计数，用于核对明牌语义 |

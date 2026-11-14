@@ -7,6 +7,7 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 代码地图：`main.cpp` 各分节与关键函数、线程与锁、每帧数据流、常见改动的落点 | 第一次改代码前；不知道某个功能写在哪 |
 | [DATA_STRUCTURES.md](DATA_STRUCTURES.md) | 核心结构体字段与不变量：`Snapshot` → `TrackerView` → `MatchTracker` / `MatchRecorder` → 界面汇总；side 下标约定、卡牌 id 规则 | 读 / 改记牌逻辑、信息隔离、对局记录 |
 | [DATA_FORMATS.md](DATA_FORMATS.md) | 文件格式：`data/*.json`、生成的 `.inc`、`--dump-card-data` 导出、`live/snapshot.json`、`live/overlay.ini`、`live/matches/*.jsonl` | 改数据流水线、加输出字段、写外部工具读输出 |
+| [ARENA_RATINGS.md](ARENA_RATINGS.md) | 竞技场评分文件格式：字段、稀有度张数上限、不区分张数、导入 / 导出规则、从其他来源迁移 | 写工具生成 / 读取评分文件；改评分导入导出 |
 | [MAINTENANCE.md](MAINTENANCE.md) | 读取层事实：客户端门禁 / 特征码、非标准 FField 布局、偏移、枚举、对局字段语义、蓝图字节码候选池、预备模式 | 游戏更新后读数异常；要从游戏里读新字段 |
 | [../README.md](../README.md) | 用户视角的功能说明、命令行诊断参数表、对局记录事件定义；构建、需求与发版流程 | 查功能行为、诊断命令、jsonl 事件含义；构建 / 发版 |
 | [BACKLOG.md](BACKLOG.md) | 需求池：编号、优先级、状态、完成版本 | 接新需求前登记；开工前看有没有相关条目 |

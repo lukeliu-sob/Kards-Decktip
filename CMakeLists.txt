@@ -8,7 +8,7 @@
 #
 # 版本号唯一来源是下面的 VERSION；README.md 顶部“当前版本”必须与之一致（配置时检查）。
 cmake_minimum_required(VERSION 3.25)
-project(KardsTip VERSION 2.13 LANGUAGES CXX)
+project(KardsTip VERSION 2.14 LANGUAGES CXX)
 
 if(NOT MSVC)
     message(FATAL_ERROR "只支持 MSVC（cl.exe）")
@@ -109,17 +109,24 @@ target_compile_options(KardsTip PRIVATE $<$<CONFIG:Release>:/Brepro>)
 target_compile_options(KardsTip PRIVATE $<$<CONFIG:Debug>:/bigobj>)
 target_link_options(KardsTip PRIVATE $<$<CONFIG:Release>:/Brepro>)
 target_link_libraries(KardsTip PRIVATE
-    user32 gdi32 gdiplus comctl32 shell32 bcrypt dwmapi)
+    user32 gdi32 gdiplus comctl32 comdlg32 shell32 bcrypt dwmapi)
 
 # ---- 测试：信息隔离自检（不需要游戏）
 enable_testing()
 add_test(NAME filter_selftest COMMAND KardsTip --filter-selftest)
 set_tests_properties(filter_selftest PROPERTIES FAIL_REGULAR_EXPRESSION "(^|\n)FAIL ")
+# 竞技场页交互（隐藏窗口 + 窗口消息，不需要游戏，不读写本地评分文件）
+add_test(NAME arena_test COMMAND KardsTip --arena-test)
+set_tests_properties(arena_test PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL ")
 
 # ---- 发布包：Kards-Decktip-V<版本>.zip，含 exe、使用说明.txt 与 assets/cards
 #      包名用 ASCII：GitHub 上传 Release 附件时会去掉非 ASCII 字符（“记牌器V2.8.zip”变成“V2.8.zip”）
 install(TARGETS KardsTip RUNTIME DESTINATION .)
 install(DIRECTORY ${APP_DIR}/assets/cards DESTINATION assets)
+# 竞技场评分文件格式：随包附上，方便玩家用其他工具生成 / 迁移评分文件
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/docs/ARENA_RATINGS.md DESTINATION docs)
+# 内置竞技场评分方案（只读，玩家自己的方案在 live/arena/，不随包发布）；只打包 *.json
+install(DIRECTORY ${APP_DIR}/assets/arena_ratings DESTINATION assets FILES_MATCHING PATTERN "*.json")
 # 使用说明.txt 不经 CPack：CPack 按本机代码页写 zip 里的文件名且不置 UTF-8 标志（中文系统写成 GBK，
 # 英文系统 / CI 写不进中文），换台机器解压就乱码。打包后由 tools/zip_add_guide.py 按 UTF-8 追加；没有 Python 时不能打包
 set(CPACK_POST_BUILD_SCRIPTS ${APP_DIR}/tools/cpack_post.cmake)
