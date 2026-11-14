@@ -109,6 +109,11 @@
 （`--dump-card-data` 的费用 / 攻防 / 国家 / 稀有度）一致。`gen_data_inc.py` 让现名沿用旧 id 的详情（现名已有详情时不覆盖），
 `tools/build_draft_pool.py` 用它把中文卡名对到现名。
 
+### `hq_nations.json` — 总部卡的国家
+
+`{"card_location_stalingrad": 4, ...}`：总部卡内部名 → EFactionEnum。由 `tools/extract_hq_nations.py` 从 `--dump-card-data` 的导出
+（`classes[*].card.faction`）生成（`card_details.json` 里总部卡没有国家）。→ `kHqNations[]`（`hq_nation_of`），竞技场选牌提示在选总部那一轮按它取国家评分。
+
 ### `draft_pool.json` — 竞技场卡池
 
 ```json
@@ -243,7 +248,8 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 
 **完整格式、张数上限、导入规则与方案的存放位置见 [ARENA_RATINGS.md](ARENA_RATINGS.md)（单独成文，便于外部工具迁移）**；
 这里只记实现相关的部分。用户方案在 `live/arena/`，内置方案（只读）在 `assets/arena_ratings/`（`g_arena_builtin_dir`）；
-当前方案与快速评分开关存在 `live/arena.ini`（`[arena] set / set_builtin / quick`）。
+当前方案与快速评分开关存在 `live/arena.ini`（`[arena] set / set_builtin / quick`）；选牌提示启用的评分方案存 `draft_sets`
+（按列的顺序，`|` 分隔：`@` = 跟随当前方案，`u:<方案名>` 用户方案，`b:<方案名>` 内置方案，最多 4 个；没有这一行 = 只用当前方案，空值 = 都不启用）。
 
 竞技场卡池 json（`assets/arena_pool.json`）的格式，每张卡多一个 `ratings`：
 

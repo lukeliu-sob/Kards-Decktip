@@ -66,6 +66,22 @@
 
 例：标准卡 `[{"range": [1, 1], "rating": 8}, {"range": [2, 3], "rating": 5}]` = 第 1 张 8 分，第 2、3 张各 5 分，第 4 张没有评分。
 
+### `nations`（数组，可省略）：国家评分
+
+竞技场选牌**选总部（= 选国家）**那一轮，选牌提示按每个候选总部的国家显示这里的评分。
+
+```json
+"nations": [{"nation": "soviet", "name": "苏联", "rating": 8}, {"nation": "germany", "name": "德国", "rating": null}]
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `nation` | 字符串 | 国家键，同 `cards[].nations`：`germany` `britain` `japan` `soviet` `usa` `france` `italy` `poland` `finland` `anzac`；认不出的条目跳过 |
+| `name` | 字符串 | 中文国名，只是说明，导入时不读 |
+| `rating` | 数字 / `null` | 该国家的评分；省略或 `null` = 没有评分（合并导入时不改本地的） |
+
+记牌器导出时 10 个国家都写（没评分的 `rating` 为 `null`）。在竞技场页里，国家评分是每个国家列表最前面的“国家评分 · X”一行。
+
 ## 3. 张数上限（按稀有度）
 
 一副竞技场卡组里同名卡最多能有几张：
@@ -142,7 +158,7 @@
 | 内置方案 | `assets/arena_ratings/<方案名>.json` | 随发布包附带，**只读**；“复制为我的方案”后在副本上编辑 |
 | 备份 | `live/arena/<方案名>.json.bak` | 每次导入前的当前方案（只留最近一次） |
 | 读坏的副本 | `live/arena/<方案名>.json.broken` | 打开方案时文件不是合法评分文件：另存一份，并停止自动保存这个方案 |
-| 当前方案、快速评分开关 | `live/arena.ini` | `[arena]` 下 `set=<方案名>`、`set_builtin=0/1`、`quick=0/1`（UTF-8 编码） |
+| 当前方案、快速评分开关 | `live/arena.ini` | `[arena]` 下 `set=<方案名>`、`set_builtin=0/1`、`quick=0/1`、选牌提示启用的方案 `draft_sets=@|u:<名>|b:<名>`（UTF-8 编码） |
 
 - `live/` 与 `assets/` 都在 `KardsTip.exe` 所在目录；从源码构建（`app_cpp/bin/`）运行时是 `app_cpp/live/`、`app_cpp/assets/`。
 - 方案名不能为空、最多 32 个字，不能含 `\ / : * ? " < > |`，不能以“.”结尾；同目录内不区分大小写不能重名。

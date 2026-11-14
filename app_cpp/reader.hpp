@@ -253,6 +253,27 @@ struct BattleLogEntry {
     std::vector<int32_t> affected;   // 受影响的牌（新生成的牌 / 目标）
 };
 
+// 竞技场选牌界面（/Game/Maps/DraftDeck 的 BP_DraftDeckCreation_C，MAINTENANCE.md 第 7 节“选牌过程”）。
+// 本轮候选与已选的牌都是选牌时画面上就有的信息，与对局无关（不在对局时也读）
+struct DraftOption {
+    std::string name;                // 内部卡名；空 = 这个位置读不出卡名
+    int index = -1;                  // 界面上的位置（0 起 = A / B / C）
+    int copies = 1;                  // 选它得到几张（BP_DraftingCard_C.CardCount，“×2”的候选为 2）
+    // 卡牌在游戏画面上的矩形（占视口的比例：中心 x / y、宽、高）；cx < 0 = 没算出来（没找到相机）
+    float cx = -1, cy = -1, w = 0, h = 0;
+};
+struct DraftState {
+    bool supported = false;          // 选牌界面类已加载（进过选牌界面）
+    bool found = false;              // 有选牌界面实例
+    int can_pick = -1;               // CanPick：1 可以选 / 0 不可选（动画中）/ -1 未读到
+    int total = -1;                  // TotalCardCount（-1 = 未读到）
+    std::vector<DraftOption> options;     // 本轮候选，按界面位置
+    std::map<std::string, int> picked;    // 已选的牌：内部卡名 → 张数
+    int picked_total = 0;
+    bool picked_supported = false;   // 读到了已选的牌（PickedCards）
+    std::string source;              // 候选取自哪里："CurrentCards" / "BP_DraftingCard_C" / 空（诊断用）
+};
+
 // ---- 游戏枚举（运行时从 UEnum 对象读出，--diag-enums 可复核）--------------
 // ESideEnum:         0 NotAvailable, 1 left, 2 right
 // ECardLocationEnum: 0 NotAvailable, 1 Deck_Left, 2 Deck_Right, 3 Hand_Left, 4 Hand_Right,
@@ -311,6 +332,7 @@ struct Snapshot {
     bool damage_supported = false;
     std::vector<BattleLogEntry> battle_log;   // 本局战斗日志（按条目序号升序）；只有 id
     bool battle_log_supported = false;
+    DraftState draft;                    // 竞技场选牌界面（不在对局时也读；玩家看得到的信息）
     std::string error;         // 空 = 成功
 };
 
@@ -336,6 +358,8 @@ public:
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
         last_bc_scan_ = last_bc_resolve_ = -1000;
+        draft_cls_ = dcard_cls_ = 0; draft_objs_.clear(); dcard_objs_.clear(); dl_ = DraftLayout();
+        count_off_.clear(); cam_ = CamLayout(); cam_cls_ = 0; cam_objs_.clear(); pov_ = Pov();
         std::vector<uint32_t> pids = find_game_pids();
         if (pids.empty()) throw ReaderError(MSG_NOT_RUNNING);
         if (want_pid) {
@@ -460,6 +484,7 @@ public:
             read_deck(layout_.gs_deck_r, s.deck_ids_right);
             read_battle_state(s);
         }
+        read_draft(s.draft);
         for (auto& side : s.zones)
             for (auto& z : side)
                 std::sort(z.begin(), z.end(), [](const ZoneCard& a, const ZoneCard& b){ return a.slot < b.slot; });
@@ -1337,6 +1362,362 @@ public:
         return out;
     }
 
+    // ---- 竞技场选牌（MAINTENANCE.md 第 7 节“选牌过程”）----------------------------------
+    // 字段来自 kards-reverse 的反射导出，元素类型未逐一实测，所以卡名按值的类型通用地找：
+    //   字符串 / FName：以 card_ 开头即卡名；卡牌对象：内部名；其他对象：它的第一个以 card_ 开头的字符串 / FName 字段
+    //   （如 BP_DraftingCard_C.cardName）；结构体：第一个以 card_ 开头的字符串 / FName 字段 + 名为 count / card_count 的整数
+    //   （没有卡名时向下找子数组 / 子结构体，如 DraftStatus.Cards）；数组：逐个元素
+    static bool card_like(const std::string& s) { return s.size() > 5 && s.compare(0, 5, "card_") == 0; }
+    std::string str_value(uint64_t a, const std::string& t) {
+        try {
+            if (t == "StrProperty") { std::string s = fstring_at(a); return s.size() >= 2 ? s.substr(1, s.size() - 2) : ""; }
+            if (t == "NameProperty") return fname(u32(a), u32(a + 4));
+        } catch (...) {}
+        return {};
+    }
+    bool bool_value(uint64_t obj, const PropInfo& p) {
+        uint8_t bo = 0, fm = 0xFF;
+        try { bo = u8(p.field + 0x71); uint8_t m = u8(p.field + 0x73); if (m) fm = m; else bo = 0; } catch (...) {}
+        return (u8(obj + p.offset + bo) & fm) != 0;
+    }
+    // 对象上的 CardCount（如 PickedCards 的值 / 候选卡 BP_DraftingCard_C：这次选到几张）；按类缓存偏移，没有时返回 dflt
+    int obj_card_count(uint64_t o, int dflt) {
+        UObjectHead u;
+        if (!o || !uobject(o, u) || !u.cls) return dflt;
+        auto it = count_off_.find(u.cls);
+        if (it == count_off_.end()) {
+            PropInfo pc = find_property(u.cls, "CardCount");
+            it = count_off_.emplace(u.cls, pc.type == "IntProperty" ? pc.offset : -1).first;
+        }
+        if (it->second < 0) return dflt;
+        int v = dflt;
+        try { v = i32(o + it->second); } catch (...) {}
+        return v > 0 && v < 100 ? v : dflt;
+    }
+    // 结构体属性 field 里名为 name 的字段（相对结构体起点的偏移，-1 = 没有）；sub 返回该字段的 FField
+    int32_t sub_offset(uint64_t field, const char* name, uint64_t* sub = nullptr) {
+        uint64_t st = probe_struct_of(field);
+        int32_t off = -1;
+        if (st) for_each_property(st, [&](const std::string& nm, const PropInfo& p) {
+            if (nm != name) return false;
+            off = p.offset;
+            if (sub) *sub = p.field;
+            return true;
+        });
+        return off;
+    }
+    // 读 FVector / FVector2D / FRotator（UE5 为 double；ElementSize 为 12 / 8 时按 float）
+    bool read_vec(uint64_t a, int n, int32_t size, double* out) {
+        if (size == n * 8) return read(a, out, (size_t)n * 8);
+        float f[3] = {};
+        if (size != n * 4 || !read(a, f, (size_t)n * 4)) return false;
+        for (int k = 0; k < n; ++k) out[k] = f[k];
+        return true;
+    }
+    // 当前相机（PlayerCameraManager.CameraCachePrivate.POV）。偏移在 find_logic 找到相机管理器时解析
+    struct Pov { double loc[3] = {}, rot[3] = {}; float fov = 0, aspect = 0; bool ok = false; };
+    Pov read_pov() {
+        Pov v;
+        if (cam_.pov < 0) return v;
+        uint64_t o = 0;
+        for (uint64_t c : cam_objs_) { UObjectHead u; if (uobject(c, u) && u.cls) o = c; }
+        if (!o) return v;
+        const uint64_t a = o + cam_.pov;
+        if (!read_vec(a + cam_.loc, 3, cam_.loc_size, v.loc) || !read_vec(a + cam_.rot, 3, cam_.rot_size, v.rot)) return v;
+        if (!read(a + cam_.fov, &v.fov, 4)) return v;
+        if (cam_.aspect >= 0) read(a + cam_.aspect, &v.aspect, 4);
+        v.ok = v.fov > 1 && v.fov < 170;
+        return v;
+    }
+    void resolve_camera(uint64_t cls) {
+        cam_ = CamLayout();
+        cam_.tried = true;
+        PropInfo cc = find_property(cls, "CameraCachePrivate");
+        if (cc.offset < 0) return;
+        uint64_t povf = 0;
+        const int32_t pov = sub_offset(cc.field, "POV", &povf);
+        if (pov < 0 || !povf) return;
+        uint64_t lf = 0, rf = 0;
+        cam_.loc = sub_offset(povf, "Location", &lf);
+        cam_.rot = sub_offset(povf, "Rotation", &rf);
+        cam_.fov = sub_offset(povf, "FOV");
+        cam_.aspect = sub_offset(povf, "AspectRatio");
+        if (cam_.loc < 0 || cam_.rot < 0 || cam_.fov < 0) return;
+        try { cam_.loc_size = i32(lf + 0x34); cam_.rot_size = i32(rf + 0x34); } catch (...) { return; }
+        cam_.pov = cc.offset + pov;
+    }
+    // 世界坐标 → 视口比例（UE 的 FRotationMatrix 轴；实测 KARDS 保持竖直视角：竖直半角正切 = tan(FOV/2) / AspectRatio）。
+    // 返回 false = 在相机后面 / 参数不对
+    static bool project(const Pov& v, const double p[3], double vw, double vh, double& fx, double& fy, double& px_per_unit) {
+        const double R = 3.14159265358979323846 / 180;
+        const double sp = sin(v.rot[0] * R), cp = cos(v.rot[0] * R), sy = sin(v.rot[1] * R), cy = cos(v.rot[1] * R);
+        const double sr = sin(v.rot[2] * R), cr = cos(v.rot[2] * R);
+        const double fwd[3] = {cp * cy, cp * sy, sp};
+        const double right[3] = {sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp};
+        const double up[3] = {-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp};
+        const double d[3] = {p[0] - v.loc[0], p[1] - v.loc[1], p[2] - v.loc[2]};
+        const double x = d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2];
+        if (x < 1 || vw < 16 || vh < 16) return false;
+        const double y = d[0] * right[0] + d[1] * right[1] + d[2] * right[2];
+        const double z = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
+        const double aspect = v.aspect > 0.1f ? v.aspect : vw / vh;
+        const double f = (vh / 2) / (tan(v.fov / 2 * R) / aspect);   // 像素焦距
+        px_per_unit = f / x;
+        fx = (vw / 2 + y * f / x) / vw;
+        fy = (vh / 2 - z * f / x) / vh;
+        return true;
+    }
+    void draft_collect(uint64_t a, uint64_t f, int depth, std::vector<std::pair<std::string, int>>& out) {
+        if (depth > 5) return;
+        const std::string t = field_type(f);
+        try {
+            if (t == "StrProperty" || t == "NameProperty") {
+                std::string s = str_value(a, t);
+                if (card_like(s)) out.push_back({s, 1});
+            } else if (t == "ObjectProperty") {
+                uint64_t o = u64(a);
+                UObjectHead u;
+                if (!o || !uobject(o, u) || !u.cls) return;
+                if (layout_.card_cls && is_instance_of(o, layout_.card_cls, "BaseCardObject")) {
+                    std::string s = fname(u32(o + layout_.c_name), u32(o + layout_.c_name + 4));
+                    if (card_like(s)) out.push_back({s, 1});
+                    return;
+                }
+                std::string nm;
+                for_each_property(u.cls, [&](const std::string&, const PropInfo& p) {
+                    if (p.type != "StrProperty" && p.type != "NameProperty") return false;
+                    std::string s = str_value(o + p.offset, p.type);
+                    if (card_like(s)) { nm = s; return true; }
+                    return false;
+                });
+                if (!nm.empty()) out.push_back({nm, 1});
+            } else if (t == "StructProperty") {
+                uint64_t st = probe_struct_of(f);
+                if (!st) return;
+                std::string nm;
+                int cnt = -1;
+                std::vector<std::pair<uint64_t, uint64_t>> kids;
+                for_each_property(st, [&](const std::string& n, const PropInfo& p) {
+                    if (p.type == "StrProperty" || p.type == "NameProperty") {
+                        if (nm.empty()) { std::string s = str_value(a + p.offset, p.type); if (card_like(s)) nm = s; }
+                    } else if (p.type == "IntProperty") {
+                        std::string sn = short_name(n);
+                        for (char& c : sn) c = (char)tolower((unsigned char)c);
+                        if (sn == "count" || sn == "card_count" || sn == "cardcount") { try { cnt = i32(a + p.offset); } catch (...) {} }
+                    } else if (p.type == "ArrayProperty" || p.type == "StructProperty" || p.type == "ObjectProperty") {
+                        kids.push_back({a + p.offset, p.field});
+                    }
+                    return false;
+                });
+                if (!nm.empty()) { out.push_back({nm, cnt > 0 && cnt < 100 ? cnt : 1}); return; }
+                for (const auto& k : kids) draft_collect(k.first, k.second, depth + 1, out);
+            } else if (t == "ArrayProperty") {
+                auto in = probe_inner_fields(f, 1);
+                if (in.empty()) return;
+                const int32_t es = i32(in[0] + 0x34);
+                const uint64_t data = u64(a);
+                const int32_t n = i32(a + 8);
+                if (!data || n <= 0 || n > 200 || es <= 0 || es > 4096) return;
+                for (int32_t k = 0; k < n; ++k) draft_collect(data + (uint64_t)k * es, in[0], depth + 1, out);
+            } else if (t == "MapProperty") {
+                // 如 PickedCards（实测是 TMap）：键是卡名时值为整数就是张数；键不是卡名时从值里找（每项 1 张）。
+                // 元素布局与稀疏数组的空槽判定同 dump_value
+                auto in = probe_inner_fields(f, 2);
+                if (in.size() < 2) return;
+                const int32_t ks = i32(in[0] + 0x34), vs = i32(in[1] + 0x34);
+                const int32_t valign = vs >= 8 ? 8 : vs >= 4 ? 4 : 1;
+                const int32_t voff = (ks + valign - 1) / valign * valign;
+                const int32_t stride = (voff + vs + 7) / 8 * 8 + 8;
+                const uint64_t data = u64(a);
+                const int32_t mx = i32(a + 12);
+                int32_t max_bits = i32(a + 44);
+                if (!data || mx <= 0 || mx > 512) return;
+                if (max_bits < 0 || max_bits > 65536) max_bits = 0;
+                std::vector<uint32_t> bits(std::max<size_t>(4, (size_t)(std::max(max_bits, mx) + 31) / 32 + 1), 0);
+                if (max_bits <= 128) read(a + 16, bits.data(), 16);
+                else { uint64_t sec = u64(a + 32); if (sec) read(sec, bits.data(), ((size_t)(max_bits + 31) / 32) * 4); }
+                const bool int_val = field_type(in[1]) == "IntProperty";
+                for (int32_t k = 0; k < mx; ++k) {
+                    if (!((bits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
+                    const uint64_t e = data + (uint64_t)k * stride;
+                    std::vector<std::pair<std::string, int>> key;
+                    draft_collect(e, in[0], depth + 1, key);
+                    if (!key.empty()) {
+                        int cnt = 1;
+                        if (int_val) { try { cnt = i32(e + voff); } catch (...) {} }
+                        else if (field_type(in[1]) == "ObjectProperty") cnt = obj_card_count(safe_u64(e + voff), cnt);
+                        out.push_back({key[0].first, cnt > 0 && cnt < 100 ? cnt : 1});
+                    } else {
+                        draft_collect(e + voff, in[1], depth + 1, out);
+                    }
+                }
+            }
+        } catch (...) {}
+    }
+    // 数组属性的每个元素各取一个卡名（读不出的元素为空串，保留位置）
+    std::vector<std::string> draft_elems(uint64_t obj, const PropInfo& p, std::vector<uint64_t>* elem_objs = nullptr) {
+        std::vector<std::string> out;
+        if (p.offset < 0) return out;
+        if (p.type != "ArrayProperty") {
+            std::vector<std::pair<std::string, int>> v;
+            draft_collect(obj + p.offset, p.field, 0, v);
+            for (const auto& e : v) out.push_back(e.first);
+            return out;
+        }
+        try {
+            auto in = probe_inner_fields(p.field, 1);
+            if (in.empty()) return out;
+            const int32_t es = i32(in[0] + 0x34);
+            const uint64_t data = u64(obj + p.offset);
+            const int32_t n = i32(obj + p.offset + 8);
+            if (!data || n <= 0 || n > 64 || es <= 0 || es > 4096) return out;
+            const bool objs = field_type(in[0]) == "ObjectProperty";
+            for (int32_t k = 0; k < n; ++k) {
+                std::vector<std::pair<std::string, int>> v;
+                draft_collect(data + (uint64_t)k * es, in[0], 1, v);
+                out.push_back(v.empty() ? std::string() : v[0].first);
+                if (objs && elem_objs) elem_objs->push_back(safe_u64(data + (uint64_t)k * es));
+            }
+        } catch (...) {}
+        return out;
+    }
+    void resolve_draft() {
+        if (draft_cls_ && !dl_.main) {
+            dl_.cur = find_property(draft_cls_, "CurrentCards");
+            dl_.picked = find_property(draft_cls_, "PickedCards");
+            dl_.total = find_property(draft_cls_, "TotalCardCount");
+            dl_.can = find_property(draft_cls_, "CanPick");
+            dl_.card_size = find_property(draft_cls_, "CardSize");
+            dl_.viewport = find_property(draft_cls_, "viewportSize");
+            dl_.main = true;
+        }
+        if (dcard_cls_ && !dl_.card) {
+            dl_.c_name = find_property(dcard_cls_, "cardName");
+            dl_.c_index = find_property(dcard_cls_, "CardIndex");
+            dl_.c_picked = find_property(dcard_cls_, "bHasBeenPicked");
+            dl_.c_goal = find_property(dcard_cls_, "GoalLocation");
+            dl_.c_scale = find_property(dcard_cls_, "GoalScale");
+            dl_.card = true;
+        }
+    }
+    // 候选卡在画面上的矩形：GoalLocation 投影到视口（viewportSize），大小 = CardSize × GoalScale
+    void draft_geometry(uint64_t deck, uint64_t card, DraftOption& o) {
+        if (!pov_.ok || !card || dl_.c_goal.offset < 0 || dl_.viewport.offset < 0) return;
+        double g[3], vp[2], cs[2] = {0, 0}, sc = 1;
+        if (!read_vec(card + dl_.c_goal.offset, 3, dl_.c_goal.size, g)) return;
+        if (!read_vec(deck + dl_.viewport.offset, 2, dl_.viewport.size, vp)) return;
+        if (dl_.card_size.offset >= 0) read_vec(deck + dl_.card_size.offset, 2, dl_.card_size.size, cs);
+        if (dl_.c_scale.offset >= 0) {
+            if (dl_.c_scale.type == "DoubleProperty") read(card + dl_.c_scale.offset, &sc, 8);
+            else if (dl_.c_scale.type == "FloatProperty") { float f = 1; read(card + dl_.c_scale.offset, &f, 4); sc = f; }
+        }
+        if (!(sc > 0.05 && sc < 20)) sc = 1;
+        double fx, fy, ppu;
+        if (!project(pov_, g, vp[0], vp[1], fx, fy, ppu)) return;
+        if (fx < -0.5 || fx > 1.5 || fy < -0.5 || fy > 1.5) return;
+        o.cx = (float)fx; o.cy = (float)fy;
+        o.w = (float)(cs[0] * sc * ppu / vp[0]);
+        o.h = (float)(cs[1] * sc * ppu / vp[1]);
+    }
+    bool draft_alive(uint64_t o, uint64_t cls) {
+        UObjectHead u;
+        return o && cls && uobject(o, u) && u.cls == cls;
+    }
+    // 每帧：选牌界面实例（取最新的一个）的候选与已选；CurrentCards 读不出时退回各候选卡对象（BP_DraftingCard_C）
+    void read_draft(DraftState& d) {
+        d = DraftState();
+        d.supported = draft_cls_ != 0;
+        uint64_t obj = 0;
+        for (uint64_t o : draft_objs_) if (draft_alive(o, draft_cls_)) obj = o;
+        if (!obj) return;
+        d.found = true;
+        try {
+            if (dl_.can.offset >= 0 && dl_.can.type == "BoolProperty") d.can_pick = bool_value(obj, dl_.can) ? 1 : 0;
+            if (dl_.total.offset >= 0 && dl_.total.type == "IntProperty") d.total = i32(obj + dl_.total.offset);
+        } catch (...) {}
+        std::vector<uint64_t> cur_objs;
+        std::vector<std::string> cur = draft_elems(obj, dl_.cur, &cur_objs);
+        pov_ = read_pov();
+        bool any = false;
+        for (const auto& s : cur) any = any || !s.empty();
+        if (any) {
+            d.source = "CurrentCards";
+            for (size_t k = 0; k < cur.size(); ++k) {
+                DraftOption o;
+                o.name = cur[k];
+                o.index = (int)k;
+                if (k < cur_objs.size()) { o.copies = obj_card_count(cur_objs[k], 1); draft_geometry(obj, cur_objs[k], o); }
+                d.options.push_back(o);
+            }
+        } else if (dl_.c_name.offset >= 0) {
+            for (uint64_t o : dcard_objs_) {
+                if (!draft_alive(o, dcard_cls_)) continue;
+                try {
+                    if (dl_.c_picked.offset >= 0 && dl_.c_picked.type == "BoolProperty" && bool_value(o, dl_.c_picked)) continue;
+                    std::vector<std::pair<std::string, int>> v;
+                    draft_collect(o + dl_.c_name.offset, dl_.c_name.field, 0, v);
+                    if (v.empty()) continue;
+                    int idx = dl_.c_index.offset >= 0 && dl_.c_index.type == "IntProperty" ? i32(o + dl_.c_index.offset) : -1;
+                    DraftOption op;
+                    op.name = v[0].first;
+                    op.index = idx;
+                    op.copies = obj_card_count(o, 1);
+                    draft_geometry(obj, o, op);
+                    d.options.push_back(op);
+                } catch (...) {}
+            }
+            std::stable_sort(d.options.begin(), d.options.end(),
+                             [](const DraftOption& a, const DraftOption& b) { return a.index < b.index; });
+            for (size_t k = 0; k < d.options.size(); ++k) d.options[k].index = (int)k;
+            if (!d.options.empty()) d.source = "BP_DraftingCard_C";
+        }
+        if (dl_.picked.offset >= 0) {
+            std::vector<std::pair<std::string, int>> v;
+            draft_collect(obj + dl_.picked.offset, dl_.picked.field, 0, v);
+            d.picked_supported = true;
+            for (const auto& e : v) { d.picked[e.first] += e.second; d.picked_total += e.second; }
+        }
+    }
+    // 诊断（--diag-draft）：选牌界面相关对象的原始字段（dump_value 格式），对照 read_draft 的解析结果
+    std::vector<std::string> diag_draft() {
+        std::vector<std::string> out;
+        auto cls_line = [&](const char* nm, uint64_t c, size_t n) {
+            out.push_back(std::string(nm) + (c ? ": class loaded, " + std::to_string(n) + " instance(s)" : ": class not loaded"));
+        };
+        cls_line("BP_DraftDeckCreation_C", draft_cls_, draft_objs_.size());
+        if (draft_cls_)
+            for (const auto& [nm, p] : std::vector<std::pair<const char*, PropInfo>>{
+                     {"CurrentCards", dl_.cur}, {"PickedCards", dl_.picked}, {"TotalCardCount", dl_.total}, {"CanPick", dl_.can}})
+                if (p.offset < 0) out.push_back(std::string("  property not found: ") + nm);
+        for (uint64_t o : draft_objs_) {
+            out.push_back("  #" + object_name(o) + (draft_alive(o, draft_cls_) ? "" : " (dead)"));
+            for_each_property(draft_cls_, [&](const std::string& nm, const PropInfo& p) {
+                if (p.type == "ObjectProperty" || p.type == "DelegateProperty" || p.type == "MulticastInlineDelegateProperty") return false;
+                out.push_back("    " + nm + " (" + p.type + ") = " + dump_value(o + p.offset, p.field, 1));
+                return false;
+            });
+        }
+        out.push_back(std::string("camera: ") + (cam_.pov >= 0 ? "POV resolved" : "not found") + ", " + std::to_string(cam_objs_.size()) + " manager(s)");
+        {
+            const Pov v = read_pov();
+            if (v.ok) {
+                char b[200];
+                snprintf(b, sizeof b, "  POV loc=(%.1f, %.1f, %.1f) rot=(%.1f, %.1f, %.1f) fov=%.2f aspect=%.3f",
+                         v.loc[0], v.loc[1], v.loc[2], v.rot[0], v.rot[1], v.rot[2], v.fov, v.aspect);
+                out.push_back(b);
+            }
+        }
+        cls_line("BP_DraftingCard_C", dcard_cls_, dcard_objs_.size());
+        for (uint64_t o : dcard_objs_) {
+            std::string l = "  #" + object_name(o) + (draft_alive(o, dcard_cls_) ? "" : " (dead)");
+            for (const auto& [nm, p] : std::vector<std::pair<const char*, PropInfo>>{
+                     {"cardName", dl_.c_name}, {"CardIndex", dl_.c_index}, {"bHasBeenPicked", dl_.c_picked}})
+                l += std::string(" ") + nm + "=" + (p.offset < 0 ? "?" : dump_value(o + p.offset, p.field, 1));
+            out.push_back(l);
+        }
+        return out;
+    }
+
     // 离线数据导出（tools/extract_generators.py 的输入）：全部 card_* 蓝图类的
     //   · 类默认对象上的卡牌属性（静态卡池：类型 / 国家 / 费用 / 攻防 / 稀有度 / 卡组 / reserved / 标签）
     //   · 父类名、每个函数的字节码（UStruct::Script @+0x60）与其中 FName 常量（按偏移）
@@ -2017,19 +2398,36 @@ private:
         struct Cand { uint64_t logic, gs; int64_t score; };
         std::vector<Cand> cands;
         uint64_t gs_fallback = 0, newest_any = 0;
-        std::vector<uint64_t> hud_new, hist_new;
+        std::vector<uint64_t> hud_new, hist_new, draft_new, dcard_new, cam_new;
         bool have_classes = false;
+        // 竞技场选牌界面的类只在进入选牌场景后加载，离开后可能被卸载：类对象不再是原名时重新找
+        if (draft_cls_ && object_name(draft_cls_) != "BP_DraftDeckCreation_C") { draft_cls_ = 0; dl_.main = false; }
+        if (dcard_cls_ && object_name(dcard_cls_) != "BP_DraftingCard_C") { dcard_cls_ = 0; dl_.card = false; }
         for_each_object([&](int32_t idx, uint64_t ptr) {
             UObjectHead u;
             if (!uobject(ptr, u) || !u.cls) return;
             const std::string& cn = class_name_cached(u.cls);
             if (cn == "Class" || cn == "BlueprintGeneratedClass") {
                 have_classes = true;
-                if (!layout_.hist_cls && cn == "BlueprintGeneratedClass") {
+                if (cn == "BlueprintGeneratedClass" && (!layout_.hist_cls || !draft_cls_ || !dcard_cls_)) {
                     std::string nm;
                     try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
-                    if (nm == "BP_History_C") layout_.hist_cls = ptr;
+                    if (nm == "BP_History_C" && !layout_.hist_cls) layout_.hist_cls = ptr;
+                    else if (nm == "BP_DraftDeckCreation_C" && !draft_cls_) draft_cls_ = ptr;
+                    else if (nm == "BP_DraftingCard_C" && !dcard_cls_) dcard_cls_ = ptr;
                 }
+                return;
+            }
+            if (cn.find("CameraManager") != std::string::npos) {     // 相机管理器（选牌提示按相机把卡牌投影到画面）
+                std::string on;
+                try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                if (on.rfind("Default__", 0) != 0) { cam_new.push_back(ptr); if (u.cls != cam_cls_) { cam_cls_ = u.cls; cam_.tried = false; } }
+                return;
+            }
+            if ((draft_cls_ && u.cls == draft_cls_) || (dcard_cls_ && u.cls == dcard_cls_)) {
+                std::string on;
+                try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                if (on.rfind("Default__", 0) != 0) (u.cls == draft_cls_ ? draft_new : dcard_new).push_back(ptr);
                 return;
             }
             if (layout_.hist_cls && u.cls == layout_.hist_cls) {
@@ -2096,6 +2494,11 @@ private:
             keep.push_back(c);
         }
         huds_ = std::move(keep);
+        draft_objs_ = std::move(draft_new);
+        dcard_objs_ = std::move(dcard_new);
+        cam_objs_ = std::move(cam_new);
+        if (cam_cls_ && !cam_.tried) resolve_camera(cam_cls_);
+        resolve_draft();
     }
 
     // 战斗日志的反射布局。蓝图结构体的字段名带 _数字_GUID 后缀，按前缀匹配；结构体大小取 PropertiesSize（@+0x58）
@@ -2428,6 +2831,24 @@ private:
     uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
     std::map<int32_t, HistEntry> hist_cache_;    // 条目序号 → 类型 / 受影响的牌
     std::map<int32_t, int64_t> card_first_;      // 卡牌 id → 第一次出现在卡牌表的帧（-1 = 开始读日志时已存在）
+    // 竞技场选牌界面（随 find_logic 的扫描一起找；不在对局时 find_logic 每帧都扫）
+    uint64_t draft_cls_ = 0, dcard_cls_ = 0;   // BP_DraftDeckCreation_C / BP_DraftingCard_C
+    std::vector<uint64_t> draft_objs_, dcard_objs_;
+    struct DraftLayout {
+        bool main = false, card = false;       // 两个类的字段已解析
+        PropInfo cur, picked, total, can;      // CurrentCards / PickedCards / TotalCardCount / CanPick
+        PropInfo c_name, c_index, c_picked;    // BP_DraftingCard_C.cardName / CardIndex / bHasBeenPicked
+        PropInfo card_size, viewport;          // BP_DraftDeckCreation_C.CardSize（世界尺寸）/ viewportSize（像素）
+        PropInfo c_goal, c_scale;              // BP_DraftingCard_C.GoalLocation / GoalScale：卡牌就位后的世界位置与缩放
+    };
+    DraftLayout dl_;
+    std::unordered_map<uint64_t, int32_t> count_off_;   // 类 → CardCount 偏移（-1 = 没有）
+    // 相机管理器（类名含 CameraManager 的实例，随 find_logic 的扫描找）与 POV 字段偏移
+    struct CamLayout { bool tried = false; int32_t pov = -1, loc = -1, rot = -1, fov = -1, aspect = -1, loc_size = 0, rot_size = 0; };
+    CamLayout cam_;
+    Pov pov_;
+    uint64_t cam_cls_ = 0;
+    std::vector<uint64_t> cam_objs_;
     uint64_t hud_cls_ = 0;                     // 对局界面（费用显示），随 find_logic 的扫描一起找
     struct HudCand { uint64_t ptr = 0; int my = -2, enemy = -2; int changed = -1; bool alive = true; };
     std::vector<HudCand> huds_;

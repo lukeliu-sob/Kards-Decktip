@@ -431,7 +431,31 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   （`GetServerConfigRaw` 原生，无反射字段）/ `KardsSession` 对象及其一层指针里没有 936 个元素的容器（除 `filteredCardsOrdered` 本身）。
   可能是服务器下发后存在没有反射信息的原生结构里，继续找需要反汇编 `CardLibrary::UpdateFilteredCards`。
 
-### 选牌过程（字段候选，未实测）
+### 选牌过程（选牌提示读取，2026-11-14 在选牌界面实测）
+
+选牌提示（B-033，悬浮窗 `OVP_DRAFT`）。进选牌界面后可用 `KardsTip.exe --diag-draft` 核对（两个类的全部字段原值、相机、
+`read_draft` 的解析结果、每张候选的画面位置和按启用方案给出的评分）。
+
+- `find_logic` 的 GObjects 扫描顺带找 `BP_DraftDeckCreation_C` / `BP_DraftingCard_C` 类（`BlueprintGeneratedClass`，只在选牌场景加载；
+  类对象不再是原名时重新找）与它们的实例（类指针相等、非 `Default__`），以及类名含 `CameraManager` 的实例（相机）。
+  不在对局时 `find_logic` 每帧都扫，进入选牌界面约 0.25 秒内找到。
+- `BP_DraftDeckCreation_C`（实测）：`CurrentCards` = 本轮候选（`TArray<BP_DraftingCard_C*>`，数组顺序 = 界面上从左到右）；
+  **`PickedCards` = `TMap<FString 卡名, BP_DraftingCard_C*>`**（第一项是选的总部，如 `card_location_stalingrad`），张数取值对象的 `CardCount`；
+  `TotalCardCount` = 40；`CanPick`；`LastStatus` = `"drafting"`；`CardSize` = 卡牌世界尺寸（实测 88.2 × 124.5）；`viewportSize` = 游戏视口像素
+  （实测 3120 × 1939，与客户区一致）；另有 `PreviousCards` / `PickedCardIndex` / `Slots`。
+- `BP_DraftingCard_C`（实测）：`cardName`（FString）、`CardIndex`、`bHasBeenPicked`、**`CardCount` = 选它得到几张**（“×2”的候选为 2）、
+  `GoalLocation`（就位后的世界坐标，实测三张候选 X = −161 / −59 / 43，Y = −5.7，Z = 50）、`GoalScale`（候选 0.862，已选的总部 1.144）。
+- 卡名按值类型通用地找（`draft_collect`）：字符串 / FName 以 `card_` 开头即卡名；对象取它第一个以 `card_` 开头的字符串 / FName 字段；
+  映射的键是卡名时，值为整数就是张数、值为对象就取对象的 `CardCount`（`obj_card_count`，按类缓存偏移）。
+  `CurrentCards` 读不出卡名时退回 `BP_DraftingCard_C` 实例（`bHasBeenPicked` 为假的按 `CardIndex` 排序）。
+- **卡牌在画面上的位置**（`draft_geometry`）：相机 = `PlayerCameraManager.CameraCachePrivate.POV`（实测 Location (0, 0, 444)、Rotation
+  Pitch −90 / Yaw −90（正上方俯视）、FOV 73.12、AspectRatio 1.778、不限制宽高比）。按 UE 的 FRotationMatrix 取相机前 / 右 / 上三轴，
+  **KARDS 保持竖直视角**：像素焦距 = (视口高 / 2) / (tan(FOV / 2) / AspectRatio)（按水平视角算会差约 10%）。
+  卡牌中心 = 投影 `GoalLocation`，大小 = `CardSize × GoalScale` × 焦距 / 深度；与截图比对误差在几个像素内
+  （A 卡中心 x 611 px、上沿 620 px，截图 607 / 620）。没找到相机时 `DraftOption.cx = -1`，悬浮窗按比例横排。
+- 总部（选国家那一轮）的国家：`data/hq_nations.json`（`tools/extract_hq_nations.py` 由 `--dump-card-data` 的导出取 `faction`）→ `kHqNations`。
+  `card_details.json` 里总部卡没有国家。
+- 还没实测：选总部那一轮的候选是否也在 `CurrentCards`（按代码应是）；有没有单独选盟国的一轮；选完 40 张后 `CurrentCards` 是否清空。
 
 - `DraftMakePickResponse`（服务器回包）：`card_type` / `faction` / `card_count` / `total_cards` / `next_picks`（下一轮候选，数组）/ `draft_status`。
 - `DraftStatus`：`Status`（字符串）/ `wins` / `Cards`；`MatchControllerV2.DraftStatus`、`draftDeck_Widget_C.DraftStatus` 持有一份。

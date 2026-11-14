@@ -75,6 +75,13 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 只有 id：条目里的卡牌快照对象不读（对方被抽到 / 被开发的牌的快照是隐藏信息）。`make_tracker_view` 原样保留 id
 （与 `opp_hand_ids` / `opp_spawner` 同级），不在对局时清空；卡名一律由下游按可见性另取。
 
+### `DraftOption` / `DraftState`
+
+竞技场选牌界面（`Reader::read_draft`，MAINTENANCE.md 第 7 节“选牌过程”）：`supported`（选牌界面类已加载）、`found`（有界面实例）、
+`can_pick` / `total`（`CanPick` / `TotalCardCount`，-1 = 未读到）、`options`（本轮候选 `DraftOption{name, index, copies, cx, cy, w, h}`，按界面位置；`name` 空 = 读不出卡名；`copies` = 选它得到几张；
+`cx / cy / w / h` = 卡牌在画面上的中心与大小，占视口的比例，按相机投影得到，`cx < 0` = 未知）、
+`picked`（已选的牌：内部卡名 → 张数，取 `PickedCards` 值对象的 `CardCount`）/ `picked_total` / `picked_supported`、`source`（候选取自 `CurrentCards` 还是 `BP_DraftingCard_C` 对象，诊断用）。
+
 ### `Snapshot`
 
 | 字段 | 说明 |
@@ -94,6 +101,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `ui_kredits_mine`, `ui_kredits_enemy` | HUD 显示的费用（真值，但有 2~4 秒动画延迟） |
 | `damage` | 当前伤害队列（全部场上牌） |
 | `battle_log`, `battle_log_supported` | 本局战斗日志（`BattleLogEntry`，按序号升序）；`supported` = 找到当前局的 `BP_History_C` 且布局反射成功 |
+| `draft` | 竞技场选牌界面（`DraftState`，见下）。不在对局时也读；选牌界面上本来就看得到的信息，`make_tracker_view` 原样保留 |
 | `error` | 非空 = 本帧失败（`poll_loop` 在 `ReaderError` 时也会写这里） |
 
 ## 2. 隔离层（main.cpp `// ---- tracker filter`）
@@ -225,6 +233,11 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
   （空 = 衍生池不合法）。`upgrade_pool` 按（国家, 类型, 花费, 含 reserved）缓存。`upgrade_title` = 窗口标题（只列手牌里有的卡）。
 - `UprisingInfo{relevant, total, side[2]}`：本局被消灭的波兰单位（双方）。`DrSummary`：步兵第七十三联队的窗口（`from_turn`）、
   `rows`（`DrEntry{id, name, turn, lines(DrLine{text, src}), extra}`，`src` 空 = 卡面自带）、`triggers`、`doubled` / `matsumoto` / `oita`、`unresolved`、`pre_attach`。
+- `DraftHint`（`draft_hint_enabled(v.s.draft)` → `draft_hint(ds, 各启用方案的评分)`，只在不在对局时由 `ov_collect` 算进 `OvData.draft`）：`active`、
+  `cols`（启用的评分方案名，`g_draft_sets` 的顺序，一列一个）、`opts`（`DraftPick{card, nth, max, copies, nation, full, top, sc, cx/cy/w/h}`：`nth` = 已选张数 + 1；评分取第 `kth()` = min(nth + copies − 1, max) 张的分（评分是张数的分段函数，“×2”不累加）；
+  `nation` ≠ 0 = 总部候选，评分取国家评分（`nation:<国家>`）；`full` = 已到稀有度上限；
+  `sc[列]` = `DraftScore{rated, best, rating}`，按 `nth` 取该方案的区间评分（`arena_rating_of`，变体后缀退回基础 id），`best` = 该方案本轮最高分
+  （至少两个候选有评分且分数不全相同时才标）；`top` = 每个标出了最高分的方案里它都最高，整行强调）、`picked` / `picked_known`。
 - `OvWin`：持久 `fx` / `fy` / `fh`（游戏客户区比例，<0 = 默认）+ 运行时滚动、屏幕矩形、DIB、拖动区。
 
 ## 7. 共享状态（`AppState g_app`）

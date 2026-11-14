@@ -59,6 +59,7 @@ CONVERTERS_JSON = os.path.join(HERE, "data", "converters.json")
 UNIT_POOL_JSON = os.path.join(HERE, "data", "unit_pool.json")
 ALIASES_JSON = os.path.join(HERE, "data", "card_aliases.json")
 DRAFT_POOL_JSON = os.path.join(HERE, "data", "draft_pool.json")
+HQ_NATIONS_JSON = os.path.join(HERE, "data", "hq_nations.json")
 DST_DETAILS = os.path.join(HERE, "card_details.inc")
 
 
@@ -215,6 +216,16 @@ def gen_details() -> None:
         L.append('{"", 0, 0},')
     L.append("};")
     L.append("inline constexpr size_t kDraftPoolCount = %d;" % len(draft))
+    # 总部卡的国家（tools/extract_hq_nations.py 由游戏导出生成）：EFactionEnum；竞技场选牌提示在选总部那一轮按它给国家评分
+    hq = json.load(open(HQ_NATIONS_JSON, encoding="utf-8")) if os.path.isfile(HQ_NATIONS_JSON) else {}
+    L.append("struct HqNation { const char* id; int nation; };")
+    L.append("inline constexpr HqNation kHqNations[] = {")
+    for k in sorted(hq):
+        L.append("{%s, %d}," % (c_str(k), hq[k]))
+    if not hq:
+        L.append('{"", 0},')
+    L.append("};")
+    L.append("inline constexpr size_t kHqNationsCount = %d;" % len(hq))
     with open(DST_DETAILS, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     print("details:", len(details), "generators:", len(gens), "->", DST_DETAILS)

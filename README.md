@@ -121,6 +121,8 @@ Kards-Decktip/
     tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
                             （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
     tools/build_draft_pool.py      卡池更新时：assets/arena_pool.json（中文卡名的竞技场卡池）→ data/draft_pool.json（需要 --dump-card-data 的导出；--from-game 先按 --dump-draft-pool 的导出重写 arena_pool.json）
+    tools/extract_hq_nations.py    --dump-card-data 之后：总部卡 → 国家（data/hq_nations.json，选牌提示的国家评分用）
+    tools/gen_test_ratings.py      测试用：按卡名哈希生成一套竞技场评分 → live/arena/测试评分.json（调试选牌提示）
     build.cmd               构建入口：定位 MSVC 后调用 CMake 预设（release / debug / test / package）
     app_version.h.in        版本号头文件模板（CMake 生成 app_version.h）
     data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json、card_aliases.json、draft_pool.json（sources.json 为遗留，未使用）
@@ -297,6 +299,17 @@ Kards-Decktip/
     `ratings: [{"range": [A, B], "rating": C}]`（省略 `range` = 不区分张数）。导入时按 `id` 认卡，没有 `id` 时按中文卡名
     （卡池内唯一才认）；不合法的区间逐个跳过并在页面底部报告条数。不在当前卡池的卡照样保留评分（卡池更新后不丢）。
     完整的格式与导入规则（便于从其他工具迁移）见 [docs/ARENA_RATINGS.md](docs/ARENA_RATINGS.md)。
+- **竞技场选牌提示**（悬浮窗页“竞技场”分类）：在竞技场选牌界面，每张候选卡**上方**附一个小标签，按行显示“方案名：分数”
+  （每个启用的评分方案一行）。卡牌本身的信息游戏里都看得到，标签只给评分。位置由记牌器按游戏相机把卡牌投影到画面上算出，
+  换分辨率、窗口大小也对得上；拖动标签可整体偏移（保存在 `live/overlay.ini`），双击复位。
+  - 分数取竞技场页评分里“再选这张是第几张”的分数（已选的同名卡计入，如已有 1 张 Pak 36 时按第 2 张的区间）；
+    一次给 2 张的候选（“×2”）取选完后那一张的分（如还没有、选 ×2 后是第 2 张，就取第 2 张的分，不累加）；已到稀有度张数上限显示“已满”，没评分显示“未评分”。
+  - 每个方案本轮最高分高亮（至少两张有评分且分数不同时）；各方案都最高的那张卡，标签描边强调。
+  - **选总部（= 选国家）**那一轮显示各总部国家的**国家评分**：竞技场页每个国家列表最前面的“国家评分 · X”一行，
+    评分文件里是 `nations` 段（见 docs/ARENA_RATINGS.md）。
+  - **启用哪些评分方案**：悬浮窗页“竞技场 → 选牌提示”下面逐个列出“当前方案”（跟随竞技场页正在用的方案）和全部用户 / 内置方案，
+    打开的方案各占一行（按打开顺序，最多 4 个）。默认只开“当前方案”，选择存 `live/arena.ini`；方案改名 / 删除时同步。
+  - 测试用评分：`python app_cpp/tools/gen_test_ratings.py` 生成方案“测试评分”（`live/arena/测试评分.json`）。
 - **对局记录**（默认开启，`--no-record` 关闭）：每局写一个 `live/matches/<开始时间>.jsonl`，
   每行一个 JSON 事件，逐帧 flush（程序或游戏崩溃也只丢最后一帧）。由 `MatchRecorder` 逐帧比较**已过滤**的视图生成，
   信息范围与界面相同：
@@ -401,7 +414,7 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 | `--diag-cards` | 只输出牌的分组计数 |
 | `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |
 | `--bench-draw [缩放]` | 离屏渲染演示数据，输出每帧绘制耗时（默认 2 倍缩放） |
-| `--render-overlay-png <输出.png> [宽] [高] [default\|custom\|mini\|detail\|detail-hand\|card:<卡牌id>[#段]]` | 离屏渲染游戏内悬浮窗（演示数据，叠在示意的游戏画面上，默认 1920×1080 默认布局；`custom` = 我方牌库调矮、对方牌库移位并调高、手牌条移位；`detail` / `detail-hand` = 模拟点击对方牌库最后一行 / 手牌条最后一个卡位，带出卡牌详情窗），输出各窗位置与每帧绘制耗时 |
+| `--render-overlay-png <输出.png> [宽] [高] [default\|custom\|mini\|detail\|detail-hand\|draft\|card:<卡牌id>[#段]]` | 离屏渲染游戏内悬浮窗（演示数据，叠在示意的游戏画面上，默认 1920×1080 默认布局；`draft` / `draft2` = 竞技场选牌界面（卡牌上方的选牌提示 + 状态条；`draft2` 多启用一个方案）；`custom` = 我方牌库调矮、对方牌库移位并调高、手牌条移位；`detail` / `detail-hand` = 模拟点击对方牌库最后一行 / 手牌条最后一个卡位，带出卡牌详情窗），输出各窗位置与每帧绘制耗时 |
 | `--arena-test` | 不需要游戏：隐藏的主窗口 + 窗口消息，检查竞技场页的交互（切页、选卡、添加 / 编辑 / 删除区间、稀有度张数上限、快速评分、键盘输入与 Enter / Tab / Esc、全角数字、筛选、搜索、滚轮、导入合并 / 替换 / 坏文件、评分方案的新建 / 复制 / 改名 / 删除 / 切换 / 内置只读 / 记住当前方案 / 旧文件迁移）。在临时目录里读写，不碰本地的 `live` / `assets`；`build.cmd test` 里与 `--filter-selftest` 一起跑 |
 | `--overlay-test [截图.png]` | 在主显示器上用演示数据真实显示三个悬浮窗约 1 秒，模拟操作并逐项检查：默认布局、不遮挡中央、卡图、屏幕合成、拖标题移动、拖底边调高、最小高度、滚轮滚动、双击复位、拖动手牌条、点击卡牌弹出详情窗（位置、候选 / 返回 / 关闭、再点关闭）、不在对局只留状态条且关闭详情；游戏在运行时报告找到的游戏窗口。不读写 `overlay.ini` |
 | `--render-png <输出.png> [缩放] [detail\|overlay[:<分类号>]\|arena[-quick][:<搜索>]\|card:<卡牌id>[#段]]` | 离屏渲染演示数据为 PNG（默认 1 倍；`overlay` 渲染悬浮窗设置页，`:分类号`（从 0 起）选中左侧分类；`arena` 渲染竞技场页（演示评分，不读写本地评分文件），`arena-quick` 为快速评分模式，`:搜索` 先按卡名搜索；加 `detail` 同时打开卡牌详情层，`card:` 打开指定卡牌的详情，多段开发可用 `#段号`（从 0 起）指定看哪一段），检查界面美术用 |
@@ -418,6 +431,7 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 | `--diag-script <类\|*> [Script 偏移] [hex]` | 蓝图类各函数的字节码引用的对象 / 属性 / FName 常量；`*` = 扫描全部 card_* 类里构建候选池（引用 GetAllActiveStaticCards）的函数 |
 | `--diag-json [类]` | 某类（默认 BaseCardObject）全部实例的 `customJson` 键值（卡牌蓝图用 JSON_SetInt 存的计数，如豹式防磁的 operationCount）；含对方隐藏牌，只用于本地研究 |
 | `--diag-value <类> <属性>` | 某类（含子类）全部实例上一个属性的值（Int / Float / Bool / Byte / Enum / Str / Name / 容器长度），每行带对象地址 |
+| `--diag-draft` | 在竞技场选牌界面运行：打印选牌界面（`BP_DraftDeckCreation_C` / `BP_DraftingCard_C`）的全部字段原值、相机、解析出的候选 / 已选牌与每张候选在画面上的位置，以及按启用的评分方案给出的提示（返回 0 读到候选 / 2 没读到 / 1 读取失败） |
 | `--diag-draft-pool` | 收藏界面只勾“竞技场卡池”筛选时，把游戏筛选出的卡与内置卡池（`data/draft_pool.json`）比对，列出差异（返回 0 一致 / 2 有差异 / 1 筛选条件不对） |
 | `--dump-draft-pool [输出.json]` | 开发端发版前用：收藏界面只勾“竞技场卡池”筛选时导出游戏卡池（内部名），交给 `tools/build_draft_pool.py --from-game`；其余筛选没清空时报错不写 |
 | `--dump-card-data [输出.json]` | 导出全部卡牌类的类默认对象属性与函数字节码（`tools/extract_generators.py` 的输入，默认 `card_data.json`） |

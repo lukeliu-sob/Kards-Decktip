@@ -132,6 +132,13 @@ static const CardGen* gen_any(const std::string& id) {
 static const DraftCard* draft_of(const std::string& id) {
     return id.empty() ? nullptr : find_by_id(kDraftPool, kDraftPoolCount, id);
 }
+// 总部卡的国家（data/hq_nations.json → kHqNations）：EFactionEnum，没有返回 0
+static int hq_nation_of(const std::string& id) {
+    if (id.empty()) return 0;
+    const HqNation* h = find_by_id(kHqNations, kHqNationsCount, id);
+    if (!h && strip_variant(id) != id) h = find_by_id(kHqNations, kHqNationsCount, strip_variant(id));
+    return h ? h->nation : 0;
+}
 static const CardGen* gen_of(const std::string& id) { const CardGen* g = gen_any(id); return g && !g->enemy ? g : nullptr; }
 static const CardGen* gen_enemy_of(const std::string& id) { const CardGen* g = gen_any(id); return g && g->enemy ? g : nullptr; }
 enum GenKind { GEN_FIXED = 0, GEN_FORECAST = 1, GEN_POOL = 2, GEN_NOTE = 3 };
@@ -3433,8 +3440,18 @@ static const wchar_t* const kNationZh[11] = {L"全部", L"德国", L"英国", L"
 static const char* const kRarityKeys[5] = {"", "Standard", "Limited", "Special", "Elite"};   // DraftCard.rarity 1..4
 static const wchar_t* const kRarityZh[5] = {L"全部", L"标准", L"限定", L"特殊", L"精英"};
 static const int kRarityMaxCopies[5] = {4, 4, 3, 2, 1};                // 一副竞技场卡组里同名卡的张数上限（按稀有度）
-// 这张卡最多能选几张：按竞技场卡池里的稀有度；不在卡池（稀有度未知）时按标准卡的 4 张
+// 国家评分（选牌提示在选总部那一轮用）：存在同一张评分表里，键为 "nation:<国家>"（kNationKeys），只有一个区间 [1, 1]；
+// 文件里是单独的 nations 段（docs/ARENA_RATINGS.md）
+static bool arena_is_nation(const std::string& id) { return id.rfind("nation:", 0) == 0; }
+static std::string arena_nation_id(int n) { return std::string("nation:") + kNationKeys[n]; }
+static int arena_nation_of_id(const std::string& id) {
+    if (!arena_is_nation(id)) return 0;
+    for (int n = 1; n <= 10; ++n) if (id.compare(7, std::string::npos, kNationKeys[n]) == 0) return n;
+    return 0;
+}
+// 这张卡最多能选几张：按竞技场卡池里的稀有度；不在卡池（稀有度未知）时按标准卡的 4 张；国家评分 1
 static int arena_max_copies(const std::string& id) {
+    if (arena_is_nation(id)) return 1;
     const DraftCard* d = draft_of(id);
     return d && d->rarity >= 1 && d->rarity <= 4 ? kRarityMaxCopies[d->rarity] : kRarityMaxCopies[1];
 }
@@ -3466,6 +3483,111 @@ static std::string arena_num(double d) {
     char b[32];
     snprintf(b, sizeof(b), "%.6g", d);
     return b;
+}
+
+// ---- 竞技场选牌提示（B-033）：本轮每个候选按“再选它是第几张”（已选张数 + 1）取各启用评分方案的评分（一个方案一列）。
+// 读取层给的是选牌界面上本来就看得到的候选与已选的牌（Snapshot.draft），不涉及对局
+struct DraftScore {
+    bool rated = false;        // 第 nth 张在这个方案里有评分
+    bool best = false;         // 这个方案里本轮最高分（至少两个候选有评分且分数不全相同时才标）
+    double rating = 0;
+};
+struct DraftPick {
+    std::string card;          // 内部卡名；空 = 读不出
+    int nth = 1, max = 4;      // 再选它是第几张 / 张数上限（稀有度）
+    int copies = 1;            // 这次选它得到几张（“×2”的候选）
+    // 评分取哪一张：选完后手里是第几张（nth + copies - 1，超过上限按上限）。评分是张数的分段函数，不累加
+    int kth() const { return std::min(nth + std::max(1, copies) - 1, max); }
+    int nation = 0;            // 总部（选国家那一轮）：EFactionEnum，评分取该国家的国家评分
+    float cx = -1, cy = -1, w = 0, h = 0;   // 卡牌在画面上的矩形（视口比例，见 DraftOption）；cx < 0 = 未知
+    bool full = false;         // 已选满上限（游戏里一般不会再给出）
+    bool top = false;          // 每个标出了最高分的方案里它都是最高分（整行强调）
+    std::vector<DraftScore> sc;    // 每个启用的评分方案一项（顺序同 DraftHint.cols）
+};
+struct DraftHint {
+    bool active = false;       // 在选牌界面且读到了候选
+    std::vector<DraftPick> opts;   // 按界面位置 A / B / C …
+    std::vector<std::wstring> cols;   // 启用的评分方案（列名）
+    int picked = 0;            // 已选张数
+    bool picked_known = false; // 读到了已选的牌（否则 nth 都按第 1 张算）
+};
+// 总部卡（选国家那一轮的候选）的国家（kHqNations）；不是总部 / 不认得返回 0
+static int draft_hq_nation(const std::string& id) {
+    if (!is_hq_card(id)) return 0;
+    const int n = hq_nation_of(id);
+    return n >= 1 && n <= 10 ? n : 0;
+}
+// sets：每个启用方案的评分（nullptr = 读不到，整列未评分）
+static DraftHint draft_hint(const DraftState& ds, const std::vector<const ArenaRatings*>& sets) {
+    DraftHint h;
+    if (!ds.found || ds.options.empty()) return h;
+    h.active = true;
+    h.picked = ds.picked_total;
+    h.picked_known = ds.picked_supported;
+    for (const auto& o : ds.options) {
+        DraftPick p;
+        p.card = o.name;
+        p.sc.resize(sets.size());
+        if (!o.name.empty()) {
+            auto it = ds.picked.find(o.name);
+            p.nth = (it == ds.picked.end() ? 0 : it->second) + 1;
+            p.max = arena_max_copies(o.name);
+            p.full = p.nth > p.max;
+            p.copies = std::max(1, o.copies);
+            p.nation = draft_hq_nation(o.name);
+            const std::string base = strip_variant(o.name);
+            for (size_t c = 0; c < sets.size() && !p.full; ++c) {
+                if (!sets[c]) continue;
+                DraftScore& x = p.sc[c];
+                if (p.nation) { x.rated = arena_rating_of(*sets[c], arena_nation_id(p.nation), 1, x.rating); continue; }
+                const int k = p.kth();                // 评分是张数的分段函数：选完后手里是第 k 张，就取第 k 张的分
+                x.rated = arena_rating_of(*sets[c], o.name, k, x.rating);
+                if (!x.rated && base != o.name) x.rated = arena_rating_of(*sets[c], base, k, x.rating);
+            }
+        }
+        p.cx = o.cx; p.cy = o.cy; p.w = o.w; p.h = o.h;
+        h.opts.push_back(p);
+    }
+    bool any_best = false;
+    for (size_t c = 0; c < sets.size(); ++c) {
+        int rated = 0;
+        double hi = 0, lo = 0;
+        for (const auto& p : h.opts) {
+            if (!p.sc[c].rated) continue;
+            hi = rated ? std::max(hi, p.sc[c].rating) : p.sc[c].rating;
+            lo = rated ? std::min(lo, p.sc[c].rating) : p.sc[c].rating;
+            ++rated;
+        }
+        if (rated < 2 || hi <= lo) continue;
+        any_best = true;
+        for (auto& p : h.opts) p.sc[c].best = p.sc[c].rated && p.sc[c].rating >= hi;
+    }
+    for (auto& p : h.opts) {
+        p.top = any_best;
+        for (size_t c = 0; c < sets.size(); ++c) {
+            bool col_has_best = false;
+            for (const auto& q : h.opts) col_has_best = col_has_best || q.sc[c].best;
+            if (col_has_best && !p.sc[c].best) p.top = false;
+        }
+    }
+    return h;
+}
+// 演示 / 测试用的一轮选牌（--render-overlay-png ... draft、--overlay-test）：已选过一张 Pak 36，第三个候选没有评分
+static DraftState demo_draft(ArenaRatings& m) {
+    m["card_unit_tiger_i_e"] = {{1, 1, 8.5}};
+    m["card_unit_pak_36"] = {{1, 1, 7}, {2, 4, 4.5}};
+    DraftState d;
+    d.supported = d.found = d.picked_supported = true;
+    d.can_pick = 1;
+    d.total = 40;
+    d.options = {{"card_unit_tiger_i_e", 0}, {"card_unit_pak_36", 1}, {"card_event_aans", 2}};
+    // 画面位置取自一次实测（3120×1939 的选牌界面）：三张候选横排在画面左侧，右边是卡组栏
+    const float xs[3] = {0.1955f, 0.3882f, 0.5809f};
+    for (int k = 0; k < 3; ++k) { d.options[(size_t)k].cx = xs[k]; d.options[(size_t)k].cy = 0.4825f; d.options[(size_t)k].w = 0.1435f; d.options[(size_t)k].h = 0.3265f; }
+    d.options[2].copies = 2;
+    d.picked = {{"card_unit_pak_36", 1}};
+    d.picked_total = 1;
+    return d;
 }
 
 // ---- 最小 JSON 解析（只用于评分文件）：对象 / 数组 / 字符串（含 \u 转义，转 UTF-8）/ 数字 / true false null
@@ -3642,6 +3764,7 @@ struct ArenaImportStats {
     int over = 0;         // 起始张数超过该卡稀有度上限、被跳过的区间
     int clamped = 0;      // 结束张数超过上限、截到上限的区间
     int outside = 0;      // id 不在当前卡池、但照样保留评分的卡
+    int nations = 0;      // 读到评分的国家（nations 段）
 };
 // 中文卡名 → 卡池内部名（卡池内同名的不收，导入时算对不上）
 static const std::map<std::string, std::string>& arena_name_index() {
@@ -3718,12 +3841,25 @@ static bool arena_parse(const std::string& text, ArenaRatings& out, ArenaImportS
         st.ranges += (int)v.size();
         out[id] = v;
     }
+    // 国家评分：nations: [{"nation": "soviet", "rating": 8}]（name 只是说明；rating 缺省 / null = 没有评分）
+    if (const JVal* ns = root.t == JVal::OBJ ? root.get("nations") : nullptr; ns && ns->t == JVal::ARR)
+        for (const JVal& e : ns->items) {
+            const JVal* jn = e.t == JVal::OBJ ? e.get("nation") : nullptr;
+            int n = 0;
+            if (jn && jn->t == JVal::STR) for (int k = 1; k <= 10; ++k) if (jn->s == kNationKeys[k]) n = k;
+            if (!n) { ++st.unknown; continue; }
+            const JVal* jr = e.get("rating");
+            if (!jr || jr->t == JVal::NUL) continue;
+            if (jr->t != JVal::NUM || !std::isfinite(jr->n)) { ++st.bad; continue; }
+            out[arena_nation_id(n)] = {ArenaRange{1, 1, jr->n}};
+            ++st.nations;
+        }
     return true;
 }
 // 写出：卡池里每张卡一行（没评分的 ratings 为 []），按内部名排序；不在当前卡池但有评分的卡排在后面，照样保留
 static std::string arena_json(const ArenaRatings& m) {
     int rated = 0;
-    for (const auto& kv : m) rated += kv.second.empty() ? 0 : 1;
+    for (const auto& kv : m) rated += kv.second.empty() || arena_is_nation(kv.first) ? 0 : 1;
     std::string o = "{\n \"meta\": {\"total\": " + std::to_string(kDraftPoolCount) + ", \"rated\": " + std::to_string(rated)
                   + ", \"source\": ";
     json_escape(o, std::string("KardsTip ") + narrow(APP_VERSION_W) + " 竞技场评分");
@@ -3756,7 +3892,15 @@ static std::string arena_json(const ArenaRatings& m) {
         o += "]}";
     };
     for (size_t k = 0; k < kDraftPoolCount; ++k) if (kDraftPool[k].id[0]) card(kDraftPool[k].id, &kDraftPool[k]);
-    for (const auto& kv : m) if (!kv.second.empty() && !draft_of(kv.first)) card(kv.first, nullptr);
+    for (const auto& kv : m) if (!kv.second.empty() && !draft_of(kv.first) && !arena_is_nation(kv.first)) card(kv.first, nullptr);
+    o += "\n ],\n \"nations\": [";
+    for (int n = 1; n <= 10; ++n) {
+        o += n > 1 ? ",\n  {" : "\n  {";
+        o += "\"nation\": "; json_escape(o, kNationKeys[n]);
+        o += ", \"name\": "; json_escape(o, narrow(kNationZh[n]));
+        auto it = m.find(arena_nation_id(n));
+        o += ", \"rating\": " + (it != m.end() && !it->second.empty() ? arena_num(it->second[0].rating) : std::string("null")) + "}";
+    }
     o += "\n ]\n}\n";
     return o;
 }
@@ -3808,13 +3952,46 @@ static bool file_exists(const std::wstring& p) {
     const DWORD a = GetFileAttributesW(p.c_str());
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
+// 选牌提示启用的评分方案（按启用顺序成列，最多 DRAFT_SETS_MAX 个）：current = 跟随竞技场页的当前方案；
+// 其余按方案名（用户 / 内置）。存 live/arena.ini 的 draft_sets（“@” = 当前方案，“u:名” / “b:名”，用“|”分隔；没有这一行 = 只用当前方案）
+struct DraftSetRef {
+    std::wstring name;
+    bool builtin = false, current = false;
+    bool operator==(const DraftSetRef& o) const { return current == o.current && (current || (name == o.name && builtin == o.builtin)); }
+};
+static std::vector<DraftSetRef> g_draft_sets = {DraftSetRef{L"", false, true}};
+static const int DRAFT_SETS_MAX = 4;
+static std::string draft_sets_text() {
+    std::string t;
+    for (const auto& r : g_draft_sets) {
+        if (!t.empty()) t += "|";
+        t += r.current ? std::string("@") : (r.builtin ? "b:" : "u:") + narrow(r.name);
+    }
+    return t;
+}
+static void draft_sets_parse(const std::wstring& v) {
+    g_draft_sets.clear();
+    size_t a = 0;
+    while (a <= v.size()) {
+        size_t b = v.find(L'|', a);
+        if (b == std::wstring::npos) b = v.size();
+        const std::wstring e = v.substr(a, b - a);
+        DraftSetRef r;
+        if (e == L"@") r.current = true;
+        else if (e.size() > 2 && (e.compare(0, 2, L"u:") == 0 || e.compare(0, 2, L"b:") == 0)) { r.builtin = e[0] == L'b'; r.name = e.substr(2); }
+        else { a = b + 1; continue; }
+        if ((int)g_draft_sets.size() < DRAFT_SETS_MAX && std::find(g_draft_sets.begin(), g_draft_sets.end(), r) == g_draft_sets.end())
+            g_draft_sets.push_back(r);
+        a = b + 1;
+    }
+}
 // live/arena.ini 自己按 UTF-8 读写：WritePrivateProfileString 新建的 ini 是 ANSI 编码，方案名在非中文系统
 // （或含 GBK 以外的字符时）会变成“?”，下次启动就找不到当前方案
 static void arena_ini_save() {
     if (!g_arena_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
     write_file_atomic(arena_ini(), "[arena]\r\nquick=" + std::string(g_arena_quick ? "1" : "0") + "\r\nset=" + narrow(g_arena_set)
-                                   + "\r\nset_builtin=" + (g_arena_set_builtin ? "1" : "0") + "\r\n");
+                                   + "\r\nset_builtin=" + (g_arena_set_builtin ? "1" : "0") + "\r\ndraft_sets=" + draft_sets_text() + "\r\n");
 }
 // 读 live/arena.ini 的 [arena] 段：键 → 值（UTF-8，可带 BOM）；没有文件时为空
 static std::map<std::string, std::wstring> arena_ini_read() {
@@ -3932,6 +4109,7 @@ static void arena_load() {
     const auto ini = arena_ini_read();
     auto ini_get = [&](const char* k) { auto it = ini.find(k); return it == ini.end() ? std::wstring() : it->second; };
     g_arena_quick = ini_get("quick") == L"1";
+    if (ini.count("draft_sets")) draft_sets_parse(ini_get("draft_sets"));   // 要在 arena_open_set（会写 ini）之前
     const std::wstring legacy = g_live_dir + L"\\arena_ratings.json";
     std::wstring note;
     if (arena_list_dir(arena_user_dir()).empty() && file_exists(legacy)) {
@@ -3997,6 +4175,7 @@ static bool arena_rename_set(std::wstring name) {
     }
     const std::wstring old = g_arena_set;
     g_arena_set = name;
+    for (auto& r : g_draft_sets) if (!r.current && !r.builtin && r.name == old) r.name = name;   // 选牌提示启用的方案跟着改名
     arena_ini_save();
     arena_scan_sets();
     arena_set_msg(L"方案“" + old + L"”已改名为“" + name + L"”", false);
@@ -4017,6 +4196,8 @@ static bool arena_delete_set() {
     }
     g_arena_sets.erase(std::remove_if(g_arena_sets.begin(), g_arena_sets.end(),
                                       [&](const ArenaSet& s) { return !s.builtin && s.name == old; }), g_arena_sets.end());
+    g_draft_sets.erase(std::remove_if(g_draft_sets.begin(), g_draft_sets.end(),
+                                      [&](const DraftSetRef& r) { return !r.current && !r.builtin && r.name == old; }), g_draft_sets.end());
     std::wstring next;
     for (const auto& s : g_arena_sets) if (!s.builtin) { next = s.name; break; }
     if (next.empty()) arena_create_set(L"默认", {});
@@ -4024,6 +4205,34 @@ static bool arena_delete_set() {
     arena_scan_sets();
     arena_set_msg(L"已删除方案“" + old + L"”（在回收站里可以找回），当前方案：" + g_arena_set, false);
     return true;
+}
+// 选牌提示用的各方案评分：当前方案用内存里的 g_arena（编辑即时生效），其他方案读文件（按修改时间缓存）。仅 UI 线程
+static const ArenaRatings* draft_set_ratings(const DraftSetRef& r) {
+    if (r.current || (r.name == g_arena_set && r.builtin == g_arena_set_builtin)) return &g_arena;
+    if (!g_arena_persist) return nullptr;
+    struct Cached { FILETIME mt{}; ArenaRatings m; };
+    static std::map<std::wstring, Cached> cache;
+    const std::wstring path = arena_set_path(r.name, r.builtin);
+    WIN32_FILE_ATTRIBUTE_DATA fa{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa)) return nullptr;
+    auto it = cache.find(path);
+    if (it == cache.end() || CompareFileTime(&it->second.mt, &fa.ftLastWriteTime) != 0) {
+        Cached c;
+        c.mt = fa.ftLastWriteTime;
+        std::string text, err;
+        ArenaImportStats st;
+        if (read_file(path, text)) arena_parse(text, c.m, st, err);   // 读坏的方案按空评分
+        it = cache.insert_or_assign(path, std::move(c)).first;
+    }
+    return &it->second.m;
+}
+static std::wstring draft_set_label(const DraftSetRef& r) { return r.current ? g_arena_set : r.name; }
+static DraftHint draft_hint_enabled(const DraftState& ds) {
+    std::vector<const ArenaRatings*> sets;
+    for (const auto& r : g_draft_sets) sets.push_back(draft_set_ratings(r));
+    DraftHint h = draft_hint(ds, sets);
+    for (const auto& r : g_draft_sets) h.cols.push_back(draft_set_label(r));
+    return h;
 }
 static void arena_import_msg(const ArenaImportStats& st, int n, const std::wstring& head, const std::wstring& tail) {
     std::wstring msg = head + std::to_wstring(n) + L" 张卡、" + std::to_wstring(st.ranges) + L" 个区间";
@@ -4192,8 +4401,9 @@ static const wchar_t* FONT = L"Microsoft YaHei UI";
 enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BTN_DETAIL_CLOSE, BTN_DETAIL_BACK,
                 BTN_OVERLAY, BTN_CM_EXCLUDE /* 反制提示的次级开关：按本回合操作排除 */, BTN_STAGE0 = 100 /* 详情层多段开发的分段按钮：BTN_STAGE0 + 段号 */, BTN_STAGE_END = 108,
                 BTN_PAGE0 = 120 /* 侧栏页面：BTN_PAGE0 + AppPage */,
-                BTN_OVW0 = 130 /* 悬浮窗页：开关 BTN_OVW0 + 窗号 */, BTN_OVMIN0 = 150 /* 最小化 / 还原 */,
-                BTN_OVRESET0 = 170 /* 复位位置 */, BTN_OVCAT0 = 190 /* 悬浮窗页左侧分类：BTN_OVCAT0 + 分类号 */,
+                BTN_OVW0 = 130 /* 悬浮窗页：开关 BTN_OVW0 + 窗号 */, BTN_OVMIN0 = 160 /* 最小化 / 还原 */,
+                BTN_OVRESET0 = 190 /* 复位位置 */, BTN_OVCAT0 = 220 /* 悬浮窗页左侧分类：BTN_OVCAT0 + 分类号 */,
+                BTN_DRAFT_SET0 = 240 /* 选牌提示启用的评分方案：0 = 当前方案，k = g_arena_sets[k - 1]（至 299） */,
                 // 竞技场页：筛选（国家 / 稀有度 / 是否已评分）、搜索框、评分区间输入框（+ 行号 × 3 + 列）/ 删除（+ 行号）、
                 // 卡池列表行（BTN_AR_ROW0 + 筛选结果里的序号，放在最后，不设上限）
                 BTN_AR_NAT0 = 300, BTN_AR_RAR0 = 320, BTN_AR_RATED0 = 330, BTN_AR_SEARCH = 340, BTN_AR_SEARCH_CLR,
@@ -4488,7 +4698,7 @@ static void add_button(Gdiplus::Graphics& g, Gdiplus::RectF r, const std::wstrin
 
 // ------------------------------------------------------------------ 面板滚动
 // 每个面板的内容区都可滚动：滚轮（悬停在面板上）或拖动右侧滚动条。逻辑坐标；仅 UI 线程读写。
-enum PanelId { PNL_MY_DECK = 0, PNL_OPP_DECK, PNL_HINTS, PNL_PLAYED, PNL_DETAIL, PNL_ARENA, PNL_ARENA_EDIT, PNL_COUNT };
+enum PanelId { PNL_MY_DECK = 0, PNL_OPP_DECK, PNL_HINTS, PNL_PLAYED, PNL_DETAIL, PNL_ARENA, PNL_ARENA_EDIT, PNL_OVERLAY, PNL_COUNT };
 // 点击卡牌 → 详情层。g_clicks 每帧重建（逻辑坐标）；详情层打开时只登记详情层内的点击
 struct ClickInfo { Gdiplus::RectF rc; std::string card; };
 static std::vector<ClickInfo> g_clicks;
@@ -5976,6 +6186,12 @@ static const float CHIP_H = 20, CHIP_GAP = 4;                     // 候选卡�
 static const float GRAVE_W = PANEL_W, GRAVE_MAX = 0.5f;           // 坟场（列表面板）：默认最高占画面比例
 static const float INTEL_W = PANEL_W, INTEL_HEAD = CARD_HEAD, INTEL_MAX = 0.4f;   // 对方牌库情报（信息卡）：最高占画面比例
 static const float CM_W = PANEL_W, CM_MAX = 0.3f;                                  // 反制提示（列表面板）：默认最高占画面比例
+// 竞技场选牌提示（信息卡）：本轮候选 A / B / C 各一行；默认水平居中、上沿在画面高 × DRAFT_Y（候选卡下方；游戏里的实际位置
+// 未实测，可拖动调整，位置会保存）
+// 竞技场选牌提示：每张候选卡上方一个标签，每行“方案名：分数”（每个启用的评分方案一行）。标签宽随卡宽（DRAFT_LW_MIN ~ MAX），
+// 与卡牌上沿间隔 DRAFT_GAP；所有标签在同一个分层窗口里，标签之间透明（点击穿透到游戏）。没有卡牌位置时按 DRAFT_FALLBACK_* 横排
+static const float DRAFT_ROW = 20, DRAFT_PAD = 6, DRAFT_GAP = 8, DRAFT_LW_MIN = 132, DRAFT_LW_MAX = 230;
+static const float DRAFT_FALLBACK_STEP = 0.2f, DRAFT_FALLBACK_TOP = 0.32f;
 }
 
 struct OvRow {
@@ -6043,6 +6259,7 @@ struct OvData {
     CounterInfo cm;                        // 反制提示：对方剩余指挥点够触发的反制
     std::vector<OvRow> cm_rows;
     int turn = -1;
+    DraftHint draft;                       // 竞技场选牌提示（只在不在对局时采集）
 };
 static float ov_counts_h(const std::vector<OvCount>& cs) {
     return cs.empty() ? 0.f : cs.size() * ov::CNT_LINE + 2 * ov::CNT_PAD + ov::CNT_GAP;
@@ -6053,7 +6270,10 @@ static OvData ov_collect() {
     const TrackerView& v = g_app.view;
     const MatchTracker& tr = g_app.tracker;
     d.in_match = v.in_match;
-    if (!v.in_match) return d;
+    if (!v.in_match) {
+        d.draft = draft_hint_enabled(v.s.draft);   // 评分方案只在 UI 线程读写，ov_collect 也在 UI 线程
+        return d;
+    }
     d.hand = opp_hand_slots(v, tr);
     d.hand_groups = group_hand(d.hand);
     d.hand_notes = opp_hand_cost_notes(tr);
@@ -6305,10 +6525,12 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
 // 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示；坟场（我方 / 对方各一个）在对局中一直显示，可拖底边调高
 enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP,
                  OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_GRAVE_MY, OVP_GRAVE_OPP,
-                 OVP_INTEL, OVP_COUNTER, OVP_DETAIL, OVP_COUNT };
+                 OVP_INTEL, OVP_COUNTER, OVP_DRAFT, OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
+static_assert(OVP_COUNT <= BTN_OVMIN0 - BTN_OVW0 && OVP_COUNT <= BTN_OVRESET0 - BTN_OVMIN0 && OVP_COUNT <= BTN_OVCAT0 - BTN_OVRESET0,
+              "overlay page button id ranges overlap: widen BTN_OVW0 / BTN_OVMIN0 / BTN_OVRESET0 / BTN_OVCAT0");
 static bool ov_pill(int id) { return id == OVP_ATK_MY || id == OVP_ATK_OPP || id == OVP_FAT_MY || id == OVP_FAT_OPP; }
-static bool ov_minimizable(int id) { return !ov_pill(id); }   // 场攻 / 疲劳只有一行，不需要最小化
+static bool ov_minimizable(int id) { return !ov_pill(id) && id != OVP_DRAFT; }   // 场攻 / 疲劳只有一行、选牌提示附在卡牌上，不需要最小化
 
 // 点击区（设计坐标，窗口内）：打开卡牌详情（card 或天气系别 wx），或详情窗的按钮
 enum OvBtn { OVB_NONE = 0, OVB_CLOSE, OVB_BACK, OVB_MIN /* 最小化 */, OVB_RESTORE /* 还原 */, OVB_STAGE0 = 10 /* 多段开发分段：OVB_STAGE0 + 段号 */, OVB_STAGE_END = 18 };
@@ -6418,6 +6640,11 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         const GraveInfo& G = d.grave[id == OVP_GRAVE_OPP];
         title = id == OVP_GRAVE_OPP ? L"坟场 · 对方" : L"坟场 · 我方";
         right = std::to_wstring(G.total) + L" 张" + (G.auras.empty() ? L"" : L" · 生效中 " + std::to_wstring(G.auras.size()));
+    }
+    else if (id == OVP_DRAFT) {
+        title = L"竞技场选牌";
+        for (size_t s = 0; s < d.draft.opts.size(); ++s)
+            if (d.draft.opts[s].top) right = std::wstring(1, (wchar_t)(L'A' + s)) + L" 最高";
     }
     else if (id == OVP_INTEL) { title = L"对方牌库情报"; right = L"至少 " + std::to_wstring(d.intel_n) + L" 张"; }
     else if (id == OVP_COUNTER) { title = L"可能的反制"; right = std::to_wstring(d.cm.opts.size()) + L" 种"; }
@@ -7169,6 +7396,40 @@ static void ov_paint_counter(Gdiplus::Graphics& g, OvWin& p, float W, float H, c
     ov_scrollbar(g, p, view, W);
 }
 
+// ---- 竞技场选牌提示：每张候选卡上方一个标签，每行“方案名：分数”（该方案本轮最高分强调；各方案都最高的那张卡标签描边强调）。
+// 卡牌本身的信息（卡名、张数）游戏里都看得到，这里只给评分。标签位置由 ov_layout 算好放在 g_ov_draft_lbl（设计坐标，窗口内）
+static std::vector<Gdiplus::RectF> g_ov_draft_lbl;
+static POINT g_ov_draft_def{};                // 选牌提示窗的默认左上角（屏幕坐标）：拖动后记下相对它的偏移
+static float ov_draft_label_h(const OvData& d) { return 2 * ov::DRAFT_PAD + std::max<size_t>(1, d.draft.cols.size()) * ov::DRAFT_ROW; }
+static void ov_paint_draft(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d) {
+    using namespace ov;
+    (void)W; (void)H;
+    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
+    p.clicks.clear();
+    p.head = Gdiplus::RectF(0, 0, W, H);            // 整窗可拖（标签之间是透明的，点不到）
+    const DraftHint& h = d.draft;
+    for (size_t s = 0; s < h.opts.size() && s < g_ov_draft_lbl.size(); ++s) {
+        const DraftPick& o = h.opts[s];
+        const Gdiplus::RectF r = g_ov_draft_lbl[s];
+        fill_round(g, r, 8, ov::PANEL);
+        stroke_round(g, r, 8, o.top ? ui::ACCENT : ov::EDGE, o.top ? 1.6f : 1.f);
+        float y = r.Y + DRAFT_PAD;
+        if (h.cols.empty()) {
+            text(g, L"未启用评分方案", Gdiplus::RectF(r.X + 8, y, r.Width - 16, DRAFT_ROW), 11, ui::LIGHT_TXT, false, 1);
+            continue;
+        }
+        for (size_t c = 0; c < h.cols.size(); ++c, y += DRAFT_ROW) {
+            const DraftScore& x = o.sc[c];
+            const std::wstring val = o.full ? L"已满" : x.rated ? widen(arena_num(x.rating)) : L"未评分";
+            const float vpx = x.rated ? 13.f : 11.f;
+            const float vw = text_width(g, val, vpx, true) + 2;
+            const Gdiplus::RectF row(r.X + 9, y, r.Width - 18, DRAFT_ROW);
+            text(g, val, row, vpx, x.best ? ui::ACCENT_TXT : x.rated ? ui::TITLE : ui::LIGHT_TXT, true, 2);
+            text(g, h.cols[c] + L"：", Gdiplus::RectF(row.X, row.Y, row.Width - vw - 4, row.Height), 11, ui::SUB, false);
+        }
+    }
+}
+
 // ---- 布局：根据游戏客户区 G（屏幕坐标）与内容，算出各窗的屏幕矩形
 struct OvLayout { RECT rc[OVP_COUNT]{}; bool show[OVP_COUNT]{}; float hand_sw = ov::HAND_SW; };
 static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
@@ -7200,6 +7461,31 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         }
         float cx = p.fx < 0 ? Wd / 2 : p.fx * Wd, top = p.fy < 0 ? 10.f : p.fy * Hd;
         place(OVP_HAND, cx - w / 2, top, w, h);
+    }
+    // 竞技场选牌提示：每张候选卡上方一个标签（卡牌位置由读取层按相机投影得到；没有时按比例横排）。
+    // 拖动过时 fx / fy 记的是相对默认位置的偏移（0.5 = 不偏移，单位为画面宽 / 高）
+    g_ov_draft_lbl.clear();
+    if (!d.in_match && d.draft.active && g_ov[OVP_DRAFT].enabled && !d.draft.opts.empty()) {
+        const OvWin& p = g_ov[OVP_DRAFT];
+        const size_t n = d.draft.opts.size();
+        const float lh = ov_draft_label_h(d);
+        std::vector<Gdiplus::RectF> abs(n);
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (size_t s = 0; s < n; ++s) {
+            const DraftPick& o = d.draft.opts[s];
+            float cx, top, cw;
+            if (o.cx >= 0) { cx = o.cx * Wd; top = (o.cy - o.h / 2) * Hd; cw = o.w * Wd; }
+            else { cx = Wd * (0.5f + ((float)s - (n - 1) / 2.f) * DRAFT_FALLBACK_STEP); top = Hd * DRAFT_FALLBACK_TOP; cw = 0; }
+            const float lw = std::max(DRAFT_LW_MIN, std::min(DRAFT_LW_MAX, cw * 0.9f));
+            abs[s] = Gdiplus::RectF(cx - lw / 2, std::max(0.f, top - DRAFT_GAP - lh), lw, lh);
+            x0 = std::min(x0, abs[s].X); y0 = std::min(y0, abs[s].Y);
+            x1 = std::max(x1, abs[s].X + lw); y1 = std::max(y1, abs[s].Y + lh);
+        }
+        x0 -= 2; y0 -= 2; x1 += 2; y1 += 2;                   // 描边留边
+        g_ov_draft_def = {G.left + (LONG)lround(x0 * k), G.top + (LONG)lround(y0 * k)};
+        const float ox = p.fx < 0 ? 0 : (p.fx - 0.5f) * Wd, oy = p.fy < 0 ? 0 : (p.fy - 0.5f) * Hd;
+        place(OVP_DRAFT, x0 + ox, y0 + oy, x1 - x0, y1 - y0);
+        for (auto& r : abs) g_ov_draft_lbl.push_back(Gdiplus::RectF(r.X - x0, r.Y - y0, r.Width, r.Height));
     }
     if (!d.in_match) return L;                                 // 不在对局：不显示任何牌
     for (int id : {OVP_MY, OVP_OPP}) {
@@ -7403,6 +7689,7 @@ static void ov_paint(int id) {
     else if (id == OVP_GRAVE_MY || id == OVP_GRAVE_OPP) ov_paint_grave(gfx, p, w / k, h / k, g_ov_data, id == OVP_GRAVE_OPP, k);
     else if (id == OVP_INTEL) ov_paint_intel(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_COUNTER) ov_paint_counter(gfx, p, w / k, h / k, g_ov_data, k);
+    else if (id == OVP_DRAFT) ov_paint_draft(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
 }
@@ -7428,7 +7715,7 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
 static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"fat_my", L"fat_opp",
                                           L"uprising", L"d73_my", L"d73_opp", L"last_my", L"last_opp", L"upgrade",
-                                          L"grave_my", L"grave_opp", L"intel", L"counter", L"detail"};
+                                          L"grave_my", L"grave_opp", L"intel", L"counter", L"draft", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
@@ -7559,8 +7846,12 @@ static void ov_drag_to(int id, POINT topleft) {
     float gw = (float)std::max(1L, G.right - G.left), gh = (float)std::max(1L, G.bottom - G.top);
     float w = (float)(p.rc.right - p.rc.left);
     if (id == OVP_HAND) p.fx = (topleft.x + w / 2 - G.left) / gw;
+    else if (id == OVP_DRAFT) {                    // 选牌提示：记相对默认位置（卡牌上方）的偏移
+        p.fx = 0.5f + (topleft.x - g_ov_draft_def.x) / gw;
+        p.fy = 0.5f + (topleft.y - g_ov_draft_def.y) / gh;
+    }
     else p.fx = (topleft.x - G.left) / gw;
-    p.fy = (topleft.y - G.top) / gh;
+    if (id != OVP_DRAFT) p.fy = (topleft.y - G.top) / gh;
     p.fx = std::max(0.f, std::min(1.f, p.fx));
     p.fy = std::max(0.f, std::min(1.f, p.fy));
     overlay_tick(false);
@@ -7637,16 +7928,14 @@ static void draw_switch(Gdiplus::Graphics& g, Gdiplus::RectF r, bool on, int id)
     g.FillEllipse(&kb, on ? r.X + r.Width - 3 - d : r.X + 3, r.Y + 3, d, d);
     g_buttons.push_back({r, id});
 }
-// 悬浮窗页左侧的分类栏：每类列出哪些窗（-1 = 空位）
-struct OvCat { const wchar_t* name; int ids[4]; };
+// 悬浮窗页左侧的分类栏：每类列出哪些窗（每个窗恰好属于一类，--filter-selftest 检查）
+struct OvCat { const wchar_t* name; std::vector<int> ids; };
 static const OvCat kOvCats[] = {
-    {L"牌库与手牌", {OVP_HAND, OVP_MY, OVP_OPP, OVP_INTEL}},
-    {L"场攻与疲劳", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP}},
-    {L"卡牌计数", {OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP}},
-    {L"阵亡与升级", {OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, -1}},
-    {L"坟场", {OVP_GRAVE_MY, OVP_GRAVE_OPP, -1, -1}},
-    {L"反制", {OVP_COUNTER, -1, -1, -1}},
-    {L"卡牌详情", {OVP_DETAIL, -1, -1, -1}},
+    {L"卡牌计数", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP, OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP,
+                  OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE}},
+    {L"牌库、手牌与坟场", {OVP_HAND, OVP_MY, OVP_OPP, OVP_INTEL, OVP_COUNTER, OVP_GRAVE_MY, OVP_GRAVE_OPP}},
+    {L"竞技场", {OVP_DRAFT}},
+    {L"卡牌详情", {OVP_DETAIL}},
 };
 static const int OV_CAT_COUNT = (int)(sizeof(kOvCats) / sizeof(kOvCats[0]));
 static int g_ov_cat = 0;                     // 悬浮窗页当前选中的分类
@@ -7684,6 +7973,7 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
         {L"坟场 · 对方", L"对方的坟场：只列公开过的牌；对方仍在生效的持续效果"},
         {L"对方牌库情报", L"我方巨人计算机 / 直布罗陀巨岩看到的对方卡组里的牌；有情报时出现"},
         {L"可能的反制", L"我方回合：对方手里可能有、剩余指挥点够触发的反制（含减费）；对方有反制国家时出现"},
+        {L"选牌提示", L"竞技场选牌时附在每张候选卡上方：“方案名：分数”，每个启用的方案一行；选总部时给国家评分"},
         {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后不再弹出"},
     };
     const int cat = std::max(0, std::min(g_ov_cat, OV_CAT_COUNT - 1));
@@ -7703,11 +7993,13 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
              11, ui::SUB);
         if (!act) g_buttons.push_back({r, BTN_OVCAT0 + c});
     }
-    // 右侧：当前分类的各窗
-    const float RX = in.X + SW + 14, RW = in.Width - SW - 14, RH = 54;
-    float ry = in.Y;
+    // 右侧：当前分类的各窗（放不下时滚动：滚轮 / 拖右侧滚动条；滚出可视区的按钮不登记）
+    const Gdiplus::RectF view(in.X + SW + 14, in.Y, in.Width - SW - 14, in.Height);
+    Scroller list(gfx, PNL_OVERLAY, view, view);
+    const float RX = view.X, RW = view.Width - SCROLLBAR_W - 4, RH = 54;
+    float ry = list.y;
+    const size_t btn0 = g_buttons.size();
     for (int i : kOvCats[cat].ids) {
-        if (i < 0) continue;
         const OvWin& p = g_ov[i];
         Gdiplus::RectF r(RX, ry, RW, RH);
         ry += RH + 6;
@@ -7738,6 +8030,34 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
             add_button(gfx, Gdiplus::RectF(bx, r.Y + RH / 2 - 15, 84, 30), L"复位位置", BTN_OVRESET0 + i, false);
         }
         text(gfx, items[i].desc, Gdiplus::RectF(r.X + 16, r.Y + 29, bx - r.X - 24, 20), 11, ui::SUB);
+        if (i == OVP_DRAFT) {                    // 次级开关：启用哪些评分方案（每个一列），第一行是“跟随当前方案”
+            const float SH = 40;
+            const int on_n = (int)g_draft_sets.size();
+            const int n = std::min(1 + (int)g_arena_sets.size(), BTN_AR_NAT0 - BTN_DRAFT_SET0);
+            for (int k = 0; k < n; ++k) {
+                DraftSetRef ref;
+                std::wstring nm, sub;
+                if (k == 0) { ref.current = true; nm = L"当前方案"; sub = L"跟随竞技场页正在用的方案：" + g_arena_set; }
+                else {
+                    const ArenaSet& a = g_arena_sets[(size_t)k - 1];
+                    ref.name = a.name; ref.builtin = a.builtin;
+                    nm = a.name;
+                    sub = a.builtin ? L"内置方案" : L"我的方案";
+                }
+                auto pos = std::find(g_draft_sets.begin(), g_draft_sets.end(), ref);
+                const bool on = pos != g_draft_sets.end();
+                if (on) sub += L" · 第 " + std::to_wstring(pos - g_draft_sets.begin() + 1) + L" 行";
+                else if (on_n >= DRAFT_SETS_MAX) sub += L" · 最多同时启用 " + std::to_wstring(DRAFT_SETS_MAX) + L" 个";
+                Gdiplus::RectF q(RX + 28, ry, RW - 28, SH);
+                ry += SH + 4;
+                fill_round(gfx, q, 12, with_alpha(ui::SURFACE, 0x50));
+                stroke_round(gfx, q, 12, ui::HAIR);
+                text(gfx, nm, Gdiplus::RectF(q.X + 14, q.Y + 2, q.Width - 90, 20), 12.5f, p.enabled ? ui::HEAD : ui::SMALL, true);
+                text(gfx, sub, Gdiplus::RectF(q.X + 14, q.Y + 20, q.Width - 90, 18), 10.5f, ui::SUB);
+                draw_switch(gfx, Gdiplus::RectF(q.X + q.Width - 58, q.Y + SH / 2 - 12, 44, 24), on, BTN_DRAFT_SET0 + k);
+            }
+            ry += 2;
+        }
         if (i == OVP_COUNTER) {                  // 次级开关：缩进的一行，标“实验性功能”
             const float SH = 48;
             Gdiplus::RectF q(RX + 28, ry, RW - 28, SH);
@@ -7754,9 +8074,18 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
             draw_switch(gfx, Gdiplus::RectF(q.X + q.Width - 58, q.Y + SH / 2 - 12, 44, 24), on, BTN_CM_EXCLUDE);
         }
     }
-    if (!g_overlay_on)
+    if (!g_overlay_on) {
         text(gfx, L"总开关已关闭：以上设置会保留，打开总开关后生效", Gdiplus::RectF(RX + 4, ry, RW - 8, 22),
              11, ui::WAIT);
+        ry += 26;
+    }
+    for (size_t b = btn0; b < g_buttons.size();) {
+        Gdiplus::RectF c;
+        if (Gdiplus::RectF::Intersect(c, g_buttons[b].rc, view)) { g_buttons[b].rc = c; ++b; }
+        else g_buttons.erase(g_buttons.begin() + (std::ptrdiff_t)b);
+    }
+    list.y = ry;
+    list.finish();
 }
 // 悬浮窗页的按钮：开关 / 最小化 / 复位（主窗口 UI 线程）
 static bool overlay_page_button(int btn) {
@@ -7774,8 +8103,20 @@ static bool overlay_page_button(int btn) {
         return true;
     } else if (btn == BTN_CM_EXCLUDE) {
         g_cm_exclude.store(!g_cm_exclude.load());
+    } else if (btn >= BTN_DRAFT_SET0 && btn < BTN_AR_NAT0) {   // 选牌提示：启用 / 停用一个评分方案（启用的排在最后一列）
+        const int k = btn - BTN_DRAFT_SET0;
+        if (k > (int)g_arena_sets.size()) return false;
+        DraftSetRef ref;
+        if (k == 0) ref.current = true;
+        else { ref.name = g_arena_sets[(size_t)k - 1].name; ref.builtin = g_arena_sets[(size_t)k - 1].builtin; }
+        auto pos = std::find(g_draft_sets.begin(), g_draft_sets.end(), ref);
+        if (pos != g_draft_sets.end()) g_draft_sets.erase(pos);
+        else if ((int)g_draft_sets.size() < DRAFT_SETS_MAX) g_draft_sets.push_back(ref);
+        else return true;                                        // 已到上限：不变
+        arena_ini_save();
     } else if (btn >= BTN_OVCAT0 && btn < BTN_OVCAT0 + OV_CAT_COUNT) {
         g_ov_cat = btn - BTN_OVCAT0;           // 只切换右侧列表，不改悬浮窗
+        g_scroll[PNL_OVERLAY].off = 0;
         return true;
     } else return false;
     ov_save();
@@ -7952,6 +8293,17 @@ static const std::vector<ArCard>& ar_cards() {
         c.nations = d.nations;
         v.push_back(c);
     }
+    for (int n = 1; n <= 10; ++n) {                       // 国家评分：每个国家一行，排在该国卡牌之前
+        ArCard c;
+        c.id = arena_nation_id(n);
+        c.zh = std::wstring(L"国家评分 · ") + kNationZh[n];
+        c.key = c.zh + L" nation " + widen(kNationKeys[n]) + L" 国家";
+        for (auto& ch : c.key) ch = (wchar_t)towlower(ch);
+        c.nation = n;
+        c.cost = -1;
+        c.nations = 1 << n;
+        v.push_back(c);
+    }
     std::stable_sort(v.begin(), v.end(), [](const ArCard& a, const ArCard& b) {
         return std::tie(a.nation, a.cost, a.zh) < std::tie(b.nation, b.cost, b.zh);
     });
@@ -8085,7 +8437,9 @@ static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplu
             float rw = std::min(r.Width * 0.45f, text_width(gfx, right, 10.5f, true) + 22);
             std::wstring sub = std::wstring(c.rarity >= 1 && c.rarity <= 4 ? kRarityZh[c.rarity] : L"") + L" · "
                              + ar_nations_text(c.nations);
-            list_row(gfx, r, c.cost < 99 ? std::to_wstring(c.cost) : L"", ui::NUM, c.id, c.zh, sub, rw + 8,
+            if (arena_is_nation(c.id)) sub = L"选总部（国家）那一轮的提示";
+            list_row(gfx, r, c.cost < 0 ? L"国" : c.cost < 99 ? std::to_wstring(c.cost) : L"", ui::NUM,
+                     arena_is_nation(c.id) ? std::string() : c.id, c.zh, sub, rw + 8,
                      sel || sc.hot(r) ? 1 : 0);
             if (sel) stroke_round(gfx, r, 10, ui::ACCENT, 1.4f);
             const bool warn = rated && !arena_overlap(it->second).empty();
@@ -8136,15 +8490,18 @@ static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplu
             Gdiplus::RectF hr(sc.x(), sc.y, sc.w(), 72);
             if (sc.visible(hr)) {
                 Gdiplus::RectF tile(hr.X + 2, hr.Y + 2, 64, 64);
-                card_tile(gfx, c->id, tile, 10);
-                sc.click(tile, c->id);
-                sc.hover(tile, card_tip(c->id, 0, L""));
+                card_tile(gfx, arena_is_nation(c->id) ? std::string() : c->id, tile, 10);
+                if (!arena_is_nation(c->id)) {
+                    sc.click(tile, c->id);
+                    sc.hover(tile, card_tip(c->id, 0, L""));
+                }
                 const float bx = hr.X + hr.Width - 140;
                 text(gfx, c->zh, Gdiplus::RectF(hr.X + 78, hr.Y + 2, bx - hr.X - 84, 26), 17, ui::HEAD, true);
-                const CardDetail* d = detail_of(c->id);
+                const bool nat = arena_is_nation(c->id);
+                const CardDetail* d = nat ? nullptr : detail_of(c->id);
                 text(gfx, join_sub(c->rarity >= 1 && c->rarity <= 4 ? kRarityZh[c->rarity] : L"", ar_nations_text(c->nations)),
                      Gdiplus::RectF(hr.X + 78, hr.Y + 28, hr.Width - 84, 20), 11.5f, ui::BODY);
-                text(gfx, join_sub(stats_line(d), widen(c->id)), Gdiplus::RectF(hr.X + 78, hr.Y + 48, hr.Width - 84, 18), 10.5f,
+                text(gfx, nat ? L"选总部（= 选国家）那一轮，选牌提示按总部的国家显示这个评分" : join_sub(stats_line(d), widen(c->id)), Gdiplus::RectF(hr.X + 78, hr.Y + 48, hr.Width - 84, 18), 10.5f,
                      ui::SMALL);
                 add_button(gfx, Gdiplus::RectF(bx, hr.Y + 2, 66, 28), L"上一张", BTN_AR_PREV, false);
                 ar_clip_last_button(view);
@@ -8152,7 +8509,8 @@ static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplu
                 ar_clip_last_button(view);
             }
             sc.y += 80;
-            const std::wstring lim = std::wstring(kRarityZh[c->rarity >= 1 && c->rarity <= 4 ? c->rarity : 1]) + L"卡至多 "
+            const std::wstring lim = arena_is_nation(c->id) ? std::wstring(L"国家评分只有一个分")
+                                   : std::wstring(kRarityZh[c->rarity >= 1 && c->rarity <= 4 ? c->rarity : 1]) + L"卡至多 "
                                    + std::to_wstring(maxc) + L" 张";
             if (g_arena_quick) {   // 快速评分：一个输入框
                 sc.section(L"评分（不区分张数）", lim);
@@ -8887,6 +9245,13 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// 内置评分方案目录（assets\arena_ratings）与快照输出目录（live）：独立部署（exe 旁有 assets）用 exe 旁的；
+// bin/ 构建目录回退到 ..\assets\arena_ratings、..\live
+static void init_data_dirs() {
+    const bool here = GetFileAttributesW((exe_dir() + L"\\assets").c_str()) != INVALID_FILE_ATTRIBUTES;
+    g_arena_builtin_dir = (here ? exe_dir() : exe_dir() + L"\\..") + L"\\assets\\arena_ratings";
+    g_live_dir = here ? exe_dir() + L"\\live" : exe_dir() + L"\\..\\live";
+}
 int wmain(int argc, wchar_t** argv) {
     // GUI 子系统构建：默认不弹控制台；带诊断参数（--demo 除外）时挂到父进程控制台输出
     for (int i = 1; i < argc; ++i) {
@@ -10916,6 +11281,116 @@ int wmain(int argc, wchar_t** argv) {
                 check(!arena_parse("{\"cards\": [{\"id\": \"x\", }]}", bad, st, err) && !err.empty()
                       && !arena_parse("{\"meta\": 1}", bad, st, err), "arena: malformed json / missing cards rejected");
             }
+            // ---- 竞技场选牌提示：候选按“再选它是第几张”取评分，最高分强调；不在对局时视图保留选牌信息 ----
+            {
+                std::string by_r[5];
+                for (size_t k = 0; k < kDraftPoolCount; ++k) {
+                    const DraftCard& c = kDraftPool[k];
+                    if (c.id[0] && c.rarity >= 1 && c.rarity <= 4 && by_r[c.rarity].empty()) by_r[c.rarity] = c.id;
+                }
+                const std::string &sa = by_r[1], &li = by_r[2], &el = by_r[4];
+                ArenaRatings ar;
+                ar[sa] = {{1, 1, 8}, {2, 4, 5}};
+                ar[li] = {{1, 3, 6.5}};
+                ar[el] = {{1, 1, 9}};
+                DraftState ds;
+                ds.found = true;
+                ds.picked_supported = true;
+                ds.options = {{sa, 0}, {li, 1}, {"", 2}};
+                ArenaRatings ar2;                                    // 第二个方案：只给 Pak 36 以外的限定卡评分且更高
+                ar2[li] = {{1, 3, 9.5}};
+                DraftHint h = draft_hint(ds, {&ar});
+                check(h.active && h.opts.size() == 3 && h.opts[0].sc[0].rated && h.opts[0].sc[0].rating == 8 && h.opts[0].nth == 1
+                      && h.opts[0].sc[0].best && h.opts[0].top && !h.opts[1].sc[0].best && !h.opts[2].sc[0].rated && h.opts[2].card.empty(),
+                      "draft: first copy rating; best of the round marked; unreadable slot kept unrated");
+                ds.picked = {{sa, 1}, {el, 1}};
+                ds.picked_total = 2;
+                ds.options = {{sa, 0}, {li, 1}, {el, 2}};
+                h = draft_hint(ds, {&ar});
+                check(h.opts[0].nth == 2 && h.opts[0].sc[0].rating == 5 && h.opts[1].sc[0].best && !h.opts[0].sc[0].best && h.picked == 2,
+                      "draft: already picked once -> 2nd copy rating (ranges by copy count)");
+                check(h.opts[2].full && !h.opts[2].sc[0].rated && !h.opts[2].sc[0].best, "draft: elite already picked -> full, not rated");
+                h = draft_hint(ds, {&ar, &ar2, nullptr});
+                check(h.opts[1].sc.size() == 3 && h.opts[1].sc[1].rating == 9.5 && !h.opts[0].sc[1].rated && !h.opts[1].sc[1].best
+                      && !h.opts[1].sc[2].rated && h.opts[1].top && !h.opts[0].top,
+                      "draft: one column per enabled set; set with one rated option marks no best; missing set unrated");
+                ar2[sa] = {{1, 4, 9.9}};
+                h = draft_hint(ds, {&ar, &ar2});
+                check(h.opts[1].sc[0].best && h.opts[0].sc[1].best && !h.opts[0].top && !h.opts[1].top,
+                      "draft: sets disagree on the best -> per-column marks, no whole-row highlight");
+                check(draft_hint(ds, {}).opts.size() == 3 && draft_hint(ds, {}).opts[0].sc.empty(), "draft: no set enabled -> options without scores");
+                ds.picked = {};
+                ds.options = {{sa, 0}, {sa + "_bal", 1}};
+                h = draft_hint(ds, {&ar});
+                check(h.opts[1].sc[0].rated && h.opts[1].sc[0].rating == 8 && !h.opts[0].sc[0].best && !h.opts[1].top,
+                      "draft: variant suffix falls back to base id; equal ratings -> no highlight");
+                check(!draft_hint(DraftState(), {&ar}).active, "draft: no draft screen -> inactive");
+                {   // ×2 的候选：评分 = 两张的评分之和；超出上限的那张不计
+                    DraftState d2;
+                    d2.found = true;
+                    d2.options = {{sa, 0}, {li, 1}};
+                    d2.options[0].copies = 2;
+                    d2.options[1].copies = 2;
+                    d2.picked = {{li, 2}};
+                    const DraftHint x = draft_hint(d2, {&ar});
+                    check(x.opts[0].sc[0].rating == 5 && x.opts[0].kth() == 2 && x.opts[1].nth == 3 && x.opts[1].kth() == 3
+                          && x.opts[1].sc[0].rating == 6.5,
+                          "draft: x2 option = rating of the copy count after picking (piecewise, not summed); capped at the limit");
+                }
+                {   // 选总部那一轮：按总部的国家取国家评分
+                    check(hq_nation_of("card_location_stalingrad") == 4 && hq_nation_of("card_location_berlin") == 1
+                          && hq_nation_of("card_unit_kv_ii") == 0, "draft: HQ nations from the game export (kHqNations)");
+                    ArenaRatings an = ar;
+                    an[arena_nation_id(4)] = {{1, 1, 7.5}};
+                    DraftState d3;
+                    d3.found = true;
+                    d3.options = {{"card_location_stalingrad", 0}, {"card_location_berlin", 1}};
+                    const DraftHint x = draft_hint(d3, {&an});
+                    check(x.opts[0].nation == 4 && x.opts[0].sc[0].rated && x.opts[0].sc[0].rating == 7.5 && x.opts[1].nation == 1
+                          && !x.opts[1].sc[0].rated && !x.opts[0].sc[0].best, "draft: HQ option shows its nation's rating");
+                    check(arena_max_copies(arena_nation_id(4)) == 1 && arena_nation_of_id("nation:soviet") == 4 && arena_nation_of_id("card_x") == 0,
+                          "arena: nation rating ids");
+                    ArenaRatings back;
+                    ArenaImportStats st3;
+                    std::string err3;
+                    const std::string js = arena_json(an);
+                    check(js.find("\"nations\": [") != std::string::npos && js.find("{\"nation\": \"soviet\", \"name\": \"\xE8\x8B\x8F\xE8\x81\x94\", \"rating\": 7.5}") != std::string::npos
+                          && js.find("\"rating\": null") != std::string::npos && js.find("\"id\": \"nation:") == std::string::npos,
+                          "arena: export writes a nations section (unrated = null), not as cards");
+                    check(arena_parse(js, back, st3, err3) && back[arena_nation_id(4)].size() == 1 && back[arena_nation_id(4)][0].rating == 7.5
+                          && !back.count(arena_nation_id(1)) && st3.nations == 1, "arena: nations section round trip");
+                    ArenaRatings bad3;
+                    ArenaImportStats st4;
+                    check(arena_parse("{\"cards\": [], \"nations\": [{\"nation\": \"mars\", \"rating\": 1}, {\"nation\": \"usa\", \"rating\": \"x\"},"
+                                      " {\"nation\": \"japan\"}, {\"nation\": \"italy\", \"rating\": -2}]}", bad3, st4, err3)
+                          && st4.unknown == 1 && st4.bad == 1 && st4.nations == 1 && bad3[arena_nation_id(7)][0].rating == -2,
+                          "arena: nations import skips unknown nation / bad rating, rating may be omitted");
+                }
+                {
+                    const auto saved = g_draft_sets;
+                    draft_sets_parse(L"@|u:我的|b:内置|u:我的|x|u:a|u:b");
+                    check(g_draft_sets.size() == 4 && g_draft_sets[0].current && g_draft_sets[1].name == L"我的" && !g_draft_sets[1].builtin
+                          && g_draft_sets[2].builtin && g_draft_sets[3].name == L"a" && draft_sets_text() == "@|u:\xE6\x88\x91\xE7\x9A\x84|b:\xE5\x86\x85\xE7\xBD\xAE|u:a",
+                          "draft sets: ini value parsed (dedup, bad entries skipped, at most 4) and written back");
+                    draft_sets_parse(L"");
+                    check(g_draft_sets.empty() && draft_sets_text().empty(), "draft sets: empty value = none enabled");
+                    g_draft_sets = saved;
+                }
+                Snapshot dsnap;
+                dsnap.local_side = -1;
+                dsnap.draft = ds;
+                TrackerView dview = make_tracker_view(dsnap);
+                check(!dview.in_match && dview.s.draft.found && dview.s.draft.options.size() == 2,
+                      "draft: options pass the view filter outside matches");
+            }
+            // ---- 悬浮窗设置页：每个悬浮窗恰好属于一个分类 ----
+            {
+                int seen[OVP_COUNT] = {};
+                for (const auto& c : kOvCats) for (int id : c.ids) if (id >= 0 && id < OVP_COUNT) ++seen[id];
+                bool once = OV_CAT_COUNT == 4;
+                for (int id = 0; id < OVP_COUNT; ++id) once = once && seen[id] == 1;
+                check(once, "overlay page: 4 categories, every window listed exactly once");
+            }
             return fails ? 1 : 0;
         }
         if (wcscmp(argv[i], L"--diag-revealed") == 0) {
@@ -11185,6 +11660,40 @@ int wmain(int argc, wchar_t** argv) {
                 return 1;
             }
         }
+        if (wcscmp(argv[i], L"--diag-draft") == 0) {
+            // 诊断：竞技场选牌界面（BP_DraftDeckCreation_C / BP_DraftingCard_C）的原始字段与解析结果，以及按当前评分方案给出的提示。
+            // 在选牌界面运行。返回 0 = 读到候选，2 = 没读到候选，1 = 读取失败
+            Reader r;
+            try {
+                r.attach();
+                Snapshot s = r.take_snapshot();
+                for (const auto& l : r.diag_draft()) printf("%s\n", l.c_str());
+                const DraftState& d = s.draft;
+                printf("parsed: supported=%d found=%d can_pick=%d total=%d source=%s picked=%d%s\n", d.supported, d.found, d.can_pick,
+                       d.total, d.source.empty() ? "-" : d.source.c_str(), d.picked_total, d.picked_supported ? "" : " (PickedCards not read)");
+                for (const auto& kv : d.picked) printf("  picked %s x%d %s\n", kv.first.c_str(), kv.second, zh_of(kv.first).c_str());
+                init_data_dirs();
+                arena_load();
+                arena_scan_sets();
+                const DraftHint h = draft_hint_enabled(d);
+                std::string cols;
+                for (const auto& c : h.cols) cols += " [" + narrow(c) + "]";
+                printf("rating sets enabled:%s\n", cols.empty() ? " (none)" : cols.c_str());
+                for (size_t k = 0; k < h.opts.size(); ++k) {
+                    const DraftPick& o = h.opts[k];
+                    std::string vals;
+                    for (const auto& x : o.sc) vals += std::string(" ") + (x.rated ? arena_num(x.rating) : "-") + (x.best ? "*" : "");
+                    printf("  %c %s %s  copy %d/%d x%d%s %s%s\n", (char)('A' + k), o.card.empty() ? "(?)" : o.card.c_str(), zh_of(o.card).c_str(),
+                           o.nth, o.max, o.copies, o.nation ? " (HQ: nation rating)" : "", o.full ? " full" : vals.c_str(), o.top ? "  <- best" : "");
+                    if (o.cx >= 0) printf("      on screen: centre (%.3f, %.3f) size %.3f x %.3f of the viewport\n", o.cx, o.cy, o.w, o.h);
+                    else printf("      on screen: unknown (camera not found)\n");
+                }
+                return d.options.empty() ? 2 : 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
         if (wcscmp(argv[i], L"--diag-draft-pool") == 0) {
             // 开发 / 诊断用：收藏界面只勾“竞技场卡池”筛选时，把游戏筛选出的卡与内置卡池（kDraftPool）比对。
             // 返回 0 = 一致，2 = 有差异，1 = 读取失败 / 筛选条件不对
@@ -11401,13 +11910,7 @@ int wmain(int argc, wchar_t** argv) {
     { std::wstring d = exe_dir() + L"\\assets\\cards";
       if (GetFileAttributesW(d.c_str()) != INVALID_FILE_ATTRIBUTES) g_assets_dir = d;
       else g_assets_dir = exe_dir() + L"\\..\\assets\\cards"; }
-    // 内置评分方案：exe 旁 assets\arena_ratings → bin/ 运行时回退 ..\assets\arena_ratings
-    g_arena_builtin_dir = (GetFileAttributesW((exe_dir() + L"\\assets").c_str()) != INVALID_FILE_ATTRIBUTES ? exe_dir() : exe_dir() + L"\\..")
-                        + L"\\assets\\arena_ratings";
-    // 快照输出：独立部署（exe 旁有 assets）写 exe 旁 live；bin/ 构建目录写 ../live
-    { std::wstring d = exe_dir() + L"\\live";
-      if (GetFileAttributesW((exe_dir() + L"\\assets").c_str()) != INVALID_FILE_ATTRIBUTES) g_live_dir = d;
-      else g_live_dir = exe_dir() + L"\\..\\live"; }
+    init_data_dirs();
     INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
     InitCommonControlsEx(&icc);
     Gdiplus::GdiplusStartupInput gi;
@@ -11503,7 +12006,8 @@ int wmain(int argc, wchar_t** argv) {
             return ok ? 0 : 1;
         }
 
-    // --render-overlay-png <out.png> [宽] [高] [default|custom|detail|detail-hand]：离屏渲染游戏内悬浮窗
+    // --render-overlay-png <out.png> [宽] [高] [default|custom|detail|detail-hand|mini|draft]：离屏渲染游戏内悬浮窗
+    //   （draft：竞技场选牌界面，不在对局，只有选牌提示 A / B / C 与状态条）
     //   （detail / detail-hand：模拟点击对方牌库最后一行 / 手牌条最后一个卡位，打开卡牌详情窗）
     //   （演示数据，叠在示意的游戏画面上；custom = 移动过位置、调过高度的布局），并输出三个窗每帧的绘制耗时
     for (int i = 1; i < argc; ++i)
@@ -11516,6 +12020,16 @@ int wmain(int argc, wchar_t** argv) {
             fill_demo();
             if (state == L"mini") {                                     // 我方牌库、手牌条最小化；对方牌库照常
                 g_ov[OVP_MY].minimized = true; g_ov[OVP_HAND].minimized = true;
+            }
+            if (state == L"draft" || state == L"draft2") {              // 竞技场选牌界面（不在对局）：选牌提示 A / B / C
+                g_arena.clear();                                        // draft2：多启用一个（读不到的）评分方案，看两列的样子
+                g_arena_persist = false;
+                if (state == L"draft2") g_draft_sets = {DraftSetRef{L"", false, true}, DraftSetRef{L"另一个方案", false, false}};
+                std::lock_guard<std::mutex> lk(g_app.mtx);
+                Snapshot raw;
+                raw.local_side = -1;
+                raw.draft = demo_draft(g_arena);
+                g_app.view = make_tracker_view(raw);
             }
             if (state == L"custom") {
                 g_ov[OVP_MY].fh = 0.30f;                                            // 我方牌库调矮（出现滚动条）
@@ -11597,6 +12111,7 @@ int wmain(int argc, wchar_t** argv) {
     //   不碰本地的 live / assets
     for (int i = 1; i < argc; ++i)
         if (wcscmp(argv[i], L"--arena-test") == 0) {
+            setvbuf(stdout, nullptr, _IONBF, 0);              // 不缓冲：中途崩溃时也能看到做到了哪一步
             wchar_t tmpd[MAX_PATH];
             GetTempPathW(MAX_PATH, tmpd);
             const std::wstring troot = std::wstring(tmpd) + L"kardstip_arena_test_" + std::to_wstring(GetCurrentProcessId());
@@ -11691,7 +12206,7 @@ int wmain(int argc, wchar_t** argv) {
             check(press(BTN_AR_RATED0 + 2) && std::find(g_ar_list.begin(), g_ar_list.end(), first) == g_ar_list.end(), "filter: unrated only");
             press(BTN_AR_RATED0);
             check(press(BTN_AR_NAT0 + 8) && !g_ar_list.empty()
-                  && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return draft_of(id)->nations & (1 << 8); }),
+                  && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return arena_is_nation(id) ? arena_nation_of_id(id) == 8 : (draft_of(id)->nations & (1 << 8)) != 0; }),
                   "filter: nation (Poland)");
             check(press(BTN_AR_RAR0 + 2) && !g_ar_list.empty()
                   && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return draft_of(id)->rarity == 2 && (draft_of(id)->nations & (1 << 8)); }),
@@ -11703,6 +12218,22 @@ int wmain(int argc, wchar_t** argv) {
                   && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return zh_of(id).find("\xE8\x99\x8E\xE5\xBC\x8F") != std::string::npos; }),
                   "search filters by Chinese name while typing");
             check(press(BTN_AR_SEARCH_CLR) && g_ar_search.empty() && g_ar_list.size() == ar_cards().size(), "clear search");
+            {   // 国家评分：每个国家一行（排在该国卡牌前），只有一个分
+                const auto at = std::find(g_ar_list.begin(), g_ar_list.end(), arena_nation_id(4));
+                const int row = (int)(at - g_ar_list.begin());
+                check(at != g_ar_list.end() && at + 1 != g_ar_list.end() && !arena_is_nation(*(at + 1)) && (draft_of(*(at + 1))->nations & (1 << 4)),
+                      "nation rating row listed before that nation's cards");
+                // 行可能在可视区外：先用键盘把选中移到它（↓ 从上一行）
+                g_ar_sel = row > 0 ? g_ar_list[(size_t)row - 1] : g_ar_list[0];
+                key(VK_DOWN);
+                check(g_ar_sel == arena_nation_id(4) && arena_max_copies(g_ar_sel) == 1, "nation row selectable, limit 1");
+                check(press(BTN_AR_ADD) && rg().size() == 1 && rg()[0].lo == 1 && rg()[0].hi == 1, "nation rating: one range [1, 1]");
+                type(L"8"); key(VK_RETURN);
+                check(g_arena.count(arena_nation_id(4)) && g_arena[arena_nation_id(4)][0].rating == 8, "nation rating saved");
+                std::string text;
+                check(read_file(arena_file(), text) && text.find("{\"nation\": \"soviet\", \"name\": \"\xE8\x8B\x8F\xE8\x81\x94\", \"rating\": 8}") != std::string::npos,
+                      "nation rating written to the nations section of the rating file");
+            }
             {   // 导入：合并只覆盖文件里有评分的卡；替换先清空
                 wchar_t tmp[MAX_PATH];
                 GetTempPathW(MAX_PATH, tmp);
@@ -11881,7 +12412,8 @@ int wmain(int argc, wchar_t** argv) {
                 if ((w == OVP_UPRISING && !g_ov_data.up.relevant) || (w == OVP_D73_MY && !g_ov_data.dr[0].relevant)
                     || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant) || (w == OVP_LAST_MY && !g_ov_data.last[0].relevant)
                     || (w == OVP_LAST_OPP && !g_ov_data.last[1].relevant) || (w == OVP_UPGRADE && !g_ov_data.upg.relevant)
-                    || (w == OVP_INTEL && g_ov_data.intel_n == 0) || (w == OVP_COUNTER && !g_ov_data.cm.relevant)) {   // 只在相关时显示的窗
+                    || (w == OVP_INTEL && g_ov_data.intel_n == 0) || (w == OVP_COUNTER && !g_ov_data.cm.relevant)
+                    || w == OVP_DRAFT) {   // 只在相关时显示的窗（选牌提示只在不在对局时）
                     styles = styles && !IsWindowVisible(p.hwnd);
                     continue;
                 }
@@ -12115,6 +12647,68 @@ int wmain(int argc, wchar_t** argv) {
             printf("        (status bar %ldx%ld, shown hand/my/opp = %d/%d/%d)\n", W(hand.rc), H(hand.rc), hand.shown, my.shown, opp.shown);
             check(hand.shown && !my.shown && !opp.shown && !det.shown && g_ov_detail.empty() &&
                   std::abs(W(hand.rc) - lround(ov::STATUS_W * k)) <= 2, "not in match: only status bar, no cards, detail closed");
+            // 7) 竞技场选牌界面：一个选牌提示窗列出 A / B / C，默认水平居中在画面下部；可关掉；离开选牌界面隐藏
+            {
+                OvWin& dw = g_ov[OVP_DRAFT];
+                {
+                    std::lock_guard<std::mutex> lk(g_app.mtx);
+                    g_arena.clear();
+                    Snapshot raw;
+                    raw.local_side = -1;
+                    raw.draft = demo_draft(g_arena);
+                    g_app.view = make_tracker_view(raw);
+                }
+                overlay_tick(true);
+                pump(3);
+                const DraftHint& dh = g_ov_data.draft;
+                auto lbl = [&](size_t s) {               // 第 s 个标签的屏幕矩形
+                    const Gdiplus::RectF r = g_ov_draft_lbl[s];
+                    return RECT{dw.rc.left + (LONG)lround(r.X * k), dw.rc.top + (LONG)lround(r.Y * k),
+                                dw.rc.left + (LONG)lround((r.X + r.Width) * k), dw.rc.top + (LONG)lround((r.Y + r.Height) * k)};
+                };
+                check(dh.active && dh.opts.size() == 3 && dw.shown && !my.shown && !opp.shown && g_ov_draft_lbl.size() == 3,
+                      "draft: one label per option, deck windows hidden");
+                bool above = true;
+                for (size_t s = 0; s < 3; ++s) {
+                    const RECT r = lbl(s);
+                    const LONG cx = G.left + lround(dh.opts[s].cx * W(G)), top = G.top + lround((dh.opts[s].cy - dh.opts[s].h / 2) * H(G));
+                    above = above && std::abs((r.left + r.right) / 2 - cx) <= 2 && r.bottom <= top && top - r.bottom <= lround(ov::DRAFT_GAP * k) + 4;
+                }
+                check(above, "draft: labels centred just above each card");
+                check(std::abs(H(lbl(0)) - lround(ov_draft_label_h(g_ov_data) * k)) <= 1 && g_ov_data.draft.cols.size() == 1,
+                      "draft: one row per enabled rating set");
+                {   // 多启用一个评分方案 → 每个标签多一行
+                    const auto saved = g_draft_sets;
+                    g_draft_sets.push_back(DraftSetRef{L"不存在的方案", false, false});
+                    overlay_tick(true);
+                    pump(2);
+                    check(g_ov_data.draft.cols.size() == 2 && std::abs(H(lbl(0)) - lround(ov_draft_label_h(g_ov_data) * k)) <= 1
+                          && !g_ov_data.draft.opts[0].sc[1].rated, "draft: second enabled rating set -> second row");
+                    g_draft_sets = saved;
+                    overlay_tick(true);
+                    pump(2);
+                }
+                check(dh.opts[0].sc[0].best && dh.opts[0].top && dh.opts[0].sc[0].rating == 8.5 && dh.opts[1].nth == 2
+                      && dh.opts[1].sc[0].rating == 4.5 && !dh.opts[2].sc[0].rated && dh.opts[2].copies == 2,
+                      "draft: ratings by copy count, best marked, unrated option");
+                {   // 拖动 → 整组偏移；双击复位
+                    const RECT a0 = lbl(0);
+                    POINT tl{dw.rc.left + 40, dw.rc.top - 30};
+                    ov_drag_to(OVP_DRAFT, tl);
+                    const RECT a1 = lbl(0);
+                    check(std::abs(a1.left - a0.left - 40) <= 2 && std::abs(a1.top - a0.top + 30) <= 2, "draft: drag moves all labels together");
+                    ov_reset(OVP_DRAFT);
+                    check(lbl(0).left == a0.left && lbl(0).top == a0.top, "draft: reset -> back above the cards");
+                }
+                overlay_page_button(BTN_OVW0 + OVP_DRAFT);
+                pump(2);
+                check(!dw.shown, "draft: switched off from the settings page");
+                overlay_page_button(BTN_OVW0 + OVP_DRAFT);
+                { std::lock_guard<std::mutex> lk(g_app.mtx); g_app.view.s.draft = DraftState(); }
+                overlay_tick(true);
+                pump(2);
+                check(!dw.shown && hand.shown, "draft: left the draft screen -> hidden");
+            }
             overlay_destroy();
             // 若游戏在运行：报告找到的游戏窗口（悬浮窗实际跟随的目标）
             std::vector<DWORD> pids;
