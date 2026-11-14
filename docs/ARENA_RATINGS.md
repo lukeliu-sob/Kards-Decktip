@@ -142,7 +142,7 @@
 | 内置方案 | `assets/arena_ratings/<方案名>.json` | 随发布包附带，**只读**；“复制为我的方案”后在副本上编辑 |
 | 备份 | `live/arena/<方案名>.json.bak` | 每次导入前的当前方案（只留最近一次） |
 | 读坏的副本 | `live/arena/<方案名>.json.broken` | 打开方案时文件不是合法评分文件：另存一份，并停止自动保存这个方案 |
-| 当前方案、快速评分开关 | `live/arena.ini` | `[arena]` 下 `set=<方案名>`、`set_builtin=0/1`、`quick=0/1` |
+| 当前方案、快速评分开关 | `live/arena.ini` | `[arena]` 下 `set=<方案名>`、`set_builtin=0/1`、`quick=0/1`（UTF-8 编码） |
 
 - `live/` 与 `assets/` 都在 `KardsTip.exe` 所在目录；从源码构建（`app_cpp/bin/`）运行时是 `app_cpp/live/`、`app_cpp/assets/`。
 - 方案名不能为空、最多 32 个字，不能含 `\ / : * ? " < > |`，不能以“.”结尾；同目录内不区分大小写不能重名。

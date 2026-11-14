@@ -3808,12 +3808,30 @@ static bool file_exists(const std::wstring& p) {
     const DWORD a = GetFileAttributesW(p.c_str());
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
+// live/arena.ini 自己按 UTF-8 读写：WritePrivateProfileString 新建的 ini 是 ANSI 编码，方案名在非中文系统
+// （或含 GBK 以外的字符时）会变成“?”，下次启动就找不到当前方案
 static void arena_ini_save() {
     if (!g_arena_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
-    WritePrivateProfileStringW(L"arena", L"quick", g_arena_quick ? L"1" : L"0", arena_ini().c_str());
-    WritePrivateProfileStringW(L"arena", L"set", g_arena_set.c_str(), arena_ini().c_str());
-    WritePrivateProfileStringW(L"arena", L"set_builtin", g_arena_set_builtin ? L"1" : L"0", arena_ini().c_str());
+    write_file_atomic(arena_ini(), "[arena]\r\nquick=" + std::string(g_arena_quick ? "1" : "0") + "\r\nset=" + narrow(g_arena_set)
+                                   + "\r\nset_builtin=" + (g_arena_set_builtin ? "1" : "0") + "\r\n");
+}
+// 读 live/arena.ini 的 [arena] 段：键 → 值（UTF-8，可带 BOM）；没有文件时为空
+static std::map<std::string, std::wstring> arena_ini_read() {
+    std::map<std::string, std::wstring> kv;
+    std::string text;
+    if (!read_file(arena_ini(), text)) return kv;
+    if (text.size() >= 3 && (unsigned char)text[0] == 0xEF && (unsigned char)text[1] == 0xBB && (unsigned char)text[2] == 0xBF) text.erase(0, 3);
+    std::istringstream in(text);
+    std::string line;
+    bool sec = false;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (!line.empty() && line[0] == '[') { sec = line == "[arena]"; continue; }
+        const size_t eq = line.find('=');
+        if (sec && eq != std::string::npos) kv[line.substr(0, eq)] = widen(line.substr(eq + 1));
+    }
+    return kv;
 }
 static void arena_quick_save() { arena_ini_save(); }
 // 方案名：去掉首尾空白；不能为空、不超过 32 个字符、不能含文件名非法字符、不能以“.”结尾、不能是设备名
@@ -3911,7 +3929,9 @@ static void arena_load() {
     g_arena.clear();
     g_arena_loaded = true;
     if (g_live_dir.empty() || !g_arena_persist) { arena_scan_sets(); return; }
-    g_arena_quick = GetPrivateProfileIntW(L"arena", L"quick", 0, arena_ini().c_str()) != 0;
+    const auto ini = arena_ini_read();
+    auto ini_get = [&](const char* k) { auto it = ini.find(k); return it == ini.end() ? std::wstring() : it->second; };
+    g_arena_quick = ini_get("quick") == L"1";
     const std::wstring legacy = g_live_dir + L"\\arena_ratings.json";
     std::wstring note;
     if (arena_list_dir(arena_user_dir()).empty() && file_exists(legacy)) {
@@ -3919,10 +3939,8 @@ static void arena_load() {
         if (MoveFileExW(legacy.c_str(), arena_set_path(L"默认", false).c_str(), MOVEFILE_COPY_ALLOWED))
             note = L"旧的评分文件 live\\arena_ratings.json 已迁移为方案“默认”（live\\arena\\默认.json）";
     }
-    wchar_t buf[256];
-    GetPrivateProfileStringW(L"arena", L"set", L"", buf, 256, arena_ini().c_str());
-    std::wstring want = buf;
-    const bool want_builtin = GetPrivateProfileIntW(L"arena", L"set_builtin", 0, arena_ini().c_str()) != 0;
+    std::wstring want = ini_get("set");
+    const bool want_builtin = ini_get("set_builtin") == L"1";
     std::wstring name = L"默认";
     bool builtin = false;
     const auto users = arena_list_dir(arena_user_dir());
@@ -11798,6 +11816,9 @@ int wmain(int argc, wchar_t** argv) {
                 press(BTN_AR_SET0 + set_idx(L"测试", false));
                 arena_load();                                             // 重启：记住当前方案
                 check(g_arena_set == L"测试" && !g_arena_set_builtin, "restart: current set remembered (live\\arena.ini)");
+                arena_create_set(L"\xD55C\xAE00 \x65B9\x6848", {});        // “한글 方案”：韩文不在 GBK 里，ANSI ini 存不下
+                arena_load();
+                check(g_arena_set == L"\xD55C\xAE00 \x65B9\x6848", "restart: set name outside the ANSI code page remembered (UTF-8 ini)");
                 {   // 旧版单文件 → “默认”
                     const std::wstring live2 = troot + L"\\live2";
                     CreateDirectoryW(live2.c_str(), nullptr);
