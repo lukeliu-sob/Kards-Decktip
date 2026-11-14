@@ -125,6 +125,11 @@ static const CardGen* gen_any(const std::string& id) {
     std::string base = strip_variant(id);
     return cache[id] = base != id ? find_by_id(kCardGens, kCardGensCount, base) : nullptr;
 }
+// 竞技场卡池（data/draft_pool.json → kDraftPool，tools/build_draft_pool.py 生成）：不在卡池返回 nullptr。
+// rarity 1 标准 2 限定 3 特殊 4 精英；nations = EFactionEnum 位掩码
+static const DraftCard* draft_of(const std::string& id) {
+    return id.empty() ? nullptr : find_by_id(kDraftPool, kDraftPoolCount, id);
+}
 static const CardGen* gen_of(const std::string& id) { const CardGen* g = gen_any(id); return g && !g->enemy ? g : nullptr; }
 static const CardGen* gen_enemy_of(const std::string& id) { const CardGen* g = gen_any(id); return g && g->enemy ? g : nullptr; }
 enum GenKind { GEN_FIXED = 0, GEN_FORECAST = 1, GEN_POOL = 2, GEN_NOTE = 3 };
@@ -9673,6 +9678,83 @@ int wmain(int argc, wchar_t** argv) {
             try {
                 r.attach();
                 for (auto& l : r.diag_value(cls, prop)) printf("%s\n", l.c_str());
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--diag-draft-pool") == 0) {
+            // 开发 / 诊断用：收藏界面只勾“竞技场卡池”筛选时，把游戏筛选出的卡与内置卡池（kDraftPool）比对。
+            // 返回 0 = 一致，2 = 有差异，1 = 读取失败 / 筛选条件不对
+            Reader r;
+            try {
+                r.attach();
+                Reader::CollectionFilterView cv = r.read_collection_filter();
+                printf("filters: %s\n", cv.filters.empty() ? "(没有收藏界面实例：先打开收藏界面)" : cv.filters.c_str());
+                if (cv.draft_filter != 1) {
+                    printf("收藏界面没有勾选“竞技场卡池”筛选（showDraftPool != true）：勾选后清空其他筛选再运行\n");
+                    return 1;
+                }
+                std::set<std::string> game(cv.cards.begin(), cv.cards.end()), ours;
+                for (size_t k = 0; k < kDraftPoolCount; ++k) if (kDraftPool[k].id[0]) ours.insert(kDraftPool[k].id);
+                printf("game: %zu  built-in kDraftPool: %zu\n", game.size(), ours.size());
+                int diff = 0;
+                for (const auto& id : game) if (!draft_of(id)) { printf("  + 游戏有、内置没有: %s %s\n", id.c_str(), zh_of(id).c_str()); ++diff; }
+                for (const auto& id : ours) if (!game.count(id)) { printf("  - 内置有、游戏没有: %s %s\n", id.c_str(), zh_of(id).c_str()); ++diff; }
+                printf(diff ? "%d 处差异：更新 assets/arena_pool.json 后运行 tools/build_draft_pool.py\n" : "一致\n", diff);
+                return diff ? 2 : 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--dump-draft-pool") == 0) {
+            // 开发用（发新版前由开发端运行一次）：收藏界面只勾“竞技场卡池”筛选时，把游戏筛选出的卡（内部名）连同
+            // 当时的筛选条件写成 JSON，交给 tools/build_draft_pool.py --from-game 更新 assets/arena_pool.json。
+            // 发布端运行时不读卡池（用编进来的 kDraftPool）。返回 0 = 已写出，1 = 读取失败 / 筛选条件不对
+            std::wstring path = (i + 1 < argc) ? argv[i + 1] : L"draft_pool_game.json";
+            Reader r;
+            try {
+                r.attach();
+                Reader::CollectionFilterView cv = r.read_collection_filter();
+                printf("filters: %s\n", cv.filters.empty() ? "(没有收藏界面实例：先打开收藏界面)" : cv.filters.c_str());
+                if (cv.draft_filter != 1) {
+                    printf("收藏界面没有勾选“竞技场卡池”筛选（showDraftPool != true）：勾选后清空其他筛选再运行\n");
+                    return 1;
+                }
+                // 其余筛选必须为空（字段见 MAINTENANCE.md 第 7 节）：*Filter(s) 数组为 [0:]、searchString 为空、
+                // show* 开关除 showDraftPool / showAllCards（实测不影响结果）外都是 false
+                std::vector<std::string> extra;
+                static const std::regex kv(R"((\w+)=(\[[^\]]*\]|"[^"]*"|\w+))");
+                for (std::sregex_iterator it(cv.filters.begin(), cv.filters.end(), kv), end; it != end; ++it) {
+                    std::string k = (*it)[1], val = (*it)[2];
+                    bool list = k.size() > 6 && (k.compare(k.size() - 6, 6, "Filter") == 0 || k.compare(k.size() - 7, 7, "Filters") == 0);
+                    if ((list && val != "[0:]") || (k == "searchString" && val != "\"\"")
+                        || (k.rfind("show", 0) == 0 && k != "showDraftPool" && k != "showAllCards" && val == "true"))
+                        extra.push_back(k + "=" + val);
+                }
+                if (!extra.empty()) {
+                    printf("还开着其他筛选，结果不是完整卡池：");
+                    for (auto& e : extra) printf(" %s", e.c_str());
+                    printf("\n");
+                    return 1;
+                }
+                std::set<std::string> ids(cv.cards.begin(), cv.cards.end());
+                if (ids.empty()) { printf("筛选结果为空\n"); return 1; }
+                auto js = [](const std::string& s) {
+                    std::string o = "\"";
+                    for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if ((unsigned char)c >= 0x20) o += c; }
+                    return o + "\"";
+                };
+                std::ofstream f(path, std::ios::binary);
+                if (!f) { printf("cannot write %s\n", narrow(path).c_str()); return 1; }
+                f << "{\"source\":\"KardsTip " << narrow(APP_VERSION) << " --dump-draft-pool\",\"filters\":" << js(cv.filters)
+                  << ",\"total\":" << ids.size() << ",\"cards\":[";
+                bool first = true;
+                for (const auto& id : ids) { f << (first ? "\n" : ",\n") << js(id); first = false; }
+                f << "\n]}\n";
+                printf("game: %zu 张 -> %s\n", ids.size(), narrow(path).c_str());
                 return 0;
             } catch (const ReaderError& e) {
                 printf("ReaderError: %s\n", e.what());

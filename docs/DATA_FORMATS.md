@@ -99,6 +99,32 @@
 `cost` = 卡面花费；只能衍生得到的（如“惩戒”）、`_bal` 等变体不在里面。→ `kCounterCards[]`，反制提示（`counter_info`）按对方国家取
 （reserved 的只在预备模式）。
 
+### `card_aliases.json` — 改名的卡：游戏现在的内部名 → 数据里的旧 id
+
+```json
+{"card_unit_katzmann": "card_unit_katzmann_regiment", ...}
+```
+
+手工维护。游戏改了内部名、而 `card_details.json`（底稿来自网站数据）还是旧 id 时登记；每对都要先核对游戏数值
+（`--dump-card-data` 的费用 / 攻防 / 国家 / 稀有度）一致。`gen_data_inc.py` 让现名沿用旧 id 的详情（现名已有详情时不覆盖），
+`tools/build_draft_pool.py` 用它把中文卡名对到现名。
+
+### `draft_pool.json` — 竞技场卡池
+
+```json
+{
+  "meta": {"total": 936, "formula": "...", "exile_in_pool": 9},
+  "cards": {"card_event_a_few_good_men": {"rarity": "Elite", "nations": ["usa"]}, ...}
+}
+```
+
+`tools/build_draft_pool.py` 由 `assets/arena_pool.json`（名单：`{"meta", "cards": [{"id"?, "name": 中文卡名, "rarity", "nations"}]}`）
+生成，`meta` 原样保留。条目有 `id`（内部名）时直接按 id，没有时按中文卡名反查。`--from-game <导出>` 先用
+`KardsTip.exe --dump-draft-pool` 的导出（`{"source", "filters", "total", "cards": [内部名…]}`，默认写 `live/`，不入库）重写
+`arena_pool.json`：每条带 `id`，稀有度取游戏，国家沿用原名单（新进卡池的卡只有游戏里的单一国家，脚本列出来供手工补），
+`meta` = `{total, source, filters}`。`rarity` = Standard / Limited / Special / Elite；`nations` = `faction_key` 的国家名，双国家的卡（波兰 PL 卡等）有两个。
+→ `kDraftPool[]`（`draft_of`）。核对游戏里的实际卡池用 `--diag-draft-pool`（MAINTENANCE.md 第 7 节）。
+
 ### `sources.json`（遗留）
 
 `[{"id", "mode", "mode_name"}]`，早期的开发来源列表。当前没有任何脚本或代码读取它，已被 `generators.json` 取代。
@@ -123,6 +149,7 @@ inline constexpr const char* kReservedCards[];       // 按 id 排序；为空�
 inline constexpr PoolUnit kPoolUnits[];              // {id, faction, type, cost, active, reserved}，按 id 排序（unit_pool.json units）
 inline constexpr UpgradeSource kUpgradeSources[];    // {id, delta, faction, result_type, target_type, reserved}（unit_pool.json sources）
 inline constexpr CounterCard kCounterCards[];        // {id, faction, cost, reserved}，按 id 排序（unit_pool.json countermeasures）
+inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, nations = 1 << EFactionEnum 位掩码}，按 id 排序（draft_pool.json）
 ```
 
 每个数组配一个 `k…Count`。查找全是二分，依赖排序。构建时 CMake 按依赖自动重新生成（json 或脚本有改动时），
@@ -137,7 +164,8 @@ inline constexpr CounterCard kCounterCards[];        // {id, faction, cost, rese
       "super": "BaseCardObject",
       "card": { "name": "card_unit_routed_troops", "type": 6, "faction": 12, "kredits": 1,
                 "attack": 1, "defense": 1, "op": 1, "rarity": 1, "set": 3,
-                "reserved": 0, "permanent": 0, "exile": 0, "cipher": 0, "tags": [] },
+                "reserved": 0, "permanent": 0, "exile": 0, "cipher": 0,
+                "draft_w": 1, "draft_ally_w": 1, "tags": [] },
       "funcs": { "CanPlayFromHand": { "hex": "<字节码 hex>", "names": { /* 偏移 → FName 常量 */ } } }
     }
   },
@@ -145,7 +173,8 @@ inline constexpr CounterCard kCounterCards[];        // {id, faction, cost, rese
 }
 ```
 
-`type` = `ETypeEnum`、`faction` = `EFactionEnum`（MAINTENANCE.md 第 3 / 6 节）。没有函数的类（如老兵卡 `*_vet`）`funcs` 为 `{}`。
+`type` = `ETypeEnum`、`faction` = `EFactionEnum`（MAINTENANCE.md 第 3 / 6 节）。`draft_w` / `draft_ally_w` 是
+`BaseCardObject.draftBaseWeight` / `draftAllyWeight`（竞技场出牌权重，全部卡都 > 0，**不表示是否在竞技场卡池**，见 MAINTENANCE.md 第 7 节）。没有函数的类（如老兵卡 `*_vet`）`funcs` 为 `{}`。
 `names` 的细节以 `Reader::dump_card_data` 和 `tools/extract_generators.py` 的 `load_dump` 为准。只读类与类默认对象，不读对局实例。
 
 ## 4. 运行时输出 `live/`

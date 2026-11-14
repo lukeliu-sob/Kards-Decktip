@@ -9,6 +9,18 @@
 
 ## 未发布
 
+### 修复
+- 游戏改过内部名的 6 张卡（卡茨曼团、四号坦克 J 型、F6F-5 地狱猫、第 12 乌兰骑兵团、步兵第百五十一联队、步兵第 102 团）
+  显示不出中文卡名和卡牌详情。
+
+### 开发
+- 内置竞技场卡池（936 张）：`assets/arena_pool.json`（中文卡名）由 `tools/build_draft_pool.py` 转成 `data/draft_pool.json`，
+  编进 `kDraftPool`；新增诊断 `--diag-draft-pool`，在收藏界面勾“竞技场卡池”筛选后与游戏比对。
+- 竞技场卡池改由开发端从游戏拉取：`--dump-draft-pool` 导出游戏筛选出的卡池（其余筛选没清空时拒绝），
+  `build_draft_pool.py --from-game` 据此重写 `arena_pool.json`（条目带内部名，国家沿用原名单）并生成 `draft_pool.json`。
+- 诊断：`--dump-card-data` 导出竞技场出牌权重（`draft_w` / `draft_ally_w`）；`--diag-value` 支持浮点属性并输出对象地址；
+  `--diag-dump` 的元素上限可用环境变量 `KARDSTIP_DUMP_MAX` 调大。
+
 ## V2.13（2026-11-13）
 
 ### 改进

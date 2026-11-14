@@ -57,6 +57,8 @@ GENS_JSON = os.path.join(HERE, "data", "generators.json")
 RESERVED_JSON = os.path.join(HERE, "data", "reserved.json")
 CONVERTERS_JSON = os.path.join(HERE, "data", "converters.json")
 UNIT_POOL_JSON = os.path.join(HERE, "data", "unit_pool.json")
+ALIASES_JSON = os.path.join(HERE, "data", "card_aliases.json")
+DRAFT_POOL_JSON = os.path.join(HERE, "data", "draft_pool.json")
 DST_DETAILS = os.path.join(HERE, "card_details.inc")
 
 
@@ -71,6 +73,11 @@ def c_str(s: str) -> str:
 def gen_details() -> None:
     """card_details.inc：卡牌详情（描述 / 数值）+ 衍生来源表（tools/extract_card_details.py 产出的 json）。"""
     details = json.load(open(DETAILS_JSON, encoding="utf-8"))
+    # 改名的卡（card_aliases.json：游戏现在的内部名 → 数据里的旧 id）：现名没有详情时沿用旧 id 的详情（卡名 / 描述 / 数值）
+    aliases = json.load(open(ALIASES_JSON, encoding="utf-8")) if os.path.isfile(ALIASES_JSON) else {}
+    for new, old in aliases.items():
+        if new not in details and old in details:
+            details[new] = details[old]
     gens = json.load(open(GENS_JSON, encoding="utf-8"))
     kinds = {"fixed": 0, "forecast": 1, "pool": 2, "note": 3}
     L = []
@@ -194,6 +201,20 @@ def gen_details() -> None:
         L.append('{"", 0, 0, 0},')
     L.append("};")
     L.append("inline constexpr size_t kCounterCardsCount = %d;" % len(counters))
+    # 竞技场卡池（tools/build_draft_pool.py 由 assets/arena_pool.json 生成）：rarity 1 标准 2 限定 3 特殊 4 精英；
+    # nations = EFactionEnum 位掩码（1 << faction，双国家的卡两位都置）；按 id 排序
+    draft = json.load(open(DRAFT_POOL_JSON, encoding="utf-8")).get("cards", {}) if os.path.isfile(DRAFT_POOL_JSON) else {}
+    rarities = {"Standard": 1, "Limited": 2, "Special": 3, "Elite": 4}
+    nations = ["", "germany", "britain", "japan", "soviet", "usa", "france", "italy", "poland", "finland", "anzac"]
+    L.append("struct DraftCard { const char* id; int rarity; int nations; };")
+    L.append("inline constexpr DraftCard kDraftPool[] = {")
+    for k in sorted(draft):
+        d = draft[k]
+        L.append("{%s, %d, %d}," % (c_str(k), rarities[d["rarity"]], sum(1 << nations.index(n) for n in d["nations"])))
+    if not draft:
+        L.append('{"", 0, 0},')
+    L.append("};")
+    L.append("inline constexpr size_t kDraftPoolCount = %d;" % len(draft))
     with open(DST_DETAILS, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     print("details:", len(details), "generators:", len(gens), "->", DST_DETAILS)

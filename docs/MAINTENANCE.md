@@ -397,3 +397,44 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   静态卡改用该类生成（再把 `Name` / `cardSet` 设回本体，玩家看不到区别）。2026-11 的客户端里没有任何 `_bal` 卡牌类
   （旧卡名表里的 166 个 `_bal` id 是早期版本的），这条分支不生效。将来若再出现 `_bal` 类，`--dump-card-data`
   会把它们一起导出，届时候选池的费用等条件应改用 `_bal` 类的数值。
+
+## 7. 竞技场（draft）
+
+2026-11 实测（B-028）。记牌器运行时不读这些字段：卡池用手工维护的名单（`assets/arena_pool.json` →
+`tools/build_draft_pool.py` → `data/draft_pool.json` → `kDraftPool` / `draft_of`），`--diag-draft-pool` 拿游戏筛选结果核对。
+卡池以开发端为准，发布端不读也不保存卡池。发新版前：收藏界面只勾“竞技场卡池”（“显示全部卡牌”可开）→
+`KardsTip.exe --dump-draft-pool app_cpp/live/draft_pool_game.json`（其余筛选没清空时报错不写）→
+`python app_cpp/tools/build_draft_pool.py --from-game app_cpp/live/draft_pool_game.json`（重写 `arena_pool.json` 并生成 `draft_pool.json`，
+列出新进 / 移出的卡；新进卡只有游戏里的单一国家，波兰 PL 等双国家卡手工补 `nations` 后不带 `--from-game` 再跑一次）→ 构建 → 提交。
+只想看差异用 `--diag-draft-pool`。
+
+### 卡池
+
+- **能读到完整卡池**：收藏 / 组牌界面只勾“竞技场卡池”筛选时（`BP_CollectionDisplayController_C.currentFilters.showDraftPool = true`，
+  其余筛选为空），`CardLibrary.filteredCardsOrdered`（`TArray<结构体>`，元素 `{deck_id, card_type, count, gold_card_count, …}`，
+  `card_type` = 内部卡名）就是卡池。实测 936 张，开“显示全部卡牌”（`showAllCards`）结果不变（测试账号拥有全部卡牌）。
+  `--diag-draft-pool` / `--dump-draft-pool` 读的就是它（`Reader::read_collection_filter`）；
+  `currentFilters` 字段（实测）：`cardSetFilters` / `factionFilters` / `typeFilters` / `rarityFilters` / `kreditFilter`（数组）、`searchString`、
+  `showAllCards` / `showOnlyReserved` / `showAlsoReserved` / `showOnlyNew` / `showDraftPool` / `showOnlyAltArt` / `showOnlyPermamentPool`；原始导出：`KARDSTIP_DUMP_MAX=5000` + `--diag-dump CardLibrary filteredCardsOrdered`。
+- 中文卡名对内部名的坑（`build_draft_pool.py` 已处理）：网站数据里有游戏已改名的旧 id（登记在 `data/card_aliases.json`）；
+  同名的只能生成的副本（如 `card_unit_t_34eot`，卡组 3）；收藏卡的内部名可能带看似变体的后缀（He 115 是 `card_unit_heinkel_he_115_inv`），
+  所以不按后缀猜，按游戏导出里是否存在、是否在可获得卡组（`kismet_pools.ATTAINABLE_SETS`）筛。
+- 这个数组随界面筛选变化，离开收藏界面后保留最后一次筛选的结果，不能在对局 / 选牌时直接当卡池用。
+- 筛选在原生代码里：`BP_CollectionDisplayController_C.UpdateFilteredCards` 把 `showDraftPool` 传给原生
+  `CardLibrary.UpdateFilteredCards`，蓝图里没有判断逻辑。
+- **卡池是人工挑选的名单**，不能从卡牌属性推出：按 `cardSet` × `isReserved` × `isInPermanentPool` 分组都是部分收录
+  （如基础系列非 reserved 的常驻卡 184/195）；`isReserved` 是区分度最高的单个字段，也只有 85% 准确。
+  卡牌对象（类默认对象与静态卡实例）前 0x900 字节里没有能区分卡池的位。
+- `BaseCardObject.draftBaseWeight` / `draftAllyWeight` 是出牌权重（0.6–2，大部分 1），**全部 2019 张卡都 > 0**，不是卡池标记；
+  静态卡实例与类默认对象的值相同。
+- 没找到名单的来源：游戏 EXE 里没有被排除卡的卡名；进程内存里没有含 `"draft` 的 JSON 键；`CardLibrary` / `ConfigSubsystem`
+  （`GetServerConfigRaw` 原生，无反射字段）/ `KardsSession` 对象及其一层指针里没有 936 个元素的容器（除 `filteredCardsOrdered` 本身）。
+  可能是服务器下发后存在没有反射信息的原生结构里，继续找需要反汇编 `CardLibrary::UpdateFilteredCards`。
+
+### 选牌过程（字段候选，未实测）
+
+- `DraftMakePickResponse`（服务器回包）：`card_type` / `faction` / `card_count` / `total_cards` / `next_picks`（下一轮候选，数组）/ `draft_status`。
+- `DraftStatus`：`Status`（字符串）/ `wins` / `Cards`；`MatchControllerV2.DraftStatus`、`draftDeck_Widget_C.DraftStatus` 持有一份。
+- 选牌场景 `/Game/Maps/DraftDeck`：`BP_DraftDeckCreation_C`（`CurrentCards` / `PreviousCards` / `PickedCards` / `TotalCardCount` / `CanPick`），
+  每张候选牌是 `BP_DraftingCard_C`（`cardName`、`CardIndex`、`bHasBeenPicked`）。
+- 竞技场对局：原生符号 `isDraftMatch`（kards-reverse `analysis/02-native-symbols.md`）。

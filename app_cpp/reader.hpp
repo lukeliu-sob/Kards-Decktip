@@ -19,6 +19,7 @@
 #include <set>
 #include <cstdio>
 #include <cstdint>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 #include <algorithm>
@@ -1056,7 +1057,10 @@ public:
                 const std::string& t = p.type;
                 if (t == "IntProperty") v = std::to_string(i32(ptr + p.offset));
                 else if (t == "ByteProperty" || t == "EnumProperty") v = std::to_string(u8(ptr + p.offset));
-                else if (t == "BoolProperty") {
+                else if (t == "FloatProperty") {
+                    uint32_t b = u32(ptr + p.offset); float f; memcpy(&f, &b, 4);
+                    char buf[32]; snprintf(buf, sizeof buf, "%g", (double)f); v = buf;
+                } else if (t == "BoolProperty") {
                     int32_t o = p.offset; uint8_t m = 0xFF;
                     try { uint8_t bo = u8(p.field + 0x71), fm = u8(p.field + 0x73); if (fm) { o += bo; m = fm; } } catch (...) {}
                     v = (u8(ptr + o) & m) ? "1" : "0";
@@ -1069,7 +1073,8 @@ public:
                 else if (t == "ArrayProperty" || t == "MapProperty" || t == "SetProperty") v = "num=" + std::to_string(i32(ptr + p.offset + 8));
                 else v = t;
             } catch (...) { v = "err"; }
-            out.push_back("#" + std::to_string(idx) + " " + class_name_cached(u.cls) + " " + on + " = " + v);
+            char addr[24]; snprintf(addr, sizeof addr, " @%llx", (unsigned long long)ptr);
+            out.push_back("#" + std::to_string(idx) + " " + class_name_cached(u.cls) + " " + on + addr + " = " + v);
         });
         return out;
     }
@@ -1140,6 +1145,16 @@ public:
         }
         return n;
     }
+    // dump_value 展开数组 / 映射的元素上限：默认 60，环境变量 KARDSTIP_DUMP_MAX 可调大
+    // （如完整导出竞技场卡池 CardLibrary.filteredCardsOrdered、收藏 CardLibrary.myCards）
+    static int dump_max_elems() {
+        static const int v = [] {
+            char e[16] = {};
+            int x = GetEnvironmentVariableA("KARDSTIP_DUMP_MAX", e, sizeof e) ? atoi(e) : 0;
+            return x > 0 ? x : 60;
+        }();
+        return v;
+    }
     std::string dump_value(uint64_t a, uint64_t f, int depth) {
         const std::string t = field_type(f);
         int32_t size = 0; try { size = i32(f + 0x34); } catch (...) {}
@@ -1193,9 +1208,10 @@ public:
                 uint64_t data = u64(a); int32_t n = i32(a + 8);
                 int32_t stride = es;
                 if (t == "SetProperty") stride = (es + 8 + 7) / 8 * 8;   // TSetElement：值 + HashNextId + HashIndex
+                const int kMax = dump_max_elems();
                 std::string s = "[" + std::to_string(n) + ":";
-                for (int k = 0; data && k < n && k < 60; ++k) s += " " + dump_value(data + (uint64_t)k * stride, in[0], depth + 1);
-                if (n > 60) s += " ...";
+                for (int k = 0; data && k < n && k < kMax; ++k) s += " " + dump_value(data + (uint64_t)k * stride, in[0], depth + 1);
+                if (n > kMax) s += " ...";
                 return s + "]";
             }
             if (t == "MapProperty") {
@@ -1214,7 +1230,8 @@ public:
                 else { uint64_t sec = u64(a + 32); if (sec) read(sec, bits.data(), ((size_t)(max_bits + 31) / 32) * 4); }
                 std::string s = "{" + std::to_string(n) + ":";
                 int shown = 0;
-                for (int k = 0; data && k < mx && shown < 60; ++k) {
+                const int kMax = dump_max_elems();
+                for (int k = 0; data && k < mx && shown < kMax; ++k) {
                     if (!((bits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
                     uint64_t e = data + (uint64_t)k * stride;
                     s += " " + dump_value(e, in[0], depth + 1) + "=>" + dump_value(e + voff, in[1], depth + 1) + ";";
@@ -1266,6 +1283,60 @@ public:
     // 诊断用：读一帧卡牌表（dump_value 把卡牌对象解析成 id + 内部名）
     void diag_refresh_cards() { try { take_snapshot(); } catch (...) {} }
 
+    // 诊断（--diag-draft-pool）：收藏界面当前筛选出的卡（CardLibrary.filteredCardsOrdered 各元素的 card_type）与筛选条件
+    // （BP_CollectionDisplayController_C.currentFilters）。只勾“竞技场卡池”时就是竞技场卡池（MAINTENANCE.md 第 7 节）。
+    // 收藏是玩家自己的公开信息，不涉及对局
+    struct CollectionFilterView {
+        bool library = false;          // 找到 CardLibrary 实例
+        int draft_filter = -1;         // showDraftPool：-1 = 没有收藏界面控制器实例（没打开过收藏界面）
+        std::string filters;           // currentFilters 全部字段（dump_value 格式）
+        std::vector<std::string> cards;
+    };
+    CollectionFilterView read_collection_filter() {
+        if (!layout_.resolved) resolve_layout();
+        CollectionFilterView out;
+        uint64_t lib = find_class("CardLibrary");
+        if (!lib) throw ReaderError("CardLibrary not found");
+        PropInfo arr = find_property(lib, "filteredCardsOrdered");
+        if (arr.offset < 0) throw ReaderError("CardLibrary.filteredCardsOrdered not found");
+        auto in = probe_inner_fields(arr.field, 1);
+        uint64_t st = in.empty() ? 0 : probe_struct_of(in[0]);
+        if (!st) throw ReaderError("filteredCardsOrdered element struct not found");
+        const int32_t es = i32(in[0] + 0x34);
+        int32_t ct = -1;
+        for_each_property(st, [&](const std::string& nm, const PropInfo& p) {
+            if (short_name(nm) == "card_type") { ct = p.offset; return true; }
+            return false;
+        });
+        if (ct < 0 || es <= 0) throw ReaderError("filteredCardsOrdered element has no card_type");
+        uint64_t ctl = find_class("BP_CollectionDisplayController_C");
+        PropInfo cf = ctl ? find_property(ctl, "currentFilters") : PropInfo{};
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0) return;
+            if (is_instance_of(ptr, lib, "CardLibrary")) {
+                out.library = true;
+                uint64_t data = safe_u64(ptr + arr.offset); int32_t n = 0;
+                try { n = i32(ptr + arr.offset + 8); } catch (...) {}
+                for (int32_t k = 0; data && k < n && k < 100000; ++k) {
+                    std::string s = fstring_at(data + (uint64_t)k * es + ct);
+                    if (s.size() > 2) out.cards.push_back(s.substr(1, s.size() - 2));
+                }
+            } else if (ctl && cf.offset >= 0 && is_instance_of(ptr, ctl, "BP_CollectionDisplayController_C")) {
+                out.filters = dump_value(ptr + cf.offset, cf.field, 0);
+                uint64_t fs = probe_struct_of(cf.field);
+                if (fs) for_each_property(fs, [&](const std::string& nm, const PropInfo& p) {
+                    if (short_name(nm) != "showDraftPool") return false;
+                    out.draft_filter = dump_value(ptr + cf.offset + p.offset, p.field, 1) == "true" ? 1 : 0;
+                    return true;
+                });
+            }
+        });
+        return out;
+    }
+
     // 离线数据导出（tools/extract_generators.py 的输入）：全部 card_* 蓝图类的
     //   · 类默认对象上的卡牌属性（静态卡池：类型 / 国家 / 费用 / 攻防 / 稀有度 / 卡组 / reserved / 标签）
     //   · 父类名、每个函数的字节码（UStruct::Script @+0x60）与其中 FName 常量（按偏移）
@@ -1279,7 +1350,8 @@ public:
         PropInfo pName = off("Name"), pType = off("Type"), pFac = off("faction"), pKr = off("kredits"),
                  pAtk = off("attack"), pDef = off("defense"), pOp = off("operationCost"), pRar = off("rarity"),
                  pSet = off("cardSet"), pRes = off("isReserved"), pPerm = off("isInPermanentPool"),
-                 pTags = off("GameplayTags"), pExile = off("exileNation"), pCipher = off("cipher");
+                 pTags = off("GameplayTags"), pExile = off("exileNation"), pCipher = off("cipher"),
+                 pDraftB = off("draftBaseWeight"), pDraftA = off("draftAllyWeight");
         std::set<uint64_t> all;
         std::map<uint64_t, std::string> classes;          // 类指针 → 名字
         std::map<uint64_t, uint64_t> cdo;                  // 类指针 → 类默认对象
@@ -1307,6 +1379,11 @@ public:
         };
         auto rd_i32 = [&](uint64_t obj, const PropInfo& p) { if (p.offset < 0) return -999; try { return i32(obj + p.offset); } catch (...) { return -999; } };
         auto rd_u8 = [&](uint64_t obj, const PropInfo& p) { if (p.offset < 0) return -1; try { return (int)u8(obj + p.offset); } catch (...) { return -1; } };
+        auto rd_f32 = [&](uint64_t obj, const PropInfo& p) {
+            float v = -1.f;
+            if (p.offset >= 0) try { uint32_t b = u32(obj + p.offset); memcpy(&v, &b, 4); } catch (...) { v = -1.f; }
+            return std::isfinite(v) ? (double)v : -1.0;
+        };
         std::map<uint64_t, std::string> sym;
         o << "{\"classes\":{";
         bool first = true;
@@ -1325,7 +1402,8 @@ public:
                   << ",\"kredits\":" << rd_i32(d, pKr) << ",\"attack\":" << rd_i32(d, pAtk) << ",\"defense\":" << rd_i32(d, pDef)
                   << ",\"op\":" << rd_i32(d, pOp) << ",\"rarity\":" << rd_u8(d, pRar) << ",\"set\":" << rd_u8(d, pSet)
                   << ",\"reserved\":" << rd_bool(d, pRes) << ",\"permanent\":" << rd_bool(d, pPerm)
-                  << ",\"exile\":" << rd_u8(d, pExile) << ",\"cipher\":" << rd_i32(d, pCipher) << ",\"tags\":[";
+                  << ",\"exile\":" << rd_u8(d, pExile) << ",\"cipher\":" << rd_i32(d, pCipher)
+                  << ",\"draft_w\":" << rd_f32(d, pDraftB) << ",\"draft_ally_w\":" << rd_f32(d, pDraftA) << ",\"tags\":[";
                 if (pTags.offset >= 0) try {
                     uint64_t data = u64(d + pTags.offset); int32_t n = i32(d + pTags.offset + 8);
                     for (int32_t k = 0; data && k < n && k < 64; ++k)

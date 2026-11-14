@@ -120,9 +120,10 @@ Kards-Decktip/
                             类型须一致；只有 import_id 或 stem 编号佐证才改名，其余只补空缺；网站独有的新卡也收录）
     tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
                             （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
+    tools/build_draft_pool.py      卡池更新时：assets/arena_pool.json（中文卡名的竞技场卡池）→ data/draft_pool.json（需要 --dump-card-data 的导出；--from-game 先按 --dump-draft-pool 的导出重写 arena_pool.json）
     build.cmd               构建入口：定位 MSVC 后调用 CMake 预设（release / debug / test / package）
     app_version.h.in        版本号头文件模板（CMake 生成 app_version.h）
-    data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json（sources.json 为遗留，未使用）
+    data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json、card_aliases.json、draft_pool.json（sources.json 为遗留，未使用）
     tools/bump_version.py   发版：推进版本号（CMakeLists / README / CHANGELOG / BACKLOG 一起改）
     tools/release_notes.py  CI 用：检查 tag 与版本号一致，取 CHANGELOG 对应段落作发布说明
     tools/zip_add_guide.py  打包后（cpack_post.cmake）把 使用说明.txt 按 UTF-8 文件名追加进发布包
@@ -381,7 +382,7 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 | `--render-overlay-png <输出.png> [宽] [高] [default\|custom\|mini\|detail\|detail-hand\|card:<卡牌id>[#段]]` | 离屏渲染游戏内悬浮窗（演示数据，叠在示意的游戏画面上，默认 1920×1080 默认布局；`custom` = 我方牌库调矮、对方牌库移位并调高、手牌条移位；`detail` / `detail-hand` = 模拟点击对方牌库最后一行 / 手牌条最后一个卡位，带出卡牌详情窗），输出各窗位置与每帧绘制耗时 |
 | `--overlay-test [截图.png]` | 在主显示器上用演示数据真实显示三个悬浮窗约 1 秒，模拟操作并逐项检查：默认布局、不遮挡中央、卡图、屏幕合成、拖标题移动、拖底边调高、最小高度、滚轮滚动、双击复位、拖动手牌条、点击卡牌弹出详情窗（位置、候选 / 返回 / 关闭、再点关闭）、不在对局只留状态条且关闭详情；游戏在运行时报告找到的游戏窗口。不读写 `overlay.ini` |
 | `--render-png <输出.png> [缩放] [detail\|overlay[:<分类号>]\|card:<卡牌id>[#段]]` | 离屏渲染演示数据为 PNG（默认 1 倍；`overlay` 渲染悬浮窗设置页，`:分类号`（从 0 起）选中左侧分类；加 `detail` 同时打开卡牌详情层，`card:` 打开指定卡牌的详情，多段开发可用 `#段号`（从 0 起）指定看哪一段），检查界面美术用 |
-| `--diag-dump <类> <属性[,属性…]> [秒]` | 递归展开某类全部实例上的属性（数组 / 映射 / 结构体，卡牌对象显示 id + 内部名）；`?属性` 打印该 FField 的内部指针（找内层类型用）；带秒数时每 500ms 只打印变化。输出含对方隐藏信息，只用于本地研究（如 `--diag-dump BP_History_C BattleLog_Instigator,InstigatorToAffectedCardsMap`） |
+| `--diag-dump <类> <属性[,属性…]> [秒]` | 递归展开某类全部实例上的属性（数组 / 映射 / 结构体，卡牌对象显示 id + 内部名）；`?属性` 打印该 FField 的内部指针（找内层类型用）；带秒数时每 500ms 只打印变化。输出含对方隐藏信息，只用于本地研究（如 `--diag-dump BP_History_C BattleLog_Instigator,InstigatorToAffectedCardsMap`）。数组 / 映射默认只展开前 60 个元素，环境变量 `KARDSTIP_DUMP_MAX` 可调大 |
 | `--diag-spawner` | 衍生归因实测：生成者字段候选、带生成者的牌、`spawnCardChosen` 已写入的牌（只输出“set”，不输出值；对方隐藏牌不输出卡名）；`--diag-spawner <秒>` 持续观察，打印字段写入 / 清空和新出现的牌 |
 | `--diag-revealed` | 输出各牌区 isRevealed/cardSeen 计数，用于核对明牌语义 |
 | `--diag-enums <子串>` | 列出匹配的 UEnum |
@@ -393,7 +394,9 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 | `--diag-array <类> <属性>` | TArray 属性的元素类型与内容（类默认对象 + 全部实例） |
 | `--diag-script <类\|*> [Script 偏移] [hex]` | 蓝图类各函数的字节码引用的对象 / 属性 / FName 常量；`*` = 扫描全部 card_* 类里构建候选池（引用 GetAllActiveStaticCards）的函数 |
 | `--diag-json [类]` | 某类（默认 BaseCardObject）全部实例的 `customJson` 键值（卡牌蓝图用 JSON_SetInt 存的计数，如豹式防磁的 operationCount）；含对方隐藏牌，只用于本地研究 |
-| `--diag-value <类> <属性>` | 某类（含子类）全部实例上一个属性的值（Int / Bool / Byte / Enum / Str / Name / 容器长度） |
+| `--diag-value <类> <属性>` | 某类（含子类）全部实例上一个属性的值（Int / Float / Bool / Byte / Enum / Str / Name / 容器长度），每行带对象地址 |
+| `--diag-draft-pool` | 收藏界面只勾“竞技场卡池”筛选时，把游戏筛选出的卡与内置卡池（`data/draft_pool.json`）比对，列出差异（返回 0 一致 / 2 有差异 / 1 筛选条件不对） |
+| `--dump-draft-pool [输出.json]` | 开发端发版前用：收藏界面只勾“竞技场卡池”筛选时导出游戏卡池（内部名），交给 `tools/build_draft_pool.py --from-game`；其余筛选没清空时报错不写 |
 | `--dump-card-data [输出.json]` | 导出全部卡牌类的类默认对象属性与函数字节码（`tools/extract_generators.py` 的输入，默认 `card_data.json`） |
 | `--diag-battle [秒]` | 打印 Logic / GameState / 场上卡牌的对局字段候选值；带秒数时每 250ms 只打印变化（只读全局字段与总部区 / 前线的牌） |
 

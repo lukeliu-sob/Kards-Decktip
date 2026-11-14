@@ -71,6 +71,12 @@ assets/db/cards.db + ../../kards-reverse（仓库外）
           并用游戏数值校正 data/card_details.json 的费用 / 攻防（底稿来自 cards.db，可能落后于平衡更新）
    └─ python app_cpp/tools/extract_unit_pool.py      （一次性，结果已提交）
         → data/unit_pool.json（单位卡池 + 乌拉尔类来源卡：乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾的目标与候选规则，运行时按目标过滤）
+游戏运行中（收藏界面只勾“竞技场卡池”）：KardsTip.exe --dump-draft-pool app_cpp/live/draft_pool_game.json（开发端发版前运行一次）
+assets/arena_pool.json（竞技场卡池名单，中文卡名 + 内部名）+ 上面的 card_data.json
+   └─ python app_cpp/tools/build_draft_pool.py [--from-game app_cpp/live/draft_pool_game.json]
+                                                     （卡池更新时运行，结果已提交；--from-game 先按游戏导出重写 arena_pool.json；对不上时报错不写）
+        → data/draft_pool.json（按内部名；游戏里核对用 KardsTip.exe --diag-draft-pool）
+data/card_aliases.json（手工维护：游戏现名 → 数据里的旧 id，现名沿用旧 id 的详情）
 data/cards.json + 上面两个 json
    └─ python app_cpp/gen_data_inc.py
         → card_titles.inc, card_details.inc   （生成文件，已提交，勿手改）
