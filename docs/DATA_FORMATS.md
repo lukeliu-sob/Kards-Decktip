@@ -307,10 +307,10 @@ last_opp_state=1 0
 upgrade_state=1 0
 grave_my_state=1 0
 grave_opp_state=1 0
-intel_state=1 0
 counter_state=1 0
 detail_state=1 0
 counter_exclude=1
+opp_intel=1
 ```
 
 位置行 `fx fy fh`（详情窗之前的窗，`OVP_SAVED` 个）：游戏客户区比例，`-1` = 默认。手牌条的 `fx` 是中心 x，其余是左上角；
@@ -318,4 +318,5 @@ counter_exclude=1
 `<窗>_state` = `启用 最小化`（`OvWin::enabled minimized`，全部窗都有，含详情窗）；没有这一行时用默认值
 （炸槽计数默认关闭，其余开启、不最小化）。
 `counter_exclude` = 反制提示的次级开关“按本回合操作排除”（实验性功能，`g_cm_exclude`）：1 开 0 关，没有这一行时开启。
+`opp_intel` = 对方牌库窗的次级开关“牌库情报”（`g_opp_intel`）：1 = 在对方牌库窗末尾列出牌库情报，0 不列；没有这一行时开启。V2.15 及以前的独立情报窗 `intel` / `intel_state` 行已不再读取。
 读取时也兼容旧的 4 值格式（只取后两个作为位置）。测试 / 离屏渲染（`g_ov_persist = false`）不写。

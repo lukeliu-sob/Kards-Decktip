@@ -1022,7 +1022,7 @@ struct MatchTracker {
     // 一次出牌一条观察：记下当时对方牌库的 id（只有 id）；复制按我方衍生牌的来源（my_src）认，卡名本来可见
     struct IntelObs { std::string src; int turn; std::vector<int32_t> deck; std::map<int32_t, std::string> copies; };
     std::map<std::tuple<std::string, int, int>, IntelObs> intel_obs;   // {来源, 回合, 本回合第几次} → 观察
-    struct IntelRow { std::string name; std::string src; int turn; int n; bool exact; };
+    struct IntelRow { std::string name; std::string src; int turn; int n; bool exact; int copies = 1; };   // copies：仍有效的观察里一共复制到几张（可能是同一张）
     std::vector<IntelRow> intel;                 // 当前仍可能在对方牌库里的（每帧重算），最近的在前
 
     void reset(uint64_t k) {
@@ -1174,9 +1174,9 @@ struct MatchTracker {
     }
 
     // 对方牌库情报。复制：来源为巨人计算机的我方衍生牌（只认指令），来源为直布罗陀巨岩的按 id 顺序每次出牌的第 1 张。
-    // 一次观察里卡名 X 有 c 张复制 → 当时对方牌库里至少 c 张 X。之后扣掉：当时在库、后来玩家认出是 X 的 id
-    // （公开打出 / 明牌 / 置顶等，已在别处列出）；当时在库、现在仍在库且卡名未知的 id 少于剩余张数时取后者。
-    // 同名牌跨多次观察取最大值（可能是同一张牌被看到两次）
+    // 巨人计算机可以重复复制同一张牌，所以一次观察里卡名 X 不论有几张复制，只说明当时对方牌库里至少 1 张 X。
+    // 之后扣掉：当时在库的 id 里已有玩家认出是 X 的（公开打出 / 明牌 / 置顶等，已在别处列出）就不再算——那张可能就是被复制的；
+    // 当时在库、现在仍在库且卡名未知的 id 没有了也不算。同名牌跨多次观察也只算 1 张（可能是同一张牌被看到两次）
     void track_intel(const TrackerView& v) {
         static const char* COLOSSUS = "card_event_colossus";
         static const char* GIBRALTAR = "card_event_the_rock_of_gibraltar";
@@ -1228,7 +1228,7 @@ struct MatchTracker {
             for (const auto& [nm, c] : want) {
                 int hits = 0;
                 for (int32_t id : ob.deck) { const std::string on = opp_name(id); if (!on.empty() && same(on, nm)) ++hits; }
-                const int n = std::min(c - hits, unknown_left);
+                const int n = std::min(1 - hits, unknown_left);   // 复制可能重复：c 张复制也只说明至少 1 张
                 if (n <= 0) continue;
                 bool exact = true;
                 for (const auto& [id, cn] : ob.copies) {
@@ -1236,8 +1236,10 @@ struct MatchTracker {
                     if (cn == nm && ms != my_src.end() && !ms->second.exact) exact = false;
                 }
                 auto it = best.find(nm);
+                const int copies = c + (it != best.end() ? it->second.copies : 0);
                 if (it == best.end() || n > it->second.n || (n == it->second.n && ob.turn > it->second.turn))
-                    best[nm] = {nm, ob.src, ob.turn, n, exact};
+                    best[nm] = {nm, ob.src, ob.turn, n, exact, copies};
+                else it->second.copies = copies;
             }
         }
         intel.clear();
@@ -4399,7 +4401,7 @@ static const wchar_t* FONT = L"Microsoft YaHei UI";
 }
 
 enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BTN_DETAIL_CLOSE, BTN_DETAIL_BACK,
-                BTN_OVERLAY, BTN_CM_EXCLUDE /* 反制提示的次级开关：按本回合操作排除 */, BTN_STAGE0 = 100 /* 详情层多段开发的分段按钮：BTN_STAGE0 + 段号 */, BTN_STAGE_END = 108,
+                BTN_OVERLAY, BTN_CM_EXCLUDE /* 反制提示的次级开关：按本回合操作排除 */, BTN_OPP_INTEL /* 对方牌库窗的次级开关：牌库情报 */, BTN_STAGE0 = 100 /* 详情层多段开发的分段按钮：BTN_STAGE0 + 段号 */, BTN_STAGE_END = 108,
                 BTN_PAGE0 = 120 /* 侧栏页面：BTN_PAGE0 + AppPage */,
                 BTN_OVW0 = 130 /* 悬浮窗页：开关 BTN_OVW0 + 窗号 */, BTN_OVMIN0 = 160 /* 最小化 / 还原 */,
                 BTN_OVRESET0 = 190 /* 复位位置 */, BTN_OVCAT0 = 220 /* 悬浮窗页左侧分类：BTN_OVCAT0 + 分类号 */,
@@ -4943,11 +4945,17 @@ static std::wstring join_sub(const std::wstring& a, const std::wstring& b) { ret
 // 只读 TrackerView / MatchTracker（均已过滤），不接触原始 Snapshot。
 
 // 对方牌库情报（MatchTracker::intel）的说明：第几回合、由哪张牌看到
-static std::wstring intel_sub(const std::string& src, int turn, bool exact) {
-    return L"T" + std::to_wstring(turn) + L" 时在库 · " + (exact ? L"" : L"推测") + L"由 " + card_label(src, 0) + L" 看到";
+static std::wstring intel_copies_note(int copies) {
+    return copies > 1 ? L"复制 ×" + std::to_wstring(copies) + L"（可能重复）" : L"";
+}
+static std::wstring intel_sub(const std::string& src, int turn, bool exact, int copies) {
+    std::wstring s = L"T" + std::to_wstring(turn) + L" 时在库 · " + (exact ? L"" : L"推测") + L"由 " + card_label(src, 0) + L" 看到";
+    if (copies > 1) s += L" · " + intel_copies_note(copies);
+    return s;
 }
 static const wchar_t* INTEL_TIP =
     L"我方打出巨人计算机 / 直布罗陀巨岩时，得到的复制来自对方当时的卡组。\n"
+    L"巨人计算机可能重复复制同一张牌，所以同名复制不论几张都只算至少 1 张。\n"
     L"对方之后公开打出 / 明牌了同名的牌，或当时在库的牌都已离开牌库时扣除；之后被抽走的看不到，可能已在对方手里";
 
 // 对方牌库：牌库顶（明牌 / 置顶，按顺序）+ 已知在库（洗入 / 曾公开放回，按卡名·原因·来源汇总）+ 未知张数
@@ -5451,7 +5459,7 @@ static void draw(HDC hdc, RECT& rc) {
                 sc.y += RH + 5;
                 if (!sc.visible(r)) continue;
                 list_row(gfx, r, L"×" + std::to_wstring(intel.n), ui::ACCENT_TXT, intel.name, card_label(intel.name, 0),
-                         intel_sub(intel.src, intel.turn, intel.exact), 58, sc.hot(r) ? 1 : 0);
+                         intel_sub(intel.src, intel.turn, intel.exact, intel.copies), 58, sc.hot(r) ? 1 : 0);
                 tag(gfx, L"情报", r.X + r.Width - 10, r.Y + RH / 2, false);
                 sc.hover(r, card_tip(intel.name, 0, L"对方牌库 · 至少 " + std::to_wstring(intel.n) + L" 张（第 " +
                                      std::to_wstring(intel.turn) + L" 回合时）\n" + INTEL_TIP));
@@ -5628,6 +5636,8 @@ struct CounterInfo {
 // 反制提示的次级开关：按我方本回合操作排除（实验性功能，设置页“可能的反制”下方开关，存 overlay.ini 的 counter_exclude）。
 // 关掉时 MatchTracker 照常记录时机，只是不排除；重新打开立即生效
 static std::atomic<bool> g_cm_exclude{true};
+// 对方牌库窗的次级开关：列出“牌库情报”一段（巨人计算机 / 直布罗陀巨岩看到的对方卡组；存 overlay.ini 的 opp_intel）
+static std::atomic<bool> g_opp_intel{true};
 static bool is_counter_card(const std::string& name) {
     const CardDetail* d = detail_of(name);
     return d && !strcmp(d->type, "反制");
@@ -6184,7 +6194,6 @@ static const float LAST_W = PANEL_W, LAST_HEAD = CARD_HEAD;                  // 
 static const float UPG_W = PANEL_W, UPG_HEAD = CARD_HEAD, UPG_MAX = 0.6f;    // 乌拉尔类卡牌（信息卡）：最高占画面比例
 static const float CHIP_H = 20, CHIP_GAP = 4;                     // 候选卡名小标签：高 / 间距
 static const float GRAVE_W = PANEL_W, GRAVE_MAX = 0.5f;           // 坟场（列表面板）：默认最高占画面比例
-static const float INTEL_W = PANEL_W, INTEL_HEAD = CARD_HEAD, INTEL_MAX = 0.4f;   // 对方牌库情报（信息卡）：最高占画面比例
 static const float CM_W = PANEL_W, CM_MAX = 0.3f;                                  // 反制提示（列表面板）：默认最高占画面比例
 // 竞技场选牌提示（信息卡）：本轮候选 A / B / C 各一行；默认水平居中、上沿在画面高 × DRAFT_Y（候选卡下方；游戏里的实际位置
 // 未实测，可拖动调整，位置会保存）
@@ -6254,8 +6263,6 @@ struct OvData {
     UpgradeInfo upg;                       // 乌拉尔类卡牌：我方场上各单位的候选
     GraveInfo grave[2];                    // 坟场：0 我方 1 对方
     std::vector<OvRow> grave_rows[2];      // 坟场窗的列表（生效中 + 各类别）
-    std::vector<OvRow> intel_rows;         // 对方牌库情报（巨人计算机 / 直布罗陀巨岩看到的对方卡组）
-    int intel_n = 0;                       // 情报合计张数（0 = 不显示情报窗）
     CounterInfo cm;                        // 反制提示：对方剩余指挥点够触发的反制
     std::vector<OvRow> cm_rows;
     int turn = -1;
@@ -6414,21 +6421,26 @@ static OvData ov_collect() {
                 rows.push_back(r);
             }
         }
+        // 牌库情报（巨人计算机 / 直布罗陀巨岩看到的对方卡组）：对方牌库窗里的一段，次级开关 g_opp_intel
+        if (g_opp_intel.load() && !tr.intel.empty()) {
+            int n_all = 0;
+            for (const auto& in : tr.intel) n_all += in.n;
+            rows.push_back(ov_section(L"牌库情报 · 曾在对方牌库", L"至少 " + std::to_wstring(n_all) + L" 张"));
+            for (const auto& in : tr.intel) {
+                OvRow r;
+                r.badge = L"T" + std::to_wstring(in.turn);
+                r.card = in.name;
+                r.name = card_label(in.name, 0);
+                r.sub = join_sub(std::wstring(in.exact ? L"" : L"推测") + L"由 " + card_label(in.src, 0) + L" 看到",
+                                 intel_copies_note(in.copies));
+                r.count = in.n;
+                rows.push_back(r);
+            }
+        }
         if (rows.empty()) rows.push_back(ov_note(L"暂无已知卡牌"));
         d.opp_total = od.total;
         d.opp_stats[0] = od.unknown;
         d.opp_stats[1] = od.named;
-    }
-    // 对方牌库情报（独立的情报窗，不并进对方牌库窗）
-    for (const auto& in : tr.intel) {
-        OvRow r;
-        r.badge = L"T" + std::to_wstring(in.turn);
-        r.card = in.name;
-        r.name = card_label(in.name, 0);
-        r.sub = std::wstring(in.exact ? L"" : L"推测") + L"由 " + card_label(in.src, 0) + L" 看到";
-        r.count = in.n;
-        d.intel_rows.push_back(r);
-        d.intel_n += in.n;
     }
     // 反制提示（独立的信息卡）
     d.cm = counter_info(v, tr);
@@ -6525,7 +6537,7 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
 // 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示；坟场（我方 / 对方各一个）在对局中一直显示，可拖底边调高
 enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP,
                  OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_GRAVE_MY, OVP_GRAVE_OPP,
-                 OVP_INTEL, OVP_COUNTER, OVP_DRAFT, OVP_DETAIL, OVP_COUNT };
+                 OVP_COUNTER, OVP_DRAFT, OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
 static_assert(OVP_COUNT <= BTN_OVMIN0 - BTN_OVW0 && OVP_COUNT <= BTN_OVRESET0 - BTN_OVMIN0 && OVP_COUNT <= BTN_OVCAT0 - BTN_OVRESET0,
               "overlay page button id ranges overlap: widen BTN_OVW0 / BTN_OVMIN0 / BTN_OVRESET0 / BTN_OVCAT0");
@@ -6646,7 +6658,6 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
         for (size_t s = 0; s < d.draft.opts.size(); ++s)
             if (d.draft.opts[s].top) right = std::wstring(1, (wchar_t)(L'A' + s)) + L" 最高";
     }
-    else if (id == OVP_INTEL) { title = L"对方牌库情报"; right = L"至少 " + std::to_wstring(d.intel_n) + L" 张"; }
     else if (id == OVP_COUNTER) { title = L"可能的反制"; right = std::to_wstring(d.cm.opts.size()) + L" 种"; }
     else if (id == OVP_UPGRADE) {
         title = upgrade_title(d.upg);   // 胶囊条
@@ -7350,21 +7361,6 @@ static void ov_paint_grave(Gdiplus::Graphics& g, OvWin& p, float W, float H, con
     ov_scrollbar(g, p, view, W);
 }
 
-// ---- 对方牌库情报窗：我方巨人计算机 / 直布罗陀巨岩看到的、仍可能在对方牌库里的牌（MatchTracker::intel）
-static float ov_intel_h(const OvData& d) { return ov::INTEL_HEAD + 6 + ov_rows_h(d.intel_rows) + 4; }
-static void ov_paint_intel(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k) {
-    using namespace ov;
-    p.grip = p.sbar = p.thumb = Gdiplus::RectF();
-    ov_card_begin(g, p, W, H, L"对方牌库情报", L"至少 " + std::to_wstring(d.intel_n) + L" 张");
-    float y = INTEL_HEAD + 6;
-    for (const auto& r : d.intel_rows) {
-        if (y + r.height() > H) break;                   // 超出最高高度的不画
-        ov_row(g, r, 8, y, W - 16, k);
-        if (r.kind == OvRow::CARD && !r.card.empty()) p.clicks.push_back({Gdiplus::RectF(8, y, W - 16, r.height() - ROW_GAP), {r.card}});
-        y += r.height();
-    }
-}
-
 // ---- 反制提示窗：对方剩余指挥点够触发的、手里可能有的反制（counter_info）
 static std::wstring ov_counter_right(const CounterInfo& c) {
     return c.kredits >= 0 ? L"对方剩 " + std::to_wstring(c.kredits) + L" 费" : L"剩余费用未读到";
@@ -7573,15 +7569,6 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         place(id, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? dy : p.fy * Hd, w, h);
         if (p.fx < 0 && p.fy < 0) (s ? next_y_opp : next_y) = (L.rc[id].bottom - G.top) / k + 8;
     }
-    // 对方牌库情报：有情报时显示，接在对方那一列下面
-    if (g_ov[OVP_INTEL].enabled && d.intel_n > 0) {
-        const OvWin& p = g_ov[OVP_INTEL];
-        const float w = p.minimized ? MINI_W : INTEL_W,
-                    h = p.minimized ? MINI_H : std::max(80.f, std::min(ov_intel_h(d), INTEL_MAX * Hd));
-        const float dx = Wd - SIDE_MARGIN - SIDE_W - 12 - w;
-        place(OVP_INTEL, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? next_y_opp : p.fy * Hd, w, h);
-        if (p.fx < 0 && p.fy < 0) next_y_opp = (L.rc[OVP_INTEL].bottom - G.top) / k + 8;
-    }
     // 反制提示：我方回合、对方剩余指挥点够触发时显示，接在对方那一列下面；可拖底边调高（fh，同坟场）
     if (g_ov[OVP_COUNTER].enabled && d.cm.relevant) {
         const OvWin& p = g_ov[OVP_COUNTER];
@@ -7687,7 +7674,6 @@ static void ov_paint(int id) {
     else if (id == OVP_LAST_MY || id == OVP_LAST_OPP) ov_paint_last(gfx, p, w / k, h / k, g_ov_data, id == OVP_LAST_OPP, k);
     else if (id == OVP_UPGRADE) ov_paint_upgrade(gfx, p, w / k, h / k, g_ov_data, k, false);
     else if (id == OVP_GRAVE_MY || id == OVP_GRAVE_OPP) ov_paint_grave(gfx, p, w / k, h / k, g_ov_data, id == OVP_GRAVE_OPP, k);
-    else if (id == OVP_INTEL) ov_paint_intel(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_COUNTER) ov_paint_counter(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_DRAFT) ov_paint_draft(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
@@ -7715,7 +7701,7 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
 static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"fat_my", L"fat_opp",
                                           L"uprising", L"d73_my", L"d73_opp", L"last_my", L"last_opp", L"upgrade",
-                                          L"grave_my", L"grave_opp", L"intel", L"counter", L"draft", L"detail"};
+                                          L"grave_my", L"grave_opp", L"counter", L"draft", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);
@@ -7733,6 +7719,7 @@ static void ov_save() {
         WritePrivateProfileStringW(L"overlay", key.c_str(), buf, f.c_str());
     }
     WritePrivateProfileStringW(L"overlay", L"counter_exclude", g_cm_exclude.load() ? L"1" : L"0", f.c_str());
+    WritePrivateProfileStringW(L"overlay", L"opp_intel", g_opp_intel.load() ? L"1" : L"0", f.c_str());
 }
 static void ov_load() {
     if (g_live_dir.empty()) return;
@@ -7755,6 +7742,7 @@ static void ov_load() {
         if (swscanf_s(buf, L"%d %d", &e, &m) == 2) { g_ov[i].enabled = e != 0; g_ov[i].minimized = m != 0; }
     }
     g_cm_exclude.store(GetPrivateProfileIntW(L"overlay", L"counter_exclude", 1, f.c_str()) != 0);
+    g_opp_intel.store(GetPrivateProfileIntW(L"overlay", L"opp_intel", 1, f.c_str()) != 0);
 }
 
 // ---- 跟随游戏窗口
@@ -7933,7 +7921,7 @@ struct OvCat { const wchar_t* name; std::vector<int> ids; };
 static const OvCat kOvCats[] = {
     {L"卡牌计数", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP, OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP,
                   OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE}},
-    {L"牌库、手牌与坟场", {OVP_HAND, OVP_MY, OVP_OPP, OVP_INTEL, OVP_COUNTER, OVP_GRAVE_MY, OVP_GRAVE_OPP}},
+    {L"牌库、手牌与坟场", {OVP_HAND, OVP_MY, OVP_OPP, OVP_COUNTER, OVP_GRAVE_MY, OVP_GRAVE_OPP}},
     {L"竞技场", {OVP_DRAFT}},
     {L"卡牌详情", {OVP_DETAIL}},
 };
@@ -7971,7 +7959,6 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
         {L"乌拉尔类卡牌", L"手里有乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾时出现：我方场上单位会随机变成哪些单位"},
         {L"坟场 · 我方", L"打出的指令 / 反制、阵亡、弃置、移出对局的牌（按费用、合并计数、标来源），生效中的持续效果"},
         {L"坟场 · 对方", L"对方的坟场：只列公开过的牌；对方仍在生效的持续效果"},
-        {L"对方牌库情报", L"我方巨人计算机 / 直布罗陀巨岩看到的对方卡组里的牌；有情报时出现"},
         {L"可能的反制", L"我方回合：对方手里可能有、剩余指挥点够触发的反制（含减费）；对方有反制国家时出现"},
         {L"选牌提示", L"竞技场选牌时附在每张候选卡上方：“方案名：分数”，每个启用的方案一行；选总部时给国家评分"},
         {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后不再弹出"},
@@ -8058,6 +8045,17 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
             }
             ry += 2;
         }
+        if (i == OVP_OPP) {                      // 次级开关：缩进的一行，牌库窗末尾是否列出牌库情报
+            const float SH = 48;
+            Gdiplus::RectF q(RX + 28, ry, RW - 28, SH);
+            ry += SH + 6;
+            fill_round(gfx, q, 12, with_alpha(ui::SURFACE, 0x50));
+            stroke_round(gfx, q, 12, ui::HAIR);
+            text(gfx, L"牌库情报", Gdiplus::RectF(q.X + 14, q.Y + 4, q.Width - 90, 20), 12.5f, p.enabled ? ui::HEAD : ui::SMALL, true);
+            text(gfx, L"我方巨人计算机 / 直布罗陀巨岩看到的对方卡组里的牌，列在对方牌库窗末尾",
+                 Gdiplus::RectF(q.X + 14, q.Y + 25, q.Width - 90, 18), 10.5f, ui::SUB);
+            draw_switch(gfx, Gdiplus::RectF(q.X + q.Width - 58, q.Y + SH / 2 - 12, 44, 24), g_opp_intel.load(), BTN_OPP_INTEL);
+        }
         if (i == OVP_COUNTER) {                  // 次级开关：缩进的一行，标“实验性功能”
             const float SH = 48;
             Gdiplus::RectF q(RX + 28, ry, RW - 28, SH);
@@ -8103,6 +8101,8 @@ static bool overlay_page_button(int btn) {
         return true;
     } else if (btn == BTN_CM_EXCLUDE) {
         g_cm_exclude.store(!g_cm_exclude.load());
+    } else if (btn == BTN_OPP_INTEL) {
+        g_opp_intel.store(!g_opp_intel.load());
     } else if (btn >= BTN_DRAFT_SET0 && btn < BTN_AR_NAT0) {   // 选牌提示：启用 / 停用一个评分方案（启用的排在最后一列）
         const int k = btn - BTN_DRAFT_SET0;
         if (k > (int)g_arena_sets.size()) return false;
@@ -8236,7 +8236,7 @@ static void overlay_create(HINSTANCE inst) {
                                        L"KARDS 记牌器 · 七十三联队（我方）", L"KARDS 记牌器 · 七十三联队（对方）",
                                        L"KARDS 记牌器 · 上一个阵亡（我方）", L"KARDS 记牌器 · 上一个阵亡（对方）",
                                        L"KARDS 记牌器 · 乌拉尔类卡牌", L"KARDS 记牌器 · 坟场（我方）", L"KARDS 记牌器 · 坟场（对方）",
-                                       L"KARDS 记牌器 · 对方牌库情报", L"KARDS 记牌器 · 卡牌详情"};
+                                       L"KARDS 记牌器 · 可能的反制", L"KARDS 记牌器 · 选牌提示", L"KARDS 记牌器 · 卡牌详情"};
     for (int i = 0; i < OVP_COUNT; ++i)
         g_ov[i].hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                                        wc.lpszClassName, names[i], WS_POPUP, 0, 0, 1, 1,
@@ -9899,14 +9899,15 @@ int wmain(int argc, wchar_t** argv) {
                 step(); step();
                 const auto* bz = row("card_event_blitzkrieg");
                 const auto* as = row("card_event_air_superiority");
-                check(bz && bz->n == 2 && bz->turn == 4 && bz->src == "card_event_colossus" && as && as->n == 1,
-                      "intel: colossus copies -> opp deck had 2x blitzkrieg, 1x air superiority (turn 4)");
-                // 对方之后打出一张当时在库的闪击战 → 扣一张
+                check(bz && bz->n == 1 && bz->copies == 2 && bz->turn == 4 && bz->src == "card_event_colossus" && as && as->n == 1
+                      && as->copies == 1,
+                      "intel: colossus copies may repeat -> 2 blitzkrieg copies only mean >= 1 in opp deck (turn 4)");
+                // 对方之后打出一张当时在库的闪击战 → 那张可能就是被复制的，不再算
                 q.deck_ids_right.erase(q.deck_ids_right.begin() + 5);
                 q.zones[1][LOC_GRAVE].push_back({105, "card_event_blitzkrieg", 0, true});
                 step();
-                bz = row("card_event_blitzkrieg");
-                check(bz && bz->n == 1, "intel: opp plays one blitzkrieg that was in deck -> 1 left");
+                check(!row("card_event_blitzkrieg") && row("card_event_air_superiority"),
+                      "intel: opp plays a blitzkrieg that was in deck -> blitzkrieg intel gone, others kept");
                 // 对方打出巨人计算机（复制我方卡组洗入对方卡组）：我方卡组里的牌不是情报
                 q.turn = 5;
                 step();
@@ -12412,7 +12413,7 @@ int wmain(int argc, wchar_t** argv) {
                 if ((w == OVP_UPRISING && !g_ov_data.up.relevant) || (w == OVP_D73_MY && !g_ov_data.dr[0].relevant)
                     || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant) || (w == OVP_LAST_MY && !g_ov_data.last[0].relevant)
                     || (w == OVP_LAST_OPP && !g_ov_data.last[1].relevant) || (w == OVP_UPGRADE && !g_ov_data.upg.relevant)
-                    || (w == OVP_INTEL && g_ov_data.intel_n == 0) || (w == OVP_COUNTER && !g_ov_data.cm.relevant)
+                    || (w == OVP_COUNTER && !g_ov_data.cm.relevant)
                     || w == OVP_DRAFT) {   // 只在相关时显示的窗（选牌提示只在不在对局时）
                     styles = styles && !IsWindowVisible(p.hwnd);
                     continue;
@@ -12449,14 +12450,15 @@ int wmain(int argc, wchar_t** argv) {
                       && go.rc.right <= od.rc.left && go.rc.top >= lo.rc.bottom && go.rc.bottom <= G.bottom,
                       "grave: own windows (mine / opp) at the bottom of each column, fit on screen");
                 check(!g_ov_data.grave[0].auras.empty() && !g_ov_data.grave[1].auras.empty(), "grave: active auras listed (demo)");
-                const OvWin& it = g_ov[OVP_INTEL];
-                check(g_ov_data.intel_n > 0 && it.shown && it.rc.right <= od.rc.left && it.rc.top >= lo.rc.bottom
-                      && go.rc.top >= it.rc.bottom && it.rc.bottom <= G.bottom,
-                      "opp deck intel: own window in the opp column, between last-dead and grave");
+                auto has_sec = [](const std::vector<OvRow>& rows, const wchar_t* t) {
+                    for (const auto& r : rows) if (r.kind == OvRow::SECTION && r.name == t) return true;
+                    return false;
+                };
+                check(has_sec(g_ov_data.opp_rows, L"牌库情报 · 曾在对方牌库"), "opp deck intel: a section inside the opp deck window");
                 const OvWin& cm = g_ov[OVP_COUNTER];
-                check(g_ov_data.cm.relevant && cm.shown && cm.rc.left == it.rc.left && cm.rc.top >= it.rc.bottom
+                check(g_ov_data.cm.relevant && cm.shown && cm.rc.right <= od.rc.left && cm.rc.top >= lo.rc.bottom
                       && go.rc.top >= cm.rc.bottom && cm.rc.bottom <= G.bottom,
-                      "counter hint: own window in the opp column, under the intel window, above the grave");
+                      "counter hint: own window in the opp column, under last-dead, above the grave");
             }
             const LONG margin = lround(ov::SIDE_MARGIN * k);
             check(std::abs(my.rc.left - G.left - margin) <= 1 && H(my.rc) < H(G), "my deck: floating window, default at left");
@@ -12577,8 +12579,12 @@ int wmain(int argc, wchar_t** argv) {
                 click_at(OVP_HAND, r, true);
                 check(!det.shown && g_ov_detail.empty(), "click the same slot again -> detail closed");
             } else check(false, "hand strip has clickable slots");
-            if (!opp.clicks.empty()) {
-                click_at(OVP_OPP, opp.clicks.back().rc, false);
+            const OvClick* gen_click = nullptr;     // 衍生入库里卡名未知的那行（点开的是来源卡，详情里列出可能的卡牌）
+            for (const auto& r : g_ov_data.opp_rows)
+                if (!r.click.empty())
+                    for (const auto& c : opp.clicks) if (c.item.card == r.click) { gen_click = &c; break; }
+            if (gen_click) {
+                click_at(OVP_OPP, gen_click->rc, false);
                 check(det.shown && det.rc.right <= opp.rc.left, "click opp deck row -> detail left of the window");
                 const OvClick* cand = nullptr;
                 for (const auto& c : det.clicks) if (c.btn == OVB_NONE) { cand = &c; break; }
