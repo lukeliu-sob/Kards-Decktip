@@ -8268,7 +8268,7 @@ static std::wstring g_ar_name_buf;
 struct ArEdit { int field = AF_NONE, row = -1; std::wstring buf; };
 static ArEdit g_ar_edit;
 static std::string g_ar_sel;                        // 选中的卡（内部名）
-static int g_ar_nation = 0, g_ar_rarity = 0;        // 筛选：0 = 全部；国家 1..10 / 稀有度 1..4
+static int g_ar_nation = 0, g_ar_rarity = 0;        // 筛选：0 = 全部；国家 1..10 / 稀有度 1..4，5 = 总部（国家评分行）
 static int g_ar_rated = 0;                          // 筛选：0 全部 1 已评分 2 未评分
 static std::wstring g_ar_search;
 static std::vector<std::string> g_ar_list;          // 当前筛选结果（每帧重建），上一张 / 下一张用
@@ -8378,7 +8378,7 @@ static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplu
     std::vector<const ArCard*> shown;
     for (const auto& c : cards) {
         if (g_ar_nation && !(c.nations & (1 << g_ar_nation))) continue;
-        if (g_ar_rarity && c.rarity != g_ar_rarity) continue;
+        if (g_ar_rarity == 5 ? !arena_is_nation(c.id) : g_ar_rarity && c.rarity != g_ar_rarity) continue;
         const bool rated = g_arena.count(c.id) != 0;
         if ((g_ar_rated == 1 && !rated) || (g_ar_rated == 2 && rated)) continue;
         if (!needle.empty() && c.key.find(needle) == std::wstring::npos) continue;
@@ -8409,7 +8409,7 @@ static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplu
         };
         for (int n = 0; n <= 10; ++n) flow(kNationZh[n], g_ar_nation == n, BTN_AR_NAT0 + n);
         x = in.X; y += 34;
-        for (int r = 0; r <= 4; ++r) flow(r ? kRarityZh[r] : L"全部稀有度", g_ar_rarity == r, BTN_AR_RAR0 + r);
+        for (int r = 0; r <= 5; ++r) flow(r == 5 ? L"总部" : r ? kRarityZh[r] : L"全部稀有度", g_ar_rarity == r, BTN_AR_RAR0 + r);
         x = in.X; y += 32;
         static const wchar_t* kRated[3] = {L"评分：全部", L"已评分", L"未评分"};
         for (int r = 0; r <= 2; ++r) flow(kRated[r], g_ar_rated == r, BTN_AR_RATED0 + r);
@@ -8917,7 +8917,7 @@ static bool arena_page_button(HWND hwnd, int btn) {
         return true;
     }
     if (btn >= BTN_AR_NAT0 && btn <= BTN_AR_NAT0 + 10) { g_ar_nation = btn - BTN_AR_NAT0; g_scroll[PNL_ARENA].off = 0; return true; }
-    if (btn >= BTN_AR_RAR0 && btn <= BTN_AR_RAR0 + 4) { g_ar_rarity = btn - BTN_AR_RAR0; g_scroll[PNL_ARENA].off = 0; return true; }
+    if (btn >= BTN_AR_RAR0 && btn <= BTN_AR_RAR0 + 5) { g_ar_rarity = btn - BTN_AR_RAR0; g_scroll[PNL_ARENA].off = 0; return true; }
     if (btn >= BTN_AR_RATED0 && btn <= BTN_AR_RATED0 + 2) { g_ar_rated = btn - BTN_AR_RATED0; g_scroll[PNL_ARENA].off = 0; return true; }
     if (btn == BTN_AR_SEARCH) { if (g_ar_edit.field != AF_SEARCH) ar_begin(AF_SEARCH, -1); return true; }
     if (btn == BTN_AR_SEARCH_CLR) { g_ar_search.clear(); g_ar_edit = ArEdit(); g_scroll[PNL_ARENA].off = 0; return true; }
@@ -12191,6 +12191,9 @@ int wmain(int argc, wchar_t** argv) {
             type(L"\b\b9"); key(VK_RETURN);
             check(rg()[1].hi == 4 && g_arena_msg_err, "standard card: 9 copies clamped to 4, user told why");
             check(press(BTN_AR_DEL0 + 1) && rg().size() == 1 && rg()[0].rating == 7.5, "delete a range");
+            check(press(BTN_AR_RAR0 + 5) && g_ar_list.size() == 10
+                  && std::all_of(g_ar_list.begin(), g_ar_list.end(), [](const std::string& id) { return arena_is_nation(id); }),
+                  "filter: HQ shows only the 10 nation rows");
             press(BTN_AR_RAR0);                                       // 去掉稀有度筛选
             {
                 const size_t k0 = (size_t)(std::find(g_ar_list.begin(), g_ar_list.end(), first) - g_ar_list.begin());
