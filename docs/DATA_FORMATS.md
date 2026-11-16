@@ -114,6 +114,16 @@
 `{"card_location_stalingrad": 4, ...}`：总部卡内部名 → EFactionEnum。由 `tools/extract_hq_nations.py` 从 `--dump-card-data` 的导出
 （`classes[*].card.faction`）生成（`card_details.json` 里总部卡没有国家）。→ `kHqNations[]`（`hq_nation_of`），竞技场选牌提示在选总部那一轮按它取国家评分。
 
+### `import_ids.json` — 卡组代码标识
+
+`{"card_unit_13e_dragons": "rV", ...}`：游戏内部名 → 2 字符 `import_id`（全库唯一，平衡补丁不变）。由 `tools/extract_import_ids.py`
+从仓库外的 kards 卡牌库（`../kards/data/cards.db`：`card_rotation.game_id` → `cards.card_id` → `cards.import_id`，对不上的去掉
+`card_unit_` / `card_event_` 前缀直查 `card_id`）生成；总部卡没有。→ `kImportIds[]`（`import_id_of`）。
+
+卡组代码（`deck_code`，对局记录页“复制代码”）与游戏内“复制卡组”同格式：`%%{主国}{盟国}|{1 张};{2 张};{3 张};{4 张}`——
+每组是该张数的卡的 `import_id` 直接拼接，空组也保留分号；国家是 1 位数字，等于 EFactionEnum（德 1 英 2 日 3 苏 4 美 5 法 6 意 7
+波 8 芬 9），澳新写 `a`；不含总部（39 张）。有卡查不到代码时不复制。
+
 ### `draft_pool.json` — 竞技场卡池
 
 ```json
@@ -241,12 +251,15 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 ### `matches/<开始时间>.jsonl`（`MatchRecorder`，`--no-record` 关闭）
 
 每行一个事件对象，以 `MatchRecorder::head` 写出的 `{"type":"…","t":<距开局秒数，两位小数>,"turn":N` 开头。事件类型：
-`header` / `turn` / `move` / `mulligan`（我方调度汇总）/ `action`（动作流里的玩家操作）/ `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `footer`，
+`header` / `turn` / `move` / `mulligan`（我方调度汇总）/ `action`（动作流里的玩家操作）/ `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `opp_deck`（对局结束后的对方完整卡组）/ `footer`，
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。对局记录页（`hist_parse`）读这些文件：列表信息取 `header` / `footer` / `action` 的 end_match，
-卡组取 `header` 与各事件里的卡牌，详细记录按事件整理；解析不了的行跳过，没有 `footer` 的也能打开。
+卡组取 `header` 与各事件里的卡牌（有 `opp_deck` 时对方卡组取它），详细记录按事件整理、按完整回合（`hist_round`：游戏回合 1、2 → 第 1 回合）分组；解析不了的行跳过，没有 `footer` 的也能打开。
 
 `header.schema`：1 = 没有 `action` 事件；2（现在）= 加了 `action` / `mulligan` 事件、`attack.by` 多了 `action`、`gap.kind`
 （disconnect / action_index；schema 1 的 `gap` 没有 `kind`，都是断开）、`footer.actions`。
+之后（schema 不变）加了：`header.pid` / `header.match_key`（十六进制字符串，对局对象地址）——记牌器重启时 `MatchRecorder::try_resume`
+在最近 8 个文件里找同一进程、同一局、同一方的记录接着写（去掉非 finished 的 footer、截掉崩溃时写了一半的行，写 `gap` kind restart）；
+没有这两个字段的旧记录不会被接续。同一秒开始的两局文件名加 `-2`、`-3` 区分。
 
 ### `arena/<方案名>.json`（竞技场评分方案，`arena_save` / `arena_open_set`；导入 / 导出同一格式）
 

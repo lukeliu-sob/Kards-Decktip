@@ -72,6 +72,7 @@ if(Python3_FOUND)
                 ${APP_DIR}/data/card_aliases.json
                 ${APP_DIR}/data/draft_pool.json
                 ${APP_DIR}/data/hq_nations.json
+                ${APP_DIR}/data/import_ids.json
         WORKING_DIRECTORY ${APP_DIR}
         COMMENT "gen_data_inc.py: data/*.json -> card_titles.inc, card_details.inc"
         VERBATIM)

@@ -60,6 +60,7 @@ UNIT_POOL_JSON = os.path.join(HERE, "data", "unit_pool.json")
 ALIASES_JSON = os.path.join(HERE, "data", "card_aliases.json")
 DRAFT_POOL_JSON = os.path.join(HERE, "data", "draft_pool.json")
 HQ_NATIONS_JSON = os.path.join(HERE, "data", "hq_nations.json")
+IMPORT_IDS_JSON = os.path.join(HERE, "data", "import_ids.json")
 DST_DETAILS = os.path.join(HERE, "card_details.inc")
 
 
@@ -226,6 +227,16 @@ def gen_details() -> None:
         L.append('{"", 0},')
     L.append("};")
     L.append("inline constexpr size_t kHqNationsCount = %d;" % len(hq))
+    # 卡组代码标识（tools/extract_import_ids.py 由 kards 卡牌库生成）：游戏内部名 → 2 字符 import_id；按 id 排序（二分查找）
+    imp = json.load(open(IMPORT_IDS_JSON, encoding="utf-8")) if os.path.isfile(IMPORT_IDS_JSON) else {}
+    L.append("struct ImportId { const char* id; const char* code; };")
+    L.append("inline constexpr ImportId kImportIds[] = {")
+    for k in sorted(imp):
+        L.append("{%s, %s}," % (c_str(k), c_str(imp[k])))
+    if not imp:
+        L.append('{"", ""},')
+    L.append("};")
+    L.append("inline constexpr size_t kImportIdsCount = %d;" % len(imp))
     with open(DST_DETAILS, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     print("details:", len(details), "generators:", len(gens), "->", DST_DETAILS)

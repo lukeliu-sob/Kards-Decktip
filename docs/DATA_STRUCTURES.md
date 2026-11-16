@@ -36,6 +36,8 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `< 1000`：开局套牌（含总部卡）。
 - `>= 1000`：局内生成，`id = 生成回合 × 1000 + 本回合序号`，双方共用计数（`id_generated` / `id_gen_turn` / `id_gen_seq`）。
   生成回合 ≠ 打出回合：早先生成、之后才打出的牌按打出时的回合算。
+- 回合：本文档、代码与记录文件里的 `turn` 都是**游戏回合计数**（每方行动一次加 1）；界面显示一律换算成完整回合 `turn_round(turn)`
+  （游戏回合 1、2 → 第 1 回合，0 = 开局前），见 CLAUDE.md“约束”。
 - id 本身不含卡名，所以对方隐藏区的 id 可以向下游传递（用于跨帧识别）；**卡名**才是需要隔离的信息。
 
 ### 卡名
@@ -115,6 +117,8 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `placed[左右下标]`：`id → PlacedRec{id, name, end, turn, name_ok}`，效果放到牌库端部的牌。`name` 只在玩家本来就知道时非空；
   `name_ok` = 玩家知道是哪张（那一帧卡牌表里还没有卡名时，之后几帧补上）。
 - `shuffled[左右下标]`：洗入（新出现在中段）或洗牌后失去位置的置顶牌。
+- `start_names[左右下标]`：开局套牌（id < 1000，不含总部）id → 首次读到的卡名，逐帧累积（被转换掉的原卡之后读不到也留着）。
+  含隐藏信息，只给 `make_tracker_view` 在对局结束后汇总 `opp_decklist`。
 - 内部：`prev[]`（上一帧序列）、`ever`、`pub_prev`（上一帧公开区 id）、`original`（开局已存在的 id，起手换牌不算洗入）、
   `first_seen` / `off_deck`（id 首次出现的帧 / 在牌库以外出现过）：新生成的牌可能比 `DeckCardIDs` 早一两帧出现在卡牌表的牌库区，
   只在牌库区出现过、3 帧内才出现的 id 仍算新牌（卡名可见）。
@@ -141,6 +145,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `visible_names` | 玩家看得到的 id → 卡名（双方公开区 + 我方全部） |
 | `opp_spawn_sig` | 对方公开区牌 id → `spawnCardChosen` 哈希 |
 | `opp_weather` | 对方手牌里的天气牌 id → 系别 `WX_*`（不含卡名 / 费用档） |
+| `opp_decklist` | 对方完整开局卡组（卡名 → 张数，不含总部 / 生成牌）：只在 `raw.finished`（对局结束，游戏可复制对方卡组）时给出，取 `DeckWatch.start_names` + 本帧；对局进行中恒为空。`MatchRecorder` 据此写 `opp_deck` 事件 |
 | `actions` | 过滤后的动作流（`ViewAction`，`filter_actions`）：`type` 完整名（对方的缩写已展开）、`side`（0 我 / 1 对 / -1 未知，按玩家 id）、`turn`（本条及之前的 `XActionStartOfTurn` 条数）、`args`（按类型解释的参数：card / slot / target / attacker / selected / choice（只有我方）/ side / reason / winner_side / player，值为原文字；卡牌代码与计时键不带出）、`subs`（我方操作的子动作；本条 `cardID` 不是玩家看得到的牌时，`card*` 键里的 `card_…` 卡名与 `customName*` / `customJson` 清空） |
 
 ## 3. 卡牌数据（`.inc`，见 DATA_FORMATS.md 第 2 节）
@@ -211,6 +216,9 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - 输出：`dir` 非空时写 `dir/<开始时间>.jsonl`；`capture` 非空时把每行追加到该 vector（自检用）。`enabled = false`（`--no-record`）不写。
 - 换局 / 去抖 / 调度 / 费用推算 / 反击推断的状态都是成员变量（`missing`、`votes`、`hq_*`、`attacked_*`、`inferred_turn` …），
   事件定义与排序规则见根目录 README“对局记录”。
+- 重启接续（`try_resume`，`begin` 里调用）：返回 0 没有可接续的 / 1 已打开原文件 / 2 这一局已正常结束（`closed`）。接续时恢复
+  `start_ms`（header 的 `start_unix_ms`，`t` 继续按原开局算）、`last_turn`（文件里最后的 `turn` 事件）、`hq_total`、`mull_stage`、`opp_deck_out`，
+  已写过的动作 / 日志条目在 `act_out` / `log_seen` 里标 `RESUMED`（第一次再见到时只记签名、不重写）；不再写 header。
 - 动作流：`act_out`（已输出的动作 idx → 签名，子动作补上后 revised 再输出）、`act_pre`（开始记录时已有的动作）、`act_gap`（已报过序号缺口的）、
   `act_attack_seen`；攻击去重 `act_attacks` / `frame_attacks`：键 (回合, 攻击者)，值为一边记下、另一边还没认领的次数。
   `action_attacks(v)` 在 `battle_events` 之前（动作流先认领攻击），`action_events(v)` 在牌区比对之后（卡名取最新的 `state`）。

@@ -76,6 +76,9 @@ assets/db/cards.db + ../../kards-reverse（仓库外）
 assets/arena_pool.json（竞技场卡池名单，中文卡名 + 内部名）+ 上面的 card_data.json
    └─ python app_cpp/tools/extract_hq_nations.py      （一次性，结果已提交；在 --dump-card-data 之后）
         → data/hq_nations.json（总部卡 → 国家，竞技场选牌提示的国家评分用）
+../kards/data/cards.db（仓库外，kards 卡牌库：card_rotation.game_id → cards.import_id）
+   └─ python app_cpp/tools/extract_import_ids.py     （新扩展上线后重跑，结果已提交）
+        → data/import_ids.json（游戏内部名 → 2 字符卡组代码标识，对局记录页“复制代码”用；格式见 DATA_FORMATS.md）
    └─ python app_cpp/tools/build_draft_pool.py [--from-game app_cpp/live/draft_pool_game.json]
                                                      （卡池更新时运行，结果已提交；--from-game 先按游戏导出重写 arena_pool.json；对不上时报错不写）
         → data/draft_pool.json（按内部名；游戏里核对用 KardsTip.exe --diag-draft-pool）
@@ -112,6 +115,13 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 
 - 只读内存，不调用游戏函数（`kProfiles` 里的 ProcessEvent RVA 等仅为记录）。
 - 不得把玩家看不到的信息带出读取层：开发 / 随机 / 多选一得到的牌不泄露具体卡名，从隐藏区置顶的牌只显示“未知卡牌”+ 位置。
+- 对方完整卡组只在对局结束（`Snapshot.finished`，游戏此时可复制对方卡组）后由 `make_tracker_view` 给出（`TrackerView.opp_decklist`，
+  来源 `DeckWatch.start_names`）；对局进行中不得进入任何输出（界面、`snapshot.json`、对局记录——`opp_deck` 事件只在结束后写）。
+- 回合显示：界面（主窗口、悬浮窗、对局记录页）上的回合数一律按**完整回合**——双方各行动一次算一个回合，用 `turn_round(游戏回合)`
+  换算（游戏回合 1、2 → 第 1 回合）。`Snapshot.turn`、各结构体里的 `turn`、对局记录文件里的 `turn` 都保持游戏回合计数，只在显示时换算；
+  新增显示回合的地方不要直接输出游戏回合。窄徽标写“T<回合>”，有空间时写“第 N 回合”。
+- 界面文字只讲功能：页面说明、悬停提示、状态与提示信息不写技术实现细节（进程号、刷新间隔、文件路径 / 文件名、内部字段名、
+  卡牌 id 编码、判定 / 推断原理、命令行参数、开发文档路径等）；这些写进 README / docs。判断结果不确定时写“推测 / 可能不准”即可，不解释怎么推的。
 - `LocalPlayerSide == NotAvailable`（不在对局）时不显示任何牌；不要遍历全部 `BaseCardObject`（菜单里有大量残留实例）。
 - 只有 `DeckWatch` 和 `make_tracker_view` 可以读原始 `Snapshot`；`Snapshot.ally_faction`、`damage` 等过滤后仍留在 `TrackerView.s` 里的字段含隐藏信息，用前先判断可见性。
 - side 下标有四套编码（ESideEnum 1/2、左右下标 0/1、`local_side`、我 / 对方），`zones[1]` 不一定是对方——用 `v.mine` / `v.opp`。见 `docs/DATA_STRUCTURES.md` 第 0 节。
