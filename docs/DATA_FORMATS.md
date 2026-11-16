@@ -242,7 +242,8 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 
 每行一个事件对象，以 `MatchRecorder::head` 写出的 `{"type":"…","t":<距开局秒数，两位小数>,"turn":N` 开头。事件类型：
 `header` / `turn` / `move` / `mulligan`（我方调度汇总）/ `action`（动作流里的玩家操作）/ `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `footer`，
-各字段含义见根目录 README“对局记录”。信息范围与界面相同。
+各字段含义见根目录 README“对局记录”。信息范围与界面相同。对局记录页（`hist_parse`）读这些文件：列表信息取 `header` / `footer` / `action` 的 end_match，
+卡组取 `header` 与各事件里的卡牌，详细记录按事件整理；解析不了的行跳过，没有 `footer` 的也能打开。
 
 `header.schema`：1 = 没有 `action` 事件；2（现在）= 加了 `action` / `mulligan` 事件、`attack.by` 多了 `action`、`gap.kind`
 （disconnect / action_index；schema 1 的 `gap` 没有 `kind`，都是断开）、`footer.actions`。
