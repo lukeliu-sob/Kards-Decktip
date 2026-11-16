@@ -81,9 +81,12 @@ else()
 endif()
 
 # ---- 可执行文件
+# app_cpp/src/*.hpp 由 main.cpp 按顺序 #include（单翻译单元），列在这里只为 IDE 浏览；依赖由 /showIncludes 跟踪
+file(GLOB APP_SRC_PARTS CONFIGURE_DEPENDS ${APP_DIR}/src/*.hpp)
 add_executable(KardsTip WIN32
     ${APP_DIR}/main.cpp
     ${APP_DIR}/reader.hpp
+    ${APP_SRC_PARTS}
     ${DATA_INC}
     ${GEN_DIR}/app_version.h)
 # 显式依赖：Ninja 从 /showIncludes 记录的是相对路径，与上面自定义命令的绝对路径输出不是同一节点，
