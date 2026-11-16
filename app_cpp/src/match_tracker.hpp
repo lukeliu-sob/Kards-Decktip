@@ -337,6 +337,11 @@ struct MatchTracker {
     std::vector<DeadUnit> dead;                  // 消灭顺序
     std::set<int32_t> dead_ids[2];
     int attach_turn = -1;                        // 接入第一帧的回合
+    // 对方场上隐蔽中的单位（B-061，track_covert）：id → {首次见到它隐蔽在场上的游戏回合（-1 = 接入第一帧就已在场）,
+    // 连续不在的帧数}。卡名在隔离层已抹掉，这里只有 id / 位置
+    struct CovertRec { int since = -1; int miss = 0; };
+    std::map<int32_t, CovertRec> covert;
+    static const int COVERT_MISS_FRAMES = 4;     // 约 1 秒不在场上 / 已揭示才去掉（不稳定帧里可能暂时读不到）
     std::map<int32_t, std::vector<DrGrant>> dr_grants;   // 单位 id → 获得过的亡计（离场回到手牌 / 牌库时重置）
     std::set<int32_t> dr_stripped;               // 失去亡计的单位（战争财）
     std::set<int32_t> dr_board_prev;             // 上一帧场上的 id
@@ -380,7 +385,7 @@ struct MatchTracker {
         loc_prev.clear(); ever_seen.clear(); conv_leave.clear(); conv_born.clear(); conv.clear(); converted_from.clear(); conv_log_done.clear();
         my_src.clear(); my_gen_first.clear();
         reserve_mode = false; reserve_evidence.clear(); g_reserve_mode.store(false);
-        dead.clear(); dead_ids[0].clear(); dead_ids[1].clear(); attach_turn = -1;
+        dead.clear(); dead_ids[0].clear(); dead_ids[1].clear(); attach_turn = -1; covert.clear();
         dr_grants.clear(); dr_stripped.clear(); dr_board_prev.clear(); dr_pending.clear();
         dr_unresolved.clear(); dr_gen_zero.clear();
         ops_prev.clear(); ops.clear(); ops_unsure.clear();
@@ -1398,6 +1403,21 @@ struct MatchTracker {
         return ORIGIN_DECK;                                       // 小号 id 只可能是开局套牌（中途接入也精确）
     }
 
+    // 对方场上隐蔽中的单位：第一次见到时记下回合，离场或揭示（covert_hidden 不再成立）COVERT_MISS_FRAMES 帧后去掉
+    template <class F> void track_covert(const TrackerView& v, F act_turn) {
+        const Snapshot& s = v.s;
+        std::set<int32_t> now;
+        for (int l : {LOC_HQ, LOC_FRONT})
+            for (const auto& c : s.zones[v.opp][l])
+                if (covert_hidden(c)) {
+                    now.insert(c.id);
+                    auto it = covert.find(c.id);
+                    if (it == covert.end()) covert[c.id] = {frame <= 1 ? -1 : act_turn(c.id), 0};
+                    else it->second.miss = 0;
+                }
+        for (auto it = covert.begin(); it != covert.end();)
+            it = !now.count(it->first) && ++it->second.miss >= COVERT_MISS_FRAMES ? covert.erase(it) : std::next(it);
+    }
     void update(const TrackerView& v) {
         const Snapshot& s = v.s;
         // 换局：GameState 对象变化，或回合数倒退 / 换边 / 上局结束后又开打（MatchEdge：对象地址可能被复用）
@@ -1415,6 +1435,7 @@ struct MatchTracker {
         if (s.turn >= 0) last_turn = s.turn;
         ++frame;
         if (!v.in_match) { my_deck.clear(); my_deck_total = 0; known.clear(); return; }   // 保留上局记录直至新局
+        track_covert(v, act_turn);
 
         // 预备模式判定：我方的开局牌（套牌 + 总部，id < 1000；局内生成的牌不算）里有 reserved 的
         if (!reserve_mode) {

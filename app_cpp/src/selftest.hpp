@@ -291,6 +291,70 @@ static int run_filter_selftest() {
         check(zimm_cost() == 6 && !ut.ops_unsure.count(20), "zimmerit: operationCount from customJson wins over counting");
     }
 
+    // ---- 隐蔽（B-061）：对方场上隐蔽中的单位背面朝上——卡名 / 身材不进视图与对局记录，隐蔽窗只给位置与回合数；揭示后可见 ----
+    {
+        MatchTracker ct;
+        DeckWatch cw;
+        MatchRecorder cr; std::vector<std::string> lines; cr.capture = &lines;
+        Snapshot c1; c1.local_side = 0; c1.match_key = 0xC0; c1.turn = 2; c1.starting_side = 1;   // 我方先手：对方走偶数回合
+        c1.covert_supported = true;
+        for (int i = 0; i < 12; ++i) c1.deck_ids_right.push_back({400 + i, "", i, false});
+        c1.zones[1][LOC_HQ] = {{99, "card_location_berlin", 0, true}, {420, "card_unit_panzer_ii_a", 1, true}};
+        c1.zones[1][LOC_HAND] = {{421, "card_unit_92nd_naval_brigade", 0, false}};
+        auto stepc = [&](Snapshot& f) {
+            cw.observe(f);
+            TrackerView cv = make_tracker_view(f, TOP_FRONT, &cw);
+            ct.update(cv); cr.update(cv, ct);
+            return cv;
+        };
+        stepc(c1);
+        Snapshot c2 = c1;                             // 对方第 2 回合部署隐蔽单位（支援阵线第 2 个）
+        c2.zones[1][LOC_HAND].clear();
+        ZoneCard cv421{421, "card_unit_92nd_naval_brigade", 2, true};
+        cv421.covert = 1; cv421.max_attack = 5; cv421.max_defense = 4;
+        c2.zones[1][LOC_HQ].push_back(cv421);
+        TrackerView v2 = stepc(c2);
+        bool masked = false, leak = false;
+        for (const auto& c : v2.s.zones[1][LOC_HQ])
+            if (c.id == 421) masked = c.name.empty() && c.max_attack < 0 && c.max_defense < 0 && c.covert == 1;
+        leak |= v2.visible_names.count(421) > 0;
+        for (const auto& p : ct.opp_copies) leak |= p.id == 421 && !p.name.empty();
+        check(masked && !leak, "covert: opp unrevealed covert unit -> name / stats masked, not in visible names");
+        for (int i = 0; i < 3; ++i) stepc(c2);
+        Snapshot c3 = c2; c3.turn = 4;                // 对方第 2 回合已结束：我方第 3 回合、对方第 4 回合中
+        for (int i = 0; i < 3; ++i) stepc(c3);
+        TrackerView v3 = make_tracker_view(c3, TOP_FRONT, &cw);
+        CovertInfo ci = covert_info(v3, ct);
+        check(ci.relevant && ci.units.size() == 1 && ci.units[0].id == 421 && ci.units[0].loc == LOC_HQ
+              && ci.units[0].pos == 2 && ci.units[0].of == 2 && ci.units[0].since == 2 && ci.units[0].turns == 1 && !ci.units[0].at_least,
+              "covert: window lists position in the line and ended opp turns since deploy");
+        for (const auto& l : lines) leak |= l.find("92nd_naval") != std::string::npos;
+        check(!leak, "covert: record never names the covert unit while hidden");
+        Snapshot c4 = c3; c4.turn = 5;                // 揭示：卡名、身材可见，隐蔽窗不再列
+        c4.zones[1][LOC_HQ].back().revealed = true;
+        for (int i = 0; i < 6; ++i) stepc(c4);
+        TrackerView v4 = make_tracker_view(c4, TOP_FRONT, &cw);
+        bool named = false;
+        for (const auto& c : v4.s.zones[1][LOC_HQ]) named |= c.id == 421 && c.name == "card_unit_92nd_naval_brigade" && c.max_attack == 5;
+        bool rev_line = false;
+        for (const auto& l : lines) rev_line |= l.find("\"type\":\"reveal\"") != std::string::npos && l.find("92nd_naval") != std::string::npos
+                                                && l.find("\"where\":\"hq\"") != std::string::npos;
+        check(named && !covert_info(v4, ct).relevant && ct.covert.empty(), "covert: revealed unit shows its name, leaves the window");
+        check(rev_line, "covert: record writes a reveal event when the covert unit is revealed");
+        Snapshot c5 = c1; c5.match_key = 0xC1; c5.covert_supported = false;   // 读不到 hasCovert：不过滤、窗口不出现
+        ZoneCard nc{430, "card_unit_92nd_naval_brigade", 2, true};
+        c5.zones[1][LOC_HQ].push_back(nc);
+        TrackerView v5 = make_tracker_view(c5, TOP_FRONT);
+        bool shown5 = false;
+        for (const auto& c : v5.s.zones[1][LOC_HQ]) shown5 |= c.id == 430 && !c.name.empty();
+        check(shown5 && !covert_info(v5, ct).relevant, "covert: without hasCovert nothing is masked");
+        ZoneCard mine{440, "card_unit_92nd_naval_brigade", 1, true}; mine.covert = 1;
+        Snapshot c6 = c1; c6.zones[0][LOC_HQ] = {mine};
+        TrackerView v6 = make_tracker_view(c6, TOP_FRONT);
+        check(!v6.s.zones[0][LOC_HQ].empty() && v6.s.zones[0][LOC_HQ][0].name == "card_unit_92nd_naval_brigade",
+              "covert: my own covert unit keeps its name");
+    }
+
     // ---- 坟场：类别（打出 / 阵亡 / 弃置 / 移出）、按费用排序、合并计数、来源、持续效果；对方不认得的牌不列出 ----
     {
         MatchTracker gt;
@@ -1831,6 +1895,77 @@ static int run_filter_selftest() {
         HistMatch full = hist_parse(rec2);
         check(full.opp_full && !hm.opp_full && full.opp_total == 40 && full.opp_deck.size() == 3,
               "history: opp_deck event gives the opponent's full deck (else only revealed cards)");
+    }
+    // ---- 对局记录页：模式筛选（B-058）/ 开发与预报的选项（B-059）/ 洗入与加入（B-060）/ 出牌先于效果（B-062）/ 隐蔽单位 ----
+    {
+        auto L = [](const char* s) { return std::string(s) + "\n"; };
+        const std::string rec =
+            L("{\"type\":\"header\",\"schema\":3,\"start\":\"2026-11-16T12:57:55\",\"local_side\":\"left\",\"joined_turn\":1,\"first\":\"opp\","
+              "\"mode\":{\"selected\":2,\"reserve\":true,\"raw\":\"WBP_NUI_Playbar_C.SelectedGameMode=2\"},"
+              "\"me\":{\"hand\":[{\"id\":21,\"card\":\"card_event_baker_street_irregulars\"},{\"id\":62,\"card\":\"card_event_colossus\"}],"
+              "\"hq\":[],\"frontline\":[],\"discard\":[],\"deck\":[]},\"opp\":{\"hand_count\":4,\"deck_count\":35,\"hq\":[],\"frontline\":[],\"discard\":[]}}")
+            // 我方贝克街分队：打出 → 第一段选项（子动作）→ 选第 2 个 → 第二段选项 → 选第 1 个
+            + L("{\"type\":\"action\",\"t\":1,\"turn\":10,\"idx\":30,\"act\":\"play\",\"side\":\"me\",\"id\":21,\"card\":\"card_event_baker_street_irregulars\","
+                "\"subs\":[{\"name\":\"SelectCardToDrawPending\",\"cardBeingPlayed\":21,\"spawnCards\":\"card_unit_no1_commando;card_unit_commandos;card_unit_5th_parachute_brigade\"}]}")
+            + L("{\"type\":\"action\",\"t\":2,\"turn\":10,\"idx\":31,\"act\":\"choose\",\"side\":\"me\",\"id\":21,\"card\":\"card_event_baker_street_irregulars\",\"choice\":1,"
+                "\"subs\":[{\"name\":\"CreateNonVisualCard\",\"cardID\":10001,\"location\":\"Hand_Left\",\"side\":\"left\",\"card_type\":\"card_unit_commandos\"},"
+                "{\"name\":\"CardToDrawSelected\",\"cardID\":10001,\"instigatorID\":21},"
+                "{\"name\":\"SelectCardToDrawPending\",\"cardBeingPlayed\":21,\"spawnCards\":\"card_event_bpf;card_event_sea_patrol;card_event_observer_corps\"}]}")
+            + L("{\"type\":\"move\",\"t\":2,\"turn\":10,\"side\":\"me\",\"action\":\"created\",\"id\":10001,\"card\":\"card_unit_commandos\",\"from\":null,\"to\":\"hand\"}")
+            + L("{\"type\":\"action\",\"t\":3,\"turn\":10,\"idx\":32,\"act\":\"choose\",\"side\":\"me\",\"id\":21,\"card\":\"card_event_baker_street_irregulars\",\"choice\":0,"
+                "\"subs\":[{\"name\":\"CreateNonVisualCard\",\"cardID\":10002,\"location\":\"Hand_Left\",\"side\":\"left\",\"card_type\":\"card_event_bpf\"},"
+                "{\"name\":\"CardToDrawSelected\",\"cardID\":10002,\"instigatorID\":21}]}")
+            // 我方巨人计算机：先写出没有子动作的出牌，效果（created）随后，子动作补上后 revised
+            + L("{\"type\":\"action\",\"t\":4,\"turn\":10,\"idx\":33,\"act\":\"play\",\"side\":\"me\",\"id\":62,\"card\":\"card_event_colossus\"}")
+            + L("{\"type\":\"move\",\"t\":4,\"turn\":10,\"side\":\"me\",\"action\":\"created\",\"id\":10003,\"card\":\"card_event_duress\",\"from\":null,\"to\":\"deck\"}")
+            + L("{\"type\":\"action\",\"t\":5,\"turn\":10,\"idx\":33,\"act\":\"play\",\"side\":\"me\",\"id\":62,\"card\":\"card_event_colossus\",\"revised\":true,"
+                "\"subs\":[{\"name\":\"CreateNonVisualCard\",\"cardID\":10003,\"location\":\"Deck_Left\",\"side\":\"left\",\"card_type\":\"card_event_duress\"},"
+                "{\"name\":\"CreateNonVisualCard\",\"cardID\":10004,\"location\":\"Deck_Left\",\"side\":\"left\",\"card_type\":\"card_event_by_the_sword\"},"
+                "{\"name\":\"CreateNonVisualCard\",\"cardID\":10005,\"location\":\"Deck_Left\",\"side\":\"left\",\"card_type\":\"card_event_duress\"}]}")
+            // 对方：第 44 特混舰队预报（选项看不到）；它的天气牌入手不另列；警察辅助信使队两张衍生入库（合并）；隐蔽单位进场、之后揭示
+            + L("{\"type\":\"action\",\"t\":6,\"turn\":11,\"idx\":40,\"act\":\"choose\",\"side\":\"opp\",\"id\":34,\"card\":\"card_event_task_force_44\"}")
+            + L("{\"type\":\"opp_generated\",\"t\":6,\"turn\":11,\"update\":false,\"id\":11001,\"gen_turn\":11,\"where\":\"hand\",\"source\":\"card_event_task_force_44\",\"source_exact\":true,\"card\":null}")
+            + L("{\"type\":\"opp_generated\",\"t\":7,\"turn\":11,\"update\":false,\"id\":11002,\"gen_turn\":11,\"where\":\"deck\",\"source\":\"card_event_pams\",\"source_exact\":true,\"card\":null}")
+            + L("{\"type\":\"opp_generated\",\"t\":7,\"turn\":11,\"update\":false,\"id\":11003,\"gen_turn\":11,\"where\":\"deck\",\"source\":\"card_event_pams\",\"source_exact\":true,\"card\":null}")
+            + L("{\"type\":\"move\",\"t\":8,\"turn\":11,\"side\":\"opp\",\"action\":\"play\",\"id\":170,\"card\":null,\"from\":\"hand\",\"to\":\"hq\",\"covert\":true}")
+            + L("{\"type\":\"action\",\"t\":8,\"turn\":11,\"idx\":41,\"act\":\"play\",\"side\":\"opp\",\"id\":170}")
+            + L("{\"type\":\"reveal\",\"t\":9,\"turn\":13,\"side\":\"opp\",\"id\":170,\"card\":\"card_unit_92nd_naval_brigade\",\"where\":\"hq\",\"covert\":true}")
+            + L("{\"type\":\"footer\",\"t\":100,\"reason\":\"finished\",\"last_turn\":13,\"result\":\"win\",\"end\":\"other\"}");
+        HistMatch hm = hist_parse(rec);
+        check(hm.mode == "classic", "history: old header without mode.name -> mode from selected + reserve");
+        const HistEvent *dev1 = nullptr, *dev2 = nullptr, *opp_fc = nullptr, *fx_my = nullptr, *fx_opp = nullptr, *cov = nullptr, *rev = nullptr;
+        int play_colossus = -1, fx_my_at = -1, got_commandos = 0, opp_weather_rows = 0;
+        for (size_t i = 0; i < hm.events.size(); ++i) {
+            const HistEvent& e = hm.events[i];
+            if (e.kind == HE_CHOICE && e.side == 0) (dev1 ? dev2 : dev1) = &e;
+            if (e.kind == HE_CHOICE && e.side == 1) opp_fc = &e;
+            if (e.kind == HE_PLAY && e.card == "card_event_colossus") play_colossus = (int)i;
+            if (e.kind == HE_EFFECT && e.side == 0) { fx_my = &e; fx_my_at = (int)i; }
+            if (e.kind == HE_EFFECT && e.side == 1 && e.fx_src == "card_event_pams") fx_opp = &e;
+            if (e.kind == HE_EFFECT && e.fx_src == "card_event_task_force_44") ++opp_weather_rows;
+            if (e.line.find(L"获得") != std::wstring::npos && e.card == "card_unit_commandos") ++got_commandos;
+            if (e.kind == HE_PLAY && e.side == 1 && e.line == L"打出 隐蔽单位") cov = &e;
+            if (e.side == 1 && e.line.rfind(L"隐蔽单位被揭示", 0) == 0) rev = &e;
+        }
+        check(dev1 && dev1->cards.size() == 3 && dev1->hl == 1 && dev1->cards[1] == "card_unit_commandos"
+              && dev1->head.find(L"开发") != std::wstring::npos
+              && dev2 && dev2->cards.size() == 3 && dev2->hl == 0 && dev2->cards[0] == "card_event_bpf",
+              "history: my develop lists the options and marks the pick (two-stage develop: second options from the first pick's subs)");
+        check(got_commandos == 0, "history: the developed card is not listed again as gained");
+        check(opp_fc && opp_fc->cards.empty() && opp_fc->line.find(L"预报") != std::wstring::npos
+              && opp_fc->line.find(L"看不到") != std::wstring::npos && opp_weather_rows == 0,
+              "history: opponent's forecast -> no options / pick, its weather card not listed separately");
+        check(fx_my && fx_my->line == L"巨人计算机 将 胁迫 ×2、以剑之名 洗入 友方牌库" && play_colossus >= 0 && play_colossus < fx_my_at,
+              "history: my shuffle-in written as one line after the play (revised subs used, created moves not repeated)");
+        check(fx_opp && fx_opp->line == L"警察辅助信使队 将 未知卡牌 ×2 洗入 友方牌库",
+              "history: opponent's generated cards into its own deck merged, names stay unknown");
+        check(cov && rev && rev->line.find(L"海军步兵第 92 旅") != std::wstring::npos && cov < rev,
+              "history: covert unit played as 'covert unit', name only from the reveal on");
+        g_hist_mode = 1;                                   // kHistModes[1] = classic
+        HistMatch other; other.mode = "standard";
+        check(hist_shown(hm) && !hist_shown(other), "history: mode filter shows only the chosen mode");
+        g_hist_mode = -1;
+        check(hist_shown(other), "history: 'all' shows every mode");
     }
     // ---- 卡组代码：%%主国盟国|1 张;2 张;3 张;4 张（2 字符 import_id 拼接，澳新写 a，不含总部）----
     {

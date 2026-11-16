@@ -57,11 +57,12 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 `slot`（`locationNumber`）、`seen`（`cardSeen`）、`revealed`（`isRevealed`）、`spawner`（生成者 id，-1 = 无 / 不支持；
 当前客户端没有生成者字段，由战斗日志 `history_sources` 给局内生成的牌补上，见 MAINTENANCE.md“战斗日志”）、
 `spawn_sig`（`spawnCardChosen` 的哈希，只用来检测时机，不保留文字）、战斗数值 `max_attack` / `max_defense` / `attack_count` / `target`、
-费用 `cost` / `cost_buff`、`op_count`（`customJson` 里的 `operationCount`，豹式防磁的本局行动次数；没有这个键为 -1，`ZoneCard` 同名字段）。所有“仅反射”的字段默认 -1。
+费用 `cost` / `cost_buff`、`op_count`（`customJson` 里的 `operationCount`，豹式防磁的本局行动次数；没有这个键为 -1，`ZoneCard` 同名字段）、
+`covert`（`hasCovert`：1 / 0，-1 = 未反射到；隐蔽中 = `covert == 1` 且未 `revealed`，见 `covert_hidden`）。所有“仅反射”的字段默认 -1。
 
 ### `ZoneCard` / `Zone`
 
-`Card` 的精简拷贝，放进 `Snapshot`：`{id, name, slot, seen, revealed, spawner, spawn_sig, max_attack, max_defense, attack_count, target, cost, cost_buff}`。
+`Card` 的精简拷贝，放进 `Snapshot`：`{id, name, slot, seen, revealed, spawner, spawn_sig, max_attack, max_defense, attack_count, target, cost, cost_buff, op_count, covert}`。
 **聚合初始化按位置**：`{id, name, slot, seen}` 是常见的简写（自检、`fill_demo` 里大量使用），加字段时只能往后加并给默认值。
 `Zone = std::vector<ZoneCard>`。
 
@@ -96,7 +97,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `zones[2][8]` | [左右下标][ZONE_*]，按 slot 排序 |
 | `match_key` | GameState 对象地址，换局即变（`MatchTracker` / `DeckWatch` / `MatchRecorder` 都用它判断换局） |
 | `stable` | 连读两次一致；`false` 时下游仍会收到这一帧（`MatchRecorder` 会跳过不稳定帧） |
-| `revealed_supported`, `spawner_prop`, `spawn_chosen_supported`, `destroyed_supported`, `damage_supported` | 功能可用性（反射是否成功） |
+| `revealed_supported`, `covert_supported`, `spawner_prop`, `spawn_chosen_supported`, `destroyed_supported`, `damage_supported` | 功能可用性（反射是否成功） |
 | `winner_side`, `pregame_state`, `local_turn`, `starting_side` | 对局状态，-1 = 不支持 |
 | `main_faction[2]`, `ally_faction[2]` | EFactionEnum。**对方盟国是隐藏信息**，不要直接显示 |
 | `hq_damaged_turn[2]`, `fatigue[2]`, `destroyed[2]`, `op_kredits_spent`, `slots_lost[2]` | 战斗 / 费用字段 |
@@ -133,7 +134,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 
 | 字段 | 内容 / 不变量 |
 | --- | --- |
-| `s` | 过滤后的 `Snapshot`：对方 HAND / DECK 区、对方 ZONE ≥ 5 与 `deck_ids_<对方>` 清空；我方牌库按卡名排序、slot = -1；不在对局时所有区清空 |
+| `s` | 过滤后的 `Snapshot`：对方 HAND / DECK 区、对方 ZONE ≥ 5 与 `deck_ids_<对方>` 清空；我方牌库按卡名排序、slot = -1；不在对局时所有区清空；对方场上隐蔽中的单位（`covert_hidden`）留在 HQ / FRONT 区，但 `name` 空、`max_attack` / `max_defense` / `cost` / `spawner` = -1、`spawn_sig` = 0（`covert` / `revealed` / `slot` 保留），也不进 `visible_names` |
 | `in_match` | `local_side` 为 0 / 1 |
 | `mine`, `opp` | 左右下标 |
 | `opp_hand_count`, `opp_deck_count` | 对方张数 |
@@ -181,6 +182,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `gen_rec` / `gen_hints` | 对方局内生成、在隐藏区的牌的归因 `GenHint`（`gen_hints` 是当前仍在对方手牌 / 牌库的，最新在前） |
 | `recent_pub`, `plays`, `pub_seen_all`, `gen_vis`, `order_src`, `seen_names`, `sig_prev`, `spawn_events` | 归因用的中间状态 |
 | `reserve_mode`, `reserve_evidence` | 预备模式判定（同时写全局 `g_reserve_mode`） |
+| `covert` | 对方场上隐蔽中的单位（`track_covert`）：id → `CovertRec{since, miss}`，`since` = 首次见到的游戏回合（-1 = 接入第一帧就在场），揭示 / 离场 `COVERT_MISS_FRAMES`（4）帧后删除 |
 | `dead`, `dead_ids[2]`, `attach_turn` | 被消灭的单位 `DeadUnit{id, side(左右下标), name, turn, grants, stripped}`（来自 `Snapshot.destroyed`，`turn = -1` 为接入前；`name` 只取 `seen_names`），消灭时身上的授予亡计一并拷下 |
 | `gv_prev`, `gv_grave`, `gv_missing`, `gv_gone` | 坟场（`track_grave`，只在稳定帧更新）：上一帧每个 id 的位置 `GvLoc{side, loc, name}`（对方隐藏区的牌 `name` 取 `known_name`，不认得为空）；进弃牌区的 id → `GvRec{side, from, name, turn, frame}`（`from` = 进入前所在区，-1 未知；`turn` -1 = 接入前）；不在任何区的 id 先进 `gv_missing`，`GV_GONE_FRAMES`（4）帧后进 `gv_gone`，重新出现即删除 |
 | `intel_obs`, `intel` | 对方牌库情报（`track_intel`）：我方打出巨人计算机 / 直布罗陀巨岩的一次出牌一条观察 `IntelObs{src, turn, deck, copies}`（`deck` = 当时对方牌库的 id，`copies` = 我方复制 id → 卡名；复制按 `my_src` 认，巨人计算机只认指令，直布罗陀巨岩按 id 顺序取每次出牌的第 1 张，且须是我方在该回合打出的）。`intel` 每帧重算 `IntelRow{name, src, turn, n, exact, copies}`：巨人计算机可能重复复制同一张牌，所以同名复制不论几张都只算 1 张——`n` = 1 − 当时在库、后来认出是同名的 id 数，且不超过当时在库、现在仍在库且卡名未知的 id 数（即 `n` 只有 0 / 1，0 不列出）；同名跨观察也只算 1 张；`copies` = 仍有效的观察里一共复制到几张，只用于说明 |
@@ -214,7 +216,8 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 
 只消费 `TrackerView` + `MatchTracker`。`update(v, tr)` 每帧；`begin` 写 header，`finish(reason, tr)` 写 footer，`on_disconnect` 处理断开。
 
-- `St{side(0 我 / 1 对), loc, name, slot, atk, def, atk_count, target, cost}`：上一帧每张牌的状态，`state` 以 id 为键。
+- `St{side(0 我 / 1 对), loc, name, slot, atk, def, atk_count, target, cost, covert}`：上一帧每张牌的状态，`state` 以 id 为键；
+  `covert` = 对方场上隐蔽中的单位（由 true 变 false 且有了卡名时写 `reveal` 事件）。
   对方隐藏区的牌 `name` 恒为空，除非玩家认得。
 - 输出：`dir` 非空时写 `dir/<开始时间>.jsonl`；`capture` 非空时把每行追加到该 vector（自检用）。`enabled = false`（`--no-record`）不写。
 - 换局 / 去抖 / 调度 / 费用推算 / 反击推断的状态都是成员变量（`missing`、`votes`、`hq_*`、`attacked_*`、`inferred_turn` …），
@@ -222,9 +225,9 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - 重启接续（`try_resume`，`begin` 里调用）：返回 0 没有可接续的 / 1 已打开原文件 / 2 这一局已正常结束（`closed`）。接续时恢复
   `start_ms`（header 的 `start_unix_ms`，`t` 继续按原开局算）、`last_turn`（文件里最后的 `turn` 事件）、`hq_total`、`mull_stage`、`opp_deck_out`，
   已写过的动作 / 日志条目在 `act_out` / `log_seen` 里标 `RESUMED`（第一次再见到时只记签名、不重写）；不再写 header。
-- 动作流：`act_out`（已输出的动作 idx → 签名，子动作补上后 revised 再输出）、`act_pre`（开始记录时已有的动作）、`act_gap`（已报过序号缺口的）、
+- 动作流：`act_out`（已输出的动作 idx → 签名；新动作立即输出，子动作补上后 revised 再输出）、`act_pre`（开始记录时已有的动作）、`act_gap`（已报过序号缺口的）、
   `act_attack_seen`；攻击去重 `act_attacks` / `frame_attacks`：键 (回合, 攻击者)，值为一边记下、另一边还没认领的次数。
-  `action_attacks(v)` 在 `battle_events` 之前（动作流先认领攻击），`action_events(v)` 在牌区比对之后（卡名取最新的 `state`）。
+  `action_events(v, &cur)` 在本帧最前面（卡名取本帧的 `cur`；出牌排在它造成的牌区变化之前，B-062），`action_attacks(v)` 随后、在 `battle_events` 之前（动作流先认领攻击）。
 - 重新同步（B-052，`try_resume` 的重连分支）：常量 `RESYNC_WINDOW_S` / `RESYNC_MIN_ACTIONS` / `RESYNC_QUIET` / `RESYNC_MAX`；
   回放期状态 `resync_turn`（要追上的回合）/ `resync_quiet` / `resync_frames` / `resync_prev_turn` / `resync_prev_acts`；
   `resync_tick(v, tr)` 在回放期每帧调用，`rebase` 重设比较基准（不记牌区变化，只补新动作）。
@@ -242,7 +245,10 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - `HandSlot`（`opp_hand_slots`，按对方手牌顺序）：`{id, name, why, gen, src, turn, wx}`；`name` 空 = 未知。
 - `HandGroup`（`group_hand`）：`kind` = `HG_UNKNOWN` 未知卡牌 ×N · `HG_NAMED` 明置的卡牌（同名合并）· `HG_DERIVED` 由来源卡 A 衍生（按来源 + 天气系别合并）。
 - `OvData`（`ov_collect`）：`in_match`、`hand`、`hand_groups`、`my_rows` / `opp_rows`（`OvRow`：`SECTION` / `CARD` / `NOTE`，带 `badge` / `card` / `name` / `sub` / `right` / `count`）、
-  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 / 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）、`last[2]`（`LastDeadInfo`，0 我方 1 对方）、`upg`（`UpgradeInfo`）、`grave[2]` / `grave_rows[2]`（`GraveInfo` 与坟场窗的 `OvRow` 列表，0 我方 1 对方）。
+  `my_total`、`opp_total`、`opp_stats[2]`（未知 / 已知）、`atk` / `atk_lethal` / `fatigue` / `deck_left`（场攻 / 疲劳窗，0 我方 1 对方）、`up`（`UprisingInfo`，`uprising_info`）、`dr[2]`（`DrSummary`，0 我方 1 对方，`deathrattle_summary`）、`last[2]`（`LastDeadInfo`，0 我方 1 对方）、`upg`（`UpgradeInfo`）、`covert`（`CovertInfo`）、`grave[2]` / `grave_rows[2]`（`GraveInfo` 与坟场窗的 `OvRow` 列表，0 我方 1 对方）。
+- `CovertInfo`（`covert_info(v, tr)`）：`relevant`、`supported`（`Snapshot.covert_supported`）、`units`（`CovertUnit{id, loc, pos, of, since, turns, at_least}`：
+  阵线 `LOC_HQ` / `LOC_FRONT`、阵线里第几个 / 共几个对方单位（按 slot，不含总部）、首次见到的回合、`[since, 当前回合)` 里对方的回合数（先手方未知时按一半估），
+  `at_least` = 接入前就在场、从接入回合起算）。不含卡名。
 - `LastDeadInfo`（`last_dead_info(v, tr, side)`，side 为左右下标）：`count`、上一个单位 `id/name/turn`（`id = -1` 还没有，`name` 空 = 卡名未知）、
   上一个陆军 `gid/gname/gturn`（`gid == id` 表示同一个）、`ground_unsure`（之后还有卡名未知的单位被消灭）。来自 `MatchTracker.dead`（消灭顺序）。
 - `GraveInfo`（`grave_info(v, tr, side)`，side 为左右下标）：`n[GC_COUNT]` / `total`、`rows`（`GraveRow{name, cat, count, cost, gen, src, how, exact, conv, turn}`，

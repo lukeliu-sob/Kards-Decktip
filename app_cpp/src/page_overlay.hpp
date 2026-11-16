@@ -17,7 +17,7 @@ static void draw_switch(Gdiplus::Graphics& g, Gdiplus::RectF r, bool on, int id)
 struct OvCat { const wchar_t* name; std::vector<int> ids; };
 static const OvCat kOvCats[] = {
     {L"卡牌计数", {OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP, OVP_SLOTS, OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP,
-                  OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE}},
+                  OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_COVERT}},
     {L"牌库、手牌与坟场", {OVP_HAND, OVP_MY, OVP_OPP, OVP_COUNTER, OVP_GRAVE_MY, OVP_GRAVE_OPP}},
     {L"竞技场", {OVP_DRAFT}},
     {L"卡牌详情", {OVP_DETAIL}},
@@ -57,6 +57,7 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
         {L"坟场 · 我方", L"打出的指令 / 反制、阵亡、弃置、移出对局的牌（按费用、合并计数、标来源），生效中的持续效果"},
         {L"坟场 · 对方", L"对方的坟场：只列公开过的牌；对方仍在生效的持续效果"},
         {L"可能的反制", L"我方回合：对方手里可能有、剩余指挥点够触发的反制（含减费）；对方有反制国家时出现"},
+        {L"隐蔽 · 对方", L"对方场上隐蔽中的单位：在哪条阵线第几个、已隐蔽几个回合；有隐蔽单位时出现"},
         {L"选牌提示", L"竞技场选牌时附在每张候选卡上方：“方案名：分数”，每个启用的方案一行；选总部时给国家评分"},
         {L"卡牌详情窗", L"点击悬浮窗里的卡牌时弹出；关闭后不再弹出"},
     };

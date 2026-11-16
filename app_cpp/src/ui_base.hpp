@@ -63,6 +63,7 @@ enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BT
                 BTN_AR_SET_MORE, BTN_AR_SET_NEW, BTN_AR_SET_COPY, BTN_AR_SET_RENAME, BTN_AR_SET_DEL, BTN_AR_IMPORT_NEW,
                 BTN_AR_NAME_OK, BTN_AR_NAME_CANCEL, BTN_AR_NAME_FIELD, BTN_AR_FIELD0 = 400, BTN_AR_DEL0 = 440,
                 BTN_HI_REFRESH = 1900 /* 对局记录页：刷新 / 打开文件夹 / 复制卡组代码 */, BTN_HI_OPEN_DIR, BTN_HI_COPY_MY, BTN_HI_COPY_OPP,
+                BTN_HI_MODE0 = 1910 /* 对局记录页模式筛选：0 = 全部，k = kHistModes[k - 1]（至 1919） */,
                 BTN_AR_SET0 = 2000, BTN_AR_ROW0 = 10000, BTN_HI_ROW0 = 20000 /* 对局记录页列表行：+ g_hist 序号 */ };
 // 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）/ 竞技场（卡池评分）/ 对局记录（历史对局）
 enum AppPage { PAGE_LIVE = 0, PAGE_OVERLAY, PAGE_ARENA, PAGE_HISTORY, PAGE_COUNT };

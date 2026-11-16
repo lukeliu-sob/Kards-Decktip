@@ -115,6 +115,14 @@ static void fill_demo() {
     f.zones[1][LOC_GRAVE].push_back({908, "card_event_snowstorm", 10, true});
     f.zones[1][LOC_GRAVE].push_back({909, "card_event_rule_the_skies", 11, true});
     step();
+    // 隐蔽：对方在支援阵线部署一个隐蔽单位（背面朝上：卡名在隔离层抹掉，隐蔽窗只给位置与回合数）
+    f.covert_supported = true;
+    {
+        ZoneCard c{910, "card_unit_92nd_naval_brigade", 3, true};
+        c.covert = 1;
+        f.zones[1][LOC_HQ].push_back(c);
+    }
+    step();
     // 对方牌库情报：我方打出巨人计算机，对方卡组里 3 张指令的复制洗入我方卡组 → 那时对方牌库里有这几张
     f.turn = 12;
     step();

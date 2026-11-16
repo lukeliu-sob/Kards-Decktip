@@ -7,16 +7,21 @@
 // 记录本身只含玩家看得到的信息；整理时对方的牌只用该事件自己记下的卡名，不拿之后才公开的卡名回填之前的事件
 // （否则会知道“当时对方抽到 / 选中的是哪张”）。我方的牌本来可见，按 id 补全卡名。仅 UI 线程。
 struct HistCard { std::string name; int count = 0; };
-enum HistKind { HE_PLAY = 0, HE_ATTACK, HE_MOVE, HE_DRAW, HE_DEATH, HE_HQ, HE_MULL, HE_OTHER, HE_END };
+enum HistKind { HE_PLAY = 0, HE_ATTACK, HE_MOVE, HE_DRAW, HE_DEATH, HE_HQ, HE_MULL, HE_OTHER, HE_END, HE_CHOICE, HE_EFFECT };
 struct HistEvent {
     int turn = 0;                        // 0 = 开局（调度）
     int side = -1;                       // 0 我方 1 对方 -1 不分
     int kind = HE_OTHER;
     std::string card;                    // 主卡（卡图 / 点击看详情），空 = 无
     std::wstring line;                   // 一行说明
-    // 调度行（HE_MULL）：标题 + 每张牌一个卡图标签（像卡组列表那样），tail 为补充说明
+    // 卡图标签行（head 非空：调度、开发 / 预报的选项）：标题 + 每张牌一个卡图标签（像卡组列表那样），tail 为补充说明；
+    // hl ≥ 0 = 强调第几张（开发 / 预报选中的那张）
     std::wstring head, tail;
     std::vector<std::string> cards;
+    int hl = -1;
+    // 效果行（“A 将 B、C 洗入 / 加入 友方 / 敌方 牌库 / 手牌”，B-060）：同一来源、同一去处的相邻几条合并成一行；cards 是被洗入 / 加入的牌
+    std::string fx_key, fx_src;
+    std::wstring fx_tail;
 };
 struct HistMatch {
     std::wstring file;                   // 文件名（不含目录）：列表的选中键
@@ -29,6 +34,7 @@ struct HistMatch {
     bool has_footer = false;
     std::wstring end_note;               // 总部被摧毁 / 对方投降 / 未完成（离开对局）……
     std::string first;                   // me / opp
+    std::string mode;                    // 对局模式（header.mode.name：standard / classic / arena / tournament …；空 = 未知）
     std::string me_main, me_ally, opp_main, opp_ally, my_hq, opp_hq;
     std::vector<HistCard> my_deck, opp_deck;   // 只有开局套牌，局内衍生的牌不列
     int my_total = 0, opp_total = 0;
@@ -60,6 +66,20 @@ static std::wstring hist_side_text(int side) { return side == 0 ? L"我方" : si
 // 记录里的 turn 是游戏的回合计数（双方各行动一次各算一个）；界面上双方都行动过才算一个完整回合：第 1、2 → 第 1 回合
 static int hist_round(int turn) { return turn_round(turn); }
 
+// 对局模式（B-058）：筛选按钮的顺序与名字。键同 MatchRecorder::game_mode_key；"" = 未知（旧记录 / 没读到）
+static const char* const kHistModes[] = {"standard", "classic", "tournament", "arena", "battle_code", "training", "campaign", ""};
+static const int HIST_MODE_N = (int)(sizeof(kHistModes) / sizeof(kHistModes[0]));
+static std::wstring hist_mode_zh(const std::string& k) {
+    if (k == "standard") return L"标准";
+    if (k == "classic") return L"经典";
+    if (k == "tournament") return L"锦标赛";
+    if (k == "arena") return L"竞技场";
+    if (k == "battle_code") return L"好友对战";
+    if (k == "training") return L"训练";
+    if (k == "campaign") return L"战役";
+    return L"未知模式";
+}
+
 // 一局记录（jsonl 全文）→ HistMatch。解析不了的行跳过；没有 footer（崩溃 / 断开）也照样整理
 static HistMatch hist_parse(const std::string& content) {
     HistMatch m;
@@ -88,6 +108,8 @@ static HistMatch hist_parse(const std::string& content) {
     auto boolean = [](const JVal& o, const char* k) { const JVal* x = o.get(k); return x && x->t == JVal::BOOL && x->b; };
     // 第一遍：我方的牌 id → 卡名；有没有动作流
     std::map<int32_t, std::string> my_names;
+    std::map<int32_t, const JVal*> act_final;     // 动作序号 → 最后一版（子动作最全；revised 的以最后一条为准）
+    std::set<int32_t> covert_ids;                 // 对方以隐蔽单位（背面朝上）进场的牌
     bool has_actions = false, has_mull = false;
     std::string my_lr = "left";
     for (const JVal& r : rows) {
@@ -98,9 +120,22 @@ static HistMatch hist_parse(const std::string& content) {
                 for (const char* zone : {"hand", "hq", "frontline", "discard"})
                     if (const JVal* lst = me->get(zone))
                         for (const JVal& c : lst->items) if (!str(c, "card").empty()) my_names[(int32_t)num(c, "id")] = str(c, "card");
-        } else if (t == "action") has_actions = true;
+        } else if (t == "action") { has_actions = true; act_final[(int32_t)num(r, "idx")] = &r; }
         else if (t == "mulligan" && boolean(r, "known")) has_mull = true;
+        else if (t == "move" && boolean(r, "covert") && str(r, "side") == "opp") covert_ids.insert((int32_t)num(r, "id"));
         if (str(r, "side") == "me" && r.get("id") && !str(r, "card").empty()) my_names[(int32_t)num(r, "id")] = str(r, "card");
+    }
+    // 我方操作的子动作（服务器结算结果）：已在“开发 / 洗入 / 加入”行里列出的牌，move 的 created 不再重复列
+    auto subs_of = [](const JVal& r) -> const std::vector<JVal>* { const JVal* x = r.get("subs"); return x && x->t == JVal::ARR ? &x->items : nullptr; };
+    std::set<int32_t> fx_covered;
+    for (const auto& [idx, rp] : act_final) {
+        if (str(*rp, "side") != "me" || str(*rp, "act") == "mulligan") continue;
+        if (const auto* subs = subs_of(*rp))
+            for (const JVal& sa : *subs) {
+                const std::string n = str(sa, "name"), loc = str(sa, "location");
+                if ((n == "CreateNonVisualCard" && (loc.rfind("Deck_", 0) == 0 || loc.rfind("Hand_", 0) == 0)) || n == "CardToDrawSelected")
+                    fx_covered.insert((int32_t)num(sa, "cardID"));
+            }
     }
     auto is_hq = [](const std::string& n) { return n.rfind("card_location_", 0) == 0; };
     // 卡名：事件里记下的优先；我方的牌按 id 补全
@@ -121,6 +156,33 @@ static HistMatch hist_parse(const std::string& content) {
     std::map<std::string, int> opp_full;          // opp_deck 事件：对方完整卡组
     double last_t = 0;
     std::vector<HistEvent> mull;                  // 调度：换前起手 / 换出 / 换回 / 换后起手 四行
+    std::map<int32_t, std::vector<std::string>> pending;   // 我方：等待选择的开发 / 预报选项（打出的牌 id → 选项）
+    std::set<std::string> opp_choose;             // 对方开发 / 预报过的来源卡（它加入手牌的衍生牌不再另列一行）
+    // 效果行：actor 0 我方 1 对方；zone 0 牌库（洗入：新生成的牌）1 手牌（加入）2 牌库（放入：已有的牌移进牌库，位置不定）；
+    // to_me = 去的是我方的牌库 / 手牌。
+    // 与上一行同一来源、同一去处时合并（“A 将 B、C 洗入……”）
+    auto add_fx = [&](int turn, int actor, const std::string& src, int zone, bool to_me, const std::string& card, bool exact) {
+        const wchar_t* who = (actor == 0) == to_me ? L"友方" : L"敌方";
+        const std::string key = std::to_string(turn) + "|" + std::to_string(actor) + "|" + src + "|" + std::to_string(zone)
+                              + "|" + (to_me ? "m" : "o") + (exact ? "" : "?");
+        if (m.events.empty() || m.events.back().fx_key != key) {
+            HistEvent e; e.turn = turn; e.side = actor; e.kind = HE_EFFECT; e.card = src;
+            e.fx_key = key; e.fx_src = src;
+            e.fx_tail = std::wstring(zone == 0 ? L" 洗入 " : zone == 1 ? L" 加入 " : L" 放入 ") + who + (zone == 1 ? L"手牌" : L"牌库")
+                      + (exact ? L"" : L"（推测来源）");
+            m.events.push_back(std::move(e));
+        }
+        HistEvent& e = m.events.back();
+        e.cards.push_back(card);
+        std::vector<std::pair<std::string, int>> cnt;            // 同名合并成“×N”，按出现顺序
+        for (const auto& c : e.cards) {
+            auto it = std::find_if(cnt.begin(), cnt.end(), [&](const auto& x) { return x.first == c; });
+            if (it == cnt.end()) cnt.push_back({c, 1}); else ++it->second;
+        }
+        std::wstring list;
+        for (const auto& [c, n] : cnt) list += (list.empty() ? L"" : L"、") + label(c) + (n > 1 ? L" ×" + std::to_wstring(n) : L"");
+        e.line = label(e.fx_src) + L" 将 " + list + e.fx_tail;
+    };
     for (const JVal& r : rows) {
         const std::string t = str(r, "type");
         const int turn = (int)num(r, "turn", 0);
@@ -141,6 +203,16 @@ static HistMatch hist_parse(const std::string& content) {
             m.start = str(r, "start");
             m.joined = (int)num(r, "joined_turn", 1);
             m.first = str(r, "first");
+            if (const JVal* md = r.get("mode")) {        // 对局模式：有 name 用 name；旧记录按 selected / raw + 是否预备模式推出
+                m.mode = str(*md, "name");
+                int sel = md->get("selected") && md->get("selected")->t == JVal::NUM ? (int)num(*md, "selected") : -1;
+                if (sel < 0) {
+                    const std::string raw = str(*md, "raw");
+                    const size_t mp = raw.find("SelectedGameMode=");
+                    if (mp != std::string::npos && mp + 17 < raw.size() && isdigit((unsigned char)raw[mp + 17])) sel = atoi(raw.c_str() + mp + 17);
+                }
+                if (m.mode.empty() && sel >= 0) m.mode = MatchRecorder::game_mode_key(sel, boolean(*md, "reserve"));
+            }
             if (const JVal* f = r.get("me_faction")) { m.me_main = str(*f, "main"); m.me_ally = str(*f, "ally"); }
             if (const JVal* f = r.get("opp_faction")) { m.opp_main = str(*f, "main"); m.opp_ally = str(*f, "ally"); }
             std::map<std::string, int> cnt;
@@ -203,42 +275,117 @@ static HistMatch hist_parse(const std::string& content) {
             row(L"换回卡牌", cards_of({"drawn"}), true);
             row(L"换后起手", cards_of({"kept", "drawn"}), true);
         } else if (t == "action") {
-            const std::string act = str(r, "act");
+            // 同一条动作（revised）只整理一次：放在第一次出现的位置（出牌排在它造成的效果之前，B-062），内容取最后一版（子动作最全）
+            const int32_t idx = (int32_t)num(r, "idx");
+            if (!act_pos.insert({idx, m.events.size()}).second) continue;
+            auto fi = act_final.find(idx);
+            const JVal& R = fi != act_final.end() ? *fi->second : r;
+            const std::string act = str(R, "act");
             const bool mine = side == 0;
-            const std::string card = name_of(r, "id", "card", mine);
+            const int32_t cid = (int32_t)num(R, "id");
+            std::string card = name_of(R, "id", "card", mine);
+            const bool covert = !mine && card.empty() && covert_ids.count(cid);
             std::wstring line;
             int kind = HE_OTHER;
+            // 本条选中的牌（开发 / 预报选中的那张，已在选项行里），效果行不再重复
+            std::set<int32_t> chosen_ids;
+            if (const auto* subs = subs_of(R))
+                for (const JVal& sa : *subs) if (str(sa, "name") == "CardToDrawSelected") chosen_ids.insert((int32_t)num(sa, "cardID"));
             if (act == "play") {
                 kind = HE_PLAY;
-                line = L"打出 " + label(card);
-                if (r.get("target_id")) {
-                    line += L" → " + target_label(name_of(r, "target_id", "target_card", false));
+                line = L"打出 " + (covert ? std::wstring(L"隐蔽单位") : label(card));
+                if (R.get("target_id")) {
+                    line += L" → " + target_label(name_of(R, "target_id", "target_card", false));
                 }
             } else if (act == "attack") {
                 kind = HE_ATTACK;
-                line = label(card) + L" 攻击 " + target_label(name_of(r, "target_id", "target_card", false));
+                line = label(card) + L" 攻击 " + target_label(name_of(R, "target_id", "target_card", false));
             } else if (act == "move") {
                 kind = HE_MOVE; line = label(card) + L" 移到前线";
             } else if (act == "choose") {
-                line = label(card) + L"：开发 / 选择";
-                if (r.get("choice")) line += L"（第 " + std::to_wstring((int)num(r, "choice") + 1) + L" 个）";
+                // 开发 / 预报（B-059）：我方列出选项、标出选中的那张；对方的选项与选择看不到，只记“开发了”
+                const CardGen* gk = card.empty() ? nullptr : gen_any(card);
+                const wchar_t* verb = gk && gk->kind == GEN_FORECAST ? L"预报" : L"开发";
+                if (!mine) {
+                    opp_choose.insert(card);
+                    push(HE_CHOICE, card, label(card) + L"：" + verb + L"（对方的选项与选择看不到）");
+                } else {
+                    std::vector<std::string> opts;
+                    auto pit = pending.find(cid);
+                    if (pit != pending.end()) { opts = pit->second; pending.erase(pit); }
+                    std::string pick;
+                    if (const auto* subs = subs_of(R))
+                        for (const JVal& sa : *subs) {
+                            const std::string n = str(sa, "name");
+                            if ((n == "CreateNonVisualCard" || n == "DrawCardFromDeck") && chosen_ids.count((int32_t)num(sa, "cardID"))) {
+                                const std::string ct = !str(sa, "card_type").empty() ? str(sa, "card_type") : str(sa, "cardType");
+                                if (!ct.empty()) { pick = ct; break; }
+                            }
+                        }
+                    const int ch = R.get("choice") ? (int)num(R, "choice") : -1;
+                    if (pick.empty() && ch >= 0 && ch < (int)opts.size()) pick = opts[ch];
+                    HistEvent e; e.turn = turn; e.side = 0; e.kind = HE_CHOICE; e.card = card;
+                    e.head = label(card) + L" · " + verb;
+                    e.cards = opts;
+                    for (size_t i = 0; i < opts.size(); ++i) if (!pick.empty() && opts[i] == pick) { e.hl = (int)i; break; }
+                    if (opts.empty() && !pick.empty()) { e.cards = {pick}; e.hl = 0; e.tail = L"（其余选项没记下）"; }
+                    else if (pick.empty()) e.tail = ch >= 0 ? L"（选了第 " + std::to_wstring(ch + 1) + L" 个）" : L"（没记下选了哪张）";
+                    std::wstring body;
+                    for (const auto& n : e.cards) body += (body.empty() ? L"" : L"、") + label(n);
+                    e.line = e.head + L"：" + (body.empty() ? std::wstring(L"选项没记下") : body)
+                           + (pick.empty() ? L" " + e.tail : L" → 选择 " + label(pick));
+                    m.events.push_back(std::move(e));
+                }
             } else if (act == "hand_target") {
                 line = label(card) + L" 选中手牌";
-                if (r.get("selected_id")) line += L" " + label(name_of(r, "selected_id", "selected_card", mine));
+                if (R.get("selected_id")) line += L" " + label(name_of(R, "selected_id", "selected_card", mine));
             } else if (act == "turn_end") {
-                const std::string why = str(r, "reason");
-                if (why.empty() || why == "endTurnButton") continue;
-                line = L"回合结束（" + widen(why) + L"）";
+                const std::string why = str(R, "reason");
+                if (!(why.empty() || why == "endTurnButton")) line = L"回合结束（" + widen(why) + L"）";
             } else if (act == "end_match") {
-                const std::string why = str(r, "reason"), win = str(r, "winner_side");
+                const std::string why = str(R, "reason"), win = str(R, "winner_side");
                 if (why == "surrender") m.end_note = win.empty() ? L"投降" : win == my_lr ? L"对方投降" : L"我方投降";
-                continue;
-            } else continue;
-            const int32_t idx = (int32_t)num(r, "idx");
-            auto ip = act_pos.find(idx);
-            if (ip != act_pos.end()) { m.events[ip->second].line = line; m.events[ip->second].card = card; continue; }
-            act_pos[idx] = m.events.size();
-            push(kind, card, line);
+            }
+            if (!line.empty()) push(kind, card, line);
+            // 子动作（只有我方操作有）：之后的开发选项（多段开发的下一段在上一段的子动作里）、洗入 / 加入（B-060）
+            if (const auto* subs = subs_of(R)) {
+                const std::string src = card.empty() ? std::string() : card;
+                for (const JVal& sa : *subs) {
+                    const std::string n = str(sa, "name");
+                    if (n == "SelectCardToDrawPending") {
+                        std::vector<std::string> opts;
+                        const std::string sc = str(sa, "spawnCards");
+                        for (size_t p0 = 0; p0 <= sc.size();) {
+                            size_t e1 = sc.find(';', p0);
+                            if (e1 == std::string::npos) e1 = sc.size();
+                            if (e1 > p0) opts.push_back(sc.substr(p0, e1 - p0));
+                            p0 = e1 + 1;
+                        }
+                        pending[(int32_t)num(sa, "cardBeingPlayed")] = opts;
+                    } else if (mine && act != "mulligan" && !src.empty() && n == "CreateNonVisualCard") {
+                        const int32_t nid = (int32_t)num(sa, "cardID");
+                        const std::string loc = str(sa, "location");
+                        const bool deck = loc.rfind("Deck_", 0) == 0, hand = loc.rfind("Hand_", 0) == 0;
+                        if ((!deck && !hand) || chosen_ids.count(nid)) continue;
+                        std::string sd2 = str(sa, "side");
+                        if (sd2.empty()) sd2 = loc.find("Left") != std::string::npos ? "left" : "right";
+                        add_fx(turn, 0, src, deck ? 0 : 1, sd2 == my_lr, str(sa, "card_type"), true);
+                    } else if (mine && act != "mulligan" && !src.empty() && n == "MoveCardToNewLocation") {
+                        const std::string to = str(sa, "newLocation"), from = str(sa, "oldLocation");
+                        if (to.rfind("Deck_", 0) != 0 || from.rfind("Deck_", 0) == 0) continue;
+                        const int32_t mid = (int32_t)num(sa, "cardID");
+                        const bool to_me = (to.find("Left") != std::string::npos) == (my_lr == "left");
+                        std::string nm;
+                        if (to_me) { auto it = my_names.find(mid); if (it != my_names.end()) nm = it->second; }
+                        else { auto it = opp_seen.find(mid); if (it != opp_seen.end()) nm = it->second; }
+                        if (nm.empty()) {                       // 本条里刚生成 / 选中的牌：卡名在同一条的子动作里
+                            for (const JVal& s2 : *subs)
+                                if ((int32_t)num(s2, "cardID") == mid && !str(s2, "card_type").empty()) { nm = str(s2, "card_type"); break; }
+                        }
+                        add_fx(turn, 0, src, 2, to_me, nm, true);
+                    }
+                }
+            }
         } else if (t == "move") {
             const std::string a = str(r, "action");
             const bool mine = side == 0;
@@ -253,7 +400,7 @@ static HistMatch hist_parse(const std::string& content) {
             } else if (a == "discard" || a == "discard_from_deck") {
                 if (!card.empty() || mine) push(HE_DEATH, card, label(card) + L" 被弃置");
             } else if (!has_actions && a == "play") {
-                std::wstring line = L"打出 " + label(card);
+                std::wstring line = L"打出 " + (card.empty() && boolean(r, "covert") ? std::wstring(L"隐蔽单位") : label(card));
                 if (!str(r, "target_card").empty()) line += L" → " + target_label(str(r, "target_card"));
                 push(HE_PLAY, card, line);
             } else if (!has_actions && a == "advance") push(HE_MOVE, card, label(card) + L" 移到前线");
@@ -261,7 +408,17 @@ static HistMatch hist_parse(const std::string& content) {
             else if (a == "created" && !card.empty()) {
                 const std::string to = str(r, "to");
                 if (to == "hq" || to == "frontline") push(HE_PLAY, card, label(card) + L" 进场（衍生）");
-                else if (mine) push(HE_DRAW, card, L"获得 " + label(card) + (to == "deck" ? L"（洗入牌库）" : L""));
+                else if (mine && !fx_covered.count((int32_t)num(r, "id"))) {
+                    // 不是我方操作的子动作里写过的（对方的效果 / 接入前 / 被动触发）：有来源时写成“A 将 B 洗入 / 加入……”
+                    const std::string src = str(r, "source");
+                    if (src.empty()) push(HE_DRAW, card, L"获得 " + label(card) + (to == "deck" ? L"（洗入牌库）" : L""));
+                    else {
+                        bool opp_src = false, my_src = false;   // 来源是谁的牌：只认出现过的卡名
+                        for (const auto& [i2, n2] : opp_seen) opp_src |= n2 == src;
+                        for (const auto& [i2, n2] : my_names) my_src |= n2 == src;
+                        add_fx(turn, opp_src && !my_src ? 1 : 0, src, to == "deck" ? 0 : 1, true, card, boolean(r, "source_exact"));
+                    }
+                }
             }
         } else if (t == "attack") {
             if (has_actions) continue;
@@ -273,6 +430,13 @@ static HistMatch hist_parse(const std::string& content) {
                                  : r.get("target_id") ? target_label(str(r, "target_card")) : std::wstring(L"（目标未知）"));
             if (boolean(r, "inferred")) line += L"（按反击推断）";
             push(HE_ATTACK, card, line);
+        } else if (t == "opp_generated") {
+            // 对方的效果把衍生牌加入对方手牌 / 洗入对方牌库（B-060）：卡名只用这条记下的（多半是未知卡牌）；开发 / 预报得到的已在上面写过
+            const std::string src = str(r, "source");
+            if (boolean(r, "update") || src.empty() || opp_choose.count(src)) continue;
+            add_fx(turn, 1, src, str(r, "where") == "deck" ? 0 : 1, false, str(r, "card"), boolean(r, "source_exact"));
+        } else if (t == "reveal" && boolean(r, "covert")) {
+            push(HE_OTHER, str(r, "card"), L"隐蔽单位被揭示：" + label(str(r, "card")), 1);
         } else if (t == "hq_damage") {
             std::wstring line = L"总部受到 " + std::to_wstring((int)num(r, "amount", 0)) + L" 点伤害";
             const double left = num(r, "hq_left_est", -1);
@@ -336,6 +500,14 @@ static HistMatch hist_parse(const std::string& content) {
 static std::vector<HistMatch> g_hist;           // 新的在前
 static std::wstring g_hist_sel;                 // 选中的对局（文件名）
 static bool g_hist_scan_on = true;              // false：演示 / 自检数据，不扫描目录
+static int g_hist_mode = -1;                    // 模式筛选（B-058）：-1 全部，否则 kHistModes 下标
+static bool hist_shown(const HistMatch& m) { return g_hist_mode < 0 || m.mode == kHistModes[g_hist_mode]; }
+// 选中的对局不在筛选结果里时，改选筛选结果的第一局
+static void hist_fix_sel() {
+    for (const auto& x : g_hist) if (x.file == g_hist_sel && hist_shown(x)) return;
+    g_hist_sel.clear();
+    for (const auto& x : g_hist) if (hist_shown(x)) { g_hist_sel = x.file; break; }
+}
 static ULONGLONG g_hist_scanned = 0;
 static std::wstring hist_dir() { return g_live_dir + L"\\matches"; }
 // 扫描对局记录目录：文件大小 / 修改时间没变的沿用上次的解析结果（正在进行的一局每次都会重读）
@@ -365,9 +537,7 @@ static void hist_scan(bool force = false) {
     }
     std::sort(out.begin(), out.end(), [](const HistMatch& a, const HistMatch& b) { return a.file > b.file; });
     g_hist = std::move(out);
-    bool found = false;
-    for (const auto& x : g_hist) if (x.file == g_hist_sel) found = true;
-    if (!found) g_hist_sel = g_hist.empty() ? L"" : g_hist[0].file;
+    hist_fix_sel();
 }
 static const HistMatch* hist_selected() {
     for (const auto& x : g_hist) if (x.file == g_hist_sel) return &x;
@@ -473,22 +643,44 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
     const HistMatch* sel = hist_selected();
     // ---- 左：对局列表
     {
-        int wins = 0, losses = 0;
-        for (const auto& x : g_hist) { wins += x.result == "win"; losses += x.result == "loss"; }
+        int wins = 0, losses = 0, shown = 0;
+        bool has_mode[HIST_MODE_N] = {};
+        for (const auto& x : g_hist) {
+            for (int i = 0; i < HIST_MODE_N; ++i) has_mode[i] |= x.mode == kHistModes[i];
+            if (!hist_shown(x)) continue;
+            ++shown; wins += x.result == "win"; losses += x.result == "loss";
+        }
         Gdiplus::RectF in = panel(gfx, rList, L"对局列表",
-                                  g_hist.empty() ? L"" : std::to_wstring(g_hist.size()) + L" 局 · " + std::to_wstring(wins) + L" 胜 "
+                                  g_hist.empty() ? L"" : std::to_wstring(shown) + L" 局 · " + std::to_wstring(wins) + L" 胜 "
                                                              + std::to_wstring(losses) + L" 负");
         float y = in.Y - 4;
         add_button(gfx, Gdiplus::RectF(in.X, y, 80, 30), L"刷新", BTN_HI_REFRESH, false);
         add_button(gfx, Gdiplus::RectF(in.X + 88, y, 104, 30), L"打开文件夹", BTN_HI_OPEN_DIR, false);
         y += 40;
+        // 模式筛选：全部 + 记录里出现过的模式，放不下就换行
+        if (!g_hist.empty()) {
+            float x = in.X;
+            auto chip = [&](const std::wstring& t, int id, bool on) {
+                const float w = text_width(gfx, t, 11.5f) + 26;
+                if (x > in.X && x + w > in.X + in.Width) { x = in.X; y += 34; }
+                add_button(gfx, Gdiplus::RectF(x, y, w, 28), t, id, on);
+                x += w + 6;
+            };
+            chip(L"全部", BTN_HI_MODE0, g_hist_mode < 0);
+            for (int i = 0; i < HIST_MODE_N; ++i)
+                if (has_mode[i] || g_hist_mode == i) chip(hist_mode_zh(kHistModes[i]), BTN_HI_MODE0 + 1 + i, g_hist_mode == i);
+            y += 38;
+        }
         Gdiplus::RectF view(in.X, y, in.Width, in.Y + in.Height - y);
         Scroller sc(gfx, PNL_HIST, rList, view);
         if (g_hist.empty())
             sc.note(L"还没有对局记录。连接游戏后，每局对局都会自动保存。", 60);
+        else if (!shown)
+            sc.note(L"没有这个模式的对局记录", 40);
         const float RH = 60;
         for (size_t k = 0; k < g_hist.size(); ++k) {
             const HistMatch& m = g_hist[k];
+            if (!hist_shown(m)) continue;
             Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
             sc.y += RH + 6;
             if (!sc.visible(r)) continue;
@@ -500,7 +692,8 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
             if (m.turns > 0) l1 += L" · " + std::to_wstring(hist_round(m.turns)) + L" 回合";
             if (m.dur > 0) l1 += L" · " + hist_duration(m.dur);
             text(gfx, l1, Gdiplus::RectF(r.X + 60, r.Y + 7, r.Width - 70, 24), 13, ui::NAME, true);
-            std::wstring l2 = hist_factions(m.me_main, m.me_ally) + L"  vs  " + hist_factions(m.opp_main, m.opp_ally);
+            std::wstring l2 = hist_mode_zh(m.mode) + L" · " + hist_factions(m.me_main, m.me_ally) + L"  vs  "
+                            + hist_factions(m.opp_main, m.opp_ally);
             if (!m.end_note.empty()) l2 += L" · " + m.end_note;
             text(gfx, l2, Gdiplus::RectF(r.X + 60, r.Y + 31, r.Width - 70, 22), 11, ui::SMALL);
             g_buttons.push_back({r, BTN_HI_ROW0 + (int)k});
@@ -520,7 +713,7 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
                 std::wstring l1 = sel->result == "win" ? L"胜利" : sel->result == "loss" ? L"失败" : L"未分胜负";
                 if (!sel->end_note.empty()) l1 += L" · " + sel->end_note;
                 text(gfx, l1, Gdiplus::RectF(sr.X + 56, sr.Y + 2, sr.Width - 60, 24), 14, ui::HEAD, true);
-                std::wstring l2 = hist_time(sel->start);
+                std::wstring l2 = hist_time(sel->start) + L" · " + hist_mode_zh(sel->mode);
                 if (sel->dur > 0) l2 += L" · 用时 " + hist_duration(sel->dur);
                 if (sel->turns > 0) l2 += L" · " + std::to_wstring(hist_round(sel->turns)) + L" 回合";
                 l2 += sel->first == "me" ? L" · 我方先手" : sel->first == "opp" ? L" · 对方先手" : L"";
@@ -574,9 +767,11 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
                     }
                     sc.y += 22;
                 }
-                if (e.kind == HE_MULL && !e.head.empty()) {
-                    // 调度行：标题 + 每张牌一个卡图标签（卡图 + 卡名），放不下就换行；点卡牌看详情
-                    const float CH = 28, GAP = 4, LW = 70;
+                if (!e.head.empty()) {
+                    // 卡图标签行（调度 / 开发 / 预报）：标题 + 每张牌一个卡图标签（卡图 + 卡名），放不下就换行；点卡牌看详情。
+                    // hl：选中的那张加强调色描边
+                    const float CH = 28, GAP = 4;
+                    const float LW = std::min(sc.w() * 0.4f, std::max(70.f, text_width(gfx, e.head, 11.5f, true) + 10));
                     const float cx0 = sc.x() + 4 + 42 + LW, avail = sc.x() + sc.w() - 4 - cx0;
                     struct Chip { float x, y, w; std::string name; std::wstring txt; };
                     std::vector<Chip> chips;
@@ -593,12 +788,14 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
                     sc.y += h + 2;
                     if (!sc.visible(r)) continue;
                     Gdiplus::RectF pr(r.X + 4, r.Y + 2 + (CH - (RH - 12)) / 2, 36, RH - 12);
-                    fill_round(gfx, pr, 9, ui::ACCENT_SOFT);
-                    text(gfx, hist_side_text(0), pr, 10.5f, ui::ACCENT_TXT, true, 1);
+                    fill_round(gfx, pr, 9, e.side == 1 ? ui::MUTED_BG : ui::ACCENT_SOFT);
+                    text(gfx, hist_side_text(e.side == 1 ? 1 : 0), pr, 10.5f, e.side == 1 ? ui::MUTED_TXT : ui::ACCENT_TXT, true, 1);
                     text(gfx, e.head, Gdiplus::RectF(r.X + 4 + 42, r.Y + 2, LW - 4, CH), 11.5f, ui::SUB, true);
-                    for (const Chip& c : chips) {
+                    for (size_t ci = 0; ci < chips.size(); ++ci) {
+                        const Chip& c = chips[ci];
                         Gdiplus::RectF cr(cx0 + c.x, r.Y + 2 + c.y, c.w, CH);
                         fill_round(gfx, cr, 7, sc.hot(cr) ? ui::ROW_HOT : ui::ROW);
+                        if ((int)ci == e.hl) stroke_round(gfx, cr, 7, ui::ACCENT, 1.6f);
                         if (!c.name.empty()) card_tile(gfx, c.name, Gdiplus::RectF(cr.X + 4, cr.Y + 4, 20, 20), 4);
                         text(gfx, c.txt, Gdiplus::RectF(cr.X + 30, cr.Y, cr.Width - 34, CH), 11.5f, c.name.empty() ? ui::SMALL : ui::NAME);
                         sc.click(cr, c.name);
@@ -627,7 +824,8 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
                 if (!e.card.empty()) card_tile(gfx, e.card, Gdiplus::RectF(x, r.Y + dy + 4, RH - 8, RH - 8), 5);
                 x += RH - 2;
                 const Gdiplus::Color c = e.kind == HE_END ? ui::HEAD : e.kind == HE_DEATH ? ui::ERR : e.kind == HE_HQ ? ui::WAIT
-                                       : e.kind == HE_ATTACK ? ui::ACCENT_TXT : e.kind == HE_DRAW || e.kind == HE_MULL ? ui::SUB : ui::NAME;
+                                       : e.kind == HE_ATTACK ? ui::ACCENT_TXT
+                                       : e.kind == HE_DRAW || e.kind == HE_MULL || e.kind == HE_EFFECT || e.kind == HE_CHOICE ? ui::SUB : ui::NAME;
                 text(gfx, e.line, Gdiplus::RectF(x, r.Y, r.X + r.Width - x - 4, h), 12, c, e.kind == HE_END, 0, h > RH);
                 sc.click(r, e.card);
                 sc.hover(r, e.line);
@@ -647,6 +845,15 @@ static bool history_page_button(HWND hwnd, int btn) {
         return true;
     }
     if (btn == BTN_HI_REFRESH) { hist_scan(true); return true; }
+    if (btn >= BTN_HI_MODE0 && btn <= BTN_HI_MODE0 + HIST_MODE_N) {
+        const int mode = btn - BTN_HI_MODE0 - 1;
+        if (mode != g_hist_mode) {
+            const std::wstring before = g_hist_sel;
+            g_hist_mode = mode; g_scroll[PNL_HIST].off = 0; hist_fix_sel();
+            if (g_hist_sel != before) { g_scroll[PNL_HIST_DECK].off = 0; g_scroll[PNL_HIST_LOG].off = 0; }
+        }
+        return true;
+    }
     if (btn == BTN_HI_COPY_MY || btn == BTN_HI_COPY_OPP) {
         const HistMatch* m = hist_selected();
         if (!m) return true;

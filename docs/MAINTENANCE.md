@@ -85,6 +85,13 @@ BP_Logic_C:             GameStateRef=2640 LocalPlayerSide=1489
 明牌语义（`--diag-revealed` 核对）：情报揭示的对方手牌明牌置的是 `cardSeen`，`isRevealed` 保持 0；
 记牌器对对方手牌按 `isRevealed || cardSeen` 判定明牌（`src/tracker_view.hpp` 的 `opp_hand_shown`）。
 
+隐蔽（Covert）：`BaseCardObject.hasCovert`（BoolProperty，与 `hasGuard` / `hasAlpine` 等同列，`--dump-card-data` 的属性表里有），
+仅反射（`Layout.c_covert`，反射不到时 `Snapshot.covert_supported = false`、`ZoneCard.covert = -1`）。卡牌蓝图用 `IsUnrevealedCovertCard`
+判定“未揭示的隐蔽单位”；记牌器按 `hasCovert && !isRevealed` 认，本回合攻击过的（攻击会揭示）也算已揭示（`covert_hidden`）。
+隐蔽单位在对方画面上背面朝上，所以对方场上隐蔽中的单位在 `make_tracker_view` 里抹掉卡名 / 身材。
+**待实测**：揭示后游戏是清 `hasCovert` 还是置 `isRevealed`（两种都按“已揭示”处理）；移至前线是否也会揭示（移动前线的单位若仍被判为隐蔽，
+在这里补条件）；“处于隐蔽的回合数”游戏是否另存计数（目前按部署后已结束的对方回合数推算）。
+
 ### 对局状态 / 战斗字段（对局记录用，仅反射，无兜底常量）
 
 2026-11-11 用 `--diag-battle 1800` 观察两局真实对局确认的语义（偏移为当时的反射值）：

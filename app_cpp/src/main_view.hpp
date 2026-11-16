@@ -565,7 +565,9 @@ static void draw(HDC hdc, RECT& rc) {
             if (!sc.visible(r)) continue;
             bool hot = sc.hot(r);
             int32_t id0 = tr.opp_copies[gp.recs[0]].id;
-            list_row(gfx, r, L"T" + std::to_wstring(turn_round(gp.first_turn)), ui::NUM, gp.name, card_label(gp.name, id0),
+            // 卡名未知的公开牌（隐蔽单位背面朝上）：不显示内部编号
+            const std::wstring nm0 = !gp.name.empty() ? card_label(gp.name, id0) : tr.covert.count(id0) ? L"隐蔽单位" : L"未知卡牌";
+            list_row(gfx, r, L"T" + std::to_wstring(turn_round(gp.first_turn)), ui::NUM, gp.name, nm0,
                      L"", r.Width - (x_cnt - r.X - 4), hot ? 1 : 0);
             count_chip(gfx, gp.copies, x_cnt + 37, r.Y + RH / 2);
             bool gen = gp.last_origin == ORIGIN_GENERATED;

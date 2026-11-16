@@ -619,12 +619,15 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 g_arena_sets = {{L"默认", false}, {L"自用", false}, {L"轴心速攻", false}, {L"主播推荐", true}};
                 arena_set_msg(L"已切换到方案“自用”", false);
             }
-            // history[:序号]：对局记录页（读 live\matches 里的真实记录），选中列表里第几局（从 0 起，默认最新一局）
+            // history[:序号[@偏移]]：对局记录页（读 live\matches 里的真实记录），选中列表里第几局（从 0 起，默认最新一局）；
+            // @偏移 = 详细记录面板向下滚动多少（逻辑像素）
+            float hist_off = 0;
             if (i + 3 < argc && wcsncmp(argv[i + 3], L"history", 7) == 0) {
                 g_page = PAGE_HISTORY;
                 hist_scan(true);
                 const size_t k = argv[i + 3][7] == L':' ? (size_t)_wtoi(argv[i + 3] + 8) : 0;
                 if (k < g_hist.size()) g_hist_sel = g_hist[k].file;
+                if (const wchar_t* at = wcschr(argv[i + 3], L'@')) hist_off = (float)_wtof(at + 1);
             }
             // card:<卡牌 id>[#段号]：打开指定卡牌的详情层（多段开发可指定看第几段，从 0 起）
             if (i + 3 < argc && wcsncmp(argv[i + 3], L"card:", 5) == 0) {
@@ -644,6 +647,7 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
             SelectObject(mem, hb);
             g_mouse = Gdiplus::PointF(560, 330);
             draw(mem, rc);
+            if (hist_off > 0) { g_scroll[PNL_HIST_LOG].off = hist_off; draw(mem, rc); }   // 第一遍量出内容高度后才能滚动
             Gdiplus::Bitmap png(pw, ph, pw * 4, PixelFormat32bppRGB, (BYTE*)bits);
             bool ok = save_png(png, out);
             printf("render-png: %s (%dx%d)\n", ok ? "ok" : "failed", pw, ph);
@@ -1077,6 +1081,7 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                     || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant) || (w == OVP_LAST_MY && !g_ov_data.last[0].relevant)
                     || (w == OVP_LAST_OPP && !g_ov_data.last[1].relevant) || (w == OVP_UPGRADE && !g_ov_data.upg.relevant)
                     || (w == OVP_COUNTER && !g_ov_data.cm.relevant)
+                    || (w == OVP_COVERT && !g_ov_data.covert.relevant)
                     || w == OVP_DRAFT) {   // 只在相关时显示的窗（选牌提示只在不在对局时）
                     styles = styles && !IsWindowVisible(p.hwnd);
                     continue;
@@ -1122,6 +1127,10 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 check(g_ov_data.cm.relevant && cm.shown && cm.rc.right <= od.rc.left && cm.rc.top >= lo.rc.bottom
                       && go.rc.top >= cm.rc.bottom && cm.rc.bottom <= G.bottom,
                       "counter hint: own window in the opp column, under last-dead, above the grave");
+                const OvWin& cv = g_ov[OVP_COVERT];
+                check(g_ov_data.covert.relevant && g_ov_data.covert.units.size() == 1 && cv.shown && cv.rc.right <= od.rc.left
+                      && cv.rc.top >= cm.rc.bottom && go.rc.top >= cv.rc.bottom && cv.rc.bottom <= G.bottom,
+                      "covert: own window in the opp column, under the counter hint, above the grave");
             }
             const LONG margin = lround(ov::SIDE_MARGIN * k);
             check(std::abs(my.rc.left - G.left - margin) <= 1 && H(my.rc) < H(G), "my deck: floating window, default at left");

@@ -288,6 +288,53 @@ static LastDeadInfo last_dead_info(const TrackerView& v, const MatchTracker& tr,
     return L;
 }
 
+// 隐蔽（B-061）：对方场上当前隐蔽中的单位（背面朝上，卡名看不到）。位置 = 所在阵线里第几个单位（按游戏的格位顺序，
+// 不含总部）；回合数 = 部署后已结束的对方回合数（部署那一回合结束算 1）。接入前就在场的不知道何时部署，按接入时算、只给下限
+struct CovertUnit {
+    int32_t id = -1;
+    int loc = LOC_HQ;            // LOC_HQ 支援阵线 / LOC_FRONT 前线
+    int pos = 0, of = 0;         // 阵线里第几个单位（1 起）/ 该阵线上对方单位数
+    int since = -1;              // 首次见到的游戏回合；-1 = 接入前就已在场
+    int turns = 0;               // 已结束的对方回合数（since = -1 时从接入回合起算，是下限）
+    bool at_least = false;       // turns 只是下限
+};
+struct CovertInfo {
+    bool relevant = false;       // 对方场上有隐蔽中的单位
+    bool supported = true;       // 读得到隐蔽状态
+    std::vector<CovertUnit> units;
+};
+static CovertInfo covert_info(const TrackerView& v, const MatchTracker& tr) {
+    CovertInfo C;
+    if (!v.in_match) return C;
+    const Snapshot& s = v.s;
+    C.supported = s.covert_supported;
+    // 回合 u 的行动方（左右下标）；先手方没读到时返回 -1
+    const int first = s.starting_side == 1 || s.starting_side == 2 ? s.starting_side - 1 : -1;
+    auto opp_ended = [&](int from) {          // [from, 当前回合) 里对方的回合数（当前回合还没结束，不算）
+        int n = 0;
+        for (int u = std::max(1, from); u < s.turn; ++u)
+            if (first < 0 ? true : (((u & 1) ? first : 1 - first) == v.opp)) ++n;
+        return first < 0 ? (n + 1) / 2 : n;   // 不知道先手：按一半估
+    };
+    for (int l : {LOC_HQ, LOC_FRONT}) {
+        std::vector<const ZoneCard*> units;
+        for (const auto& c : s.zones[v.opp][l]) if (!is_hq_card(c.name)) units.push_back(&c);
+        std::sort(units.begin(), units.end(), [](const ZoneCard* a, const ZoneCard* b) { return a->slot < b->slot; });
+        for (size_t i = 0; i < units.size(); ++i) {
+            auto it = tr.covert.find(units[i]->id);
+            if (it == tr.covert.end() || !covert_hidden(*units[i])) continue;
+            CovertUnit u;
+            u.id = units[i]->id; u.loc = l; u.pos = (int)i + 1; u.of = (int)units.size();
+            u.since = it->second.since;
+            u.at_least = u.since < 0;
+            u.turns = opp_ended(u.since >= 0 ? u.since : tr.attach_turn);
+            C.units.push_back(u);
+        }
+    }
+    C.relevant = !C.units.empty();
+    return C;
+}
+
 // 乌拉尔类卡牌：消灭 1 个友方单位，随机加入 1 个花费相关的单位——乌拉尔工厂（+1 同国单位）/ 红色旗帜（+2 同国单位）/
 // 改装（坦克 → +3 同国坦克）/ 同仇敌忾（步兵 → 同花费苏联坦克）。规则见 kUpgradeSources。
 // 候选（字节码，见 tools/extract_unit_pool.py）：GetAllActiveStaticCards(false, 来源卡是否 reserved) 里国家相同、

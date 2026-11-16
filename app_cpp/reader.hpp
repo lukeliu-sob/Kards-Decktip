@@ -219,6 +219,7 @@ struct Card {
     int32_t     op_count = -1;      // customJson 里的 operationCount（豹式防磁的本局行动次数，卡面显示的加费由它算）；-1 = 没有
     int32_t     target = -1;        // CurrentTarget → 卡牌 id（我方瞄准 / 攻击时才有；对方攻击时实测为空）
     int32_t     cost = -1, cost_buff = -1;   // kredits / kreditsBuff：手牌里的费用（实测进场后 kredits 变 0）
+    int8_t      covert = -1;        // hasCovert（隐蔽）：1 / 0，-1 = 未反射到。隐蔽中 = covert == 1 且未 isRevealed（蓝图 IsUnrevealedCovertCard）
 };
 
 // spawner：生成这张牌的卡牌实例 id（BaseCardObject 上的生成者字段，反射得到；-1 = 无 / 不支持）
@@ -226,7 +227,8 @@ struct Card {
 struct ZoneCard { int32_t id; std::string name; int slot; bool seen; bool revealed = false; int32_t spawner = -1;
                   uint32_t spawn_sig = 0;
                   int32_t max_attack = -1, max_defense = -1, attack_count = -1, target = -1;
-                  int32_t cost = -1, cost_buff = -1; int32_t op_count = -1; };
+                  int32_t cost = -1, cost_buff = -1; int32_t op_count = -1;
+                  int8_t covert = -1; };                       // hasCovert，见 Card::covert
 using Zone = std::vector<ZoneCard>;
 
 // 场上卡牌显示对象（BP_BoardCard_C）伤害队列里的一条（damageQueueStruct）：受伤 / 治疗动画排队用，
@@ -331,6 +333,7 @@ struct Snapshot {
     bool full_scan = false;    // 本帧是否重新扫描 GObjects 定位 Logic
     bool stable = true;        // 连读两次一致
     bool revealed_supported = false;   // isRevealed 反射成功（否则明牌功能不可用）
+    bool covert_supported = false;     // hasCovert 反射成功（ZoneCard.covert 可用；否则隐蔽状态只能按卡面推测）
     std::string spawner_prop;          // 反射到的生成者字段名（空 = 不支持，衍生牌按时间窗口归因）
     bool spawn_chosen_supported = false;   // spawnCardChosen 反射成功（开发 / 选择时机可用）
     // ---- 对局状态（仅反射；-1 = 不支持 / 未读到）。side 值同 ESideEnum：1 left 2 right ----
@@ -467,6 +470,7 @@ public:
         s.turn = turn_; s.deck_left = deck_left_; s.deck_right = deck_right_;
         s.stable = stable_;
         s.revealed_supported = layout_.c_revealed >= 0;
+        s.covert_supported = layout_.c_covert >= 0;
         s.spawner_prop = layout_.c_spawner >= 0 ? layout_.c_spawner_name : from_log ? "battlelog" : "";
         s.spawn_chosen_supported = layout_.c_spawn_chosen >= 0;
         s.battle_log_supported = hist_ && layout_.h_map >= 0;
@@ -489,7 +493,8 @@ public:
             if (!map_card_zone(c.side, c.location, owner, zone)) continue;
             if (!placed_ids.insert(c.card_id).second) continue;
             s.zones[owner][zone].push_back({c.card_id, c.name, c.slot, c.seen, c.revealed, c.spawner, c.spawn_sig,
-                                            c.max_attack, c.max_defense, c.attack_count, c.target, c.cost, c.cost_buff, c.op_count});
+                                            c.max_attack, c.max_defense, c.attack_count, c.target, c.cost, c.cost_buff, c.op_count,
+                                            c.covert});
             s.total_cards++;
         }
         // 权威牌库：DeckCardIDs_Left/Right（TArray<int32>）
@@ -2289,6 +2294,8 @@ private:
         uint8_t c_seen_mask = 0xFF;
         int32_t c_revealed = -1;        // isRevealed：无内置常量，仅反射（游戏二进制含该属性名）
         uint8_t c_revealed_mask = 0xFF;
+        int32_t c_covert = -1;          // hasCovert：无内置常量，仅反射
+        uint8_t c_covert_mask = 0xFF;
         // 生成者字段：名字未确认（exe 里有 spawnerID 参数名），按名字特征在 BaseCardObject 上反射查找；
         // IntProperty = 生成者 cardID，ObjectProperty = 生成者对象指针（再读其 CardID）。无内置常量。
         int32_t c_spawner = -1;
@@ -2414,6 +2421,7 @@ private:
         take(L.card_cls, "BaseCardObject", "locationNumber", L.c_locnum, "IntProperty");
         take(L.card_cls, "BaseCardObject", "cardSeen", L.c_seen, "BoolProperty", &L.c_seen_mask);
         take(L.card_cls, "BaseCardObject", "isRevealed", L.c_revealed, "BoolProperty", &L.c_revealed_mask);
+        take(L.card_cls, "BaseCardObject", "hasCovert", L.c_covert, "BoolProperty", &L.c_covert_mask);
         resolve_spawner(L);
         take(L.card_cls, "BaseCardObject", "spawnCardChosen", L.c_spawn_chosen, "StrProperty");
         take(L.gs_cls, "BP_GameState_Battle_C", "AllCardsInBattle", L.gs_map, "MapProperty");
@@ -2928,7 +2936,7 @@ private:
         const Layout& L = layout_;
         uint8_t buf[0x400];
         int32_t hi = std::max({L.c_name + 8, L.c_id + 4, L.c_side + 1, L.c_loc + 1, L.c_locnum + 4, L.c_seen + 1,
-                               L.c_revealed + 1, L.c_spawner >= 0 ? L.c_spawner + 8 : 0,
+                               L.c_revealed + 1, L.c_covert + 1, L.c_spawner >= 0 ? L.c_spawner + 8 : 0,
                                L.c_spawn_chosen >= 0 ? L.c_spawn_chosen + 16 : 0,
                                L.c_max_atk + 4, L.c_max_def + 4, L.c_atk_count + 4, L.c_target >= 0 ? L.c_target + 8 : 0,
                                L.c_cost + 4, L.c_cost_buff + 4});
@@ -2943,6 +2951,7 @@ private:
         memcpy(&c.slot, buf + L.c_locnum, 4);
         c.seen = (buf[L.c_seen] & L.c_seen_mask) != 0;
         c.revealed = L.c_revealed >= 0 && (buf[L.c_revealed] & L.c_revealed_mask) != 0;
+        c.covert = L.c_covert >= 0 ? (int8_t)((buf[L.c_covert] & L.c_covert_mask) != 0) : (int8_t)-1;
         c.spawner = -1;
         if (L.c_spawner_kind == 1) {
             int32_t v; memcpy(&v, buf + L.c_spawner, 4);
@@ -2991,7 +3000,7 @@ private:
         for (size_t i = 0; i < a.size(); ++i)
             if (a[i].ptr != b[i].ptr || a[i].card_id != b[i].card_id || a[i].side != b[i].side ||
                 a[i].location != b[i].location || a[i].slot != b[i].slot || a[i].seen != b[i].seen ||
-                a[i].revealed != b[i].revealed || a[i].spawner != b[i].spawner || a[i].spawn_sig != b[i].spawn_sig ||
+                a[i].revealed != b[i].revealed || a[i].covert != b[i].covert || a[i].spawner != b[i].spawner || a[i].spawn_sig != b[i].spawn_sig ||
                 a[i].max_attack != b[i].max_attack || a[i].max_defense != b[i].max_defense ||
                 a[i].attack_count != b[i].attack_count)
                 return false;

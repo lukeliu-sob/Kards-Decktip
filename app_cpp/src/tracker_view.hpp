@@ -10,6 +10,7 @@
 //   · 对方卡牌 id（不含卡名）：保留，供跨帧记忆（曾公开的牌回手/回牌库后仍能认出）与来源判定
 //   · 我方牌库：内容保留（自己组的卡组），按卡名排序并抹掉 slot，不暴露抽牌顺序；
 //     只有明牌给出距顶位置
+//   · 对方场上隐蔽中的单位（背面朝上）：留 id / 位置 / covert 标记，卡名与身材抹掉，揭示后才可见（covert_hidden）
 //   · 不在对局（LocalPlayerSide = NotAvailable）：全部清空
 // 牌区为 reader.hpp 由 ECardLocationEnum 映射出的语义区（ZONE_*）。
 enum { LOC_HAND = ZONE_HAND, LOC_DECK = ZONE_DECK, LOC_HQ = ZONE_HQ,
@@ -49,6 +50,10 @@ struct MatchEdge {
         return fresh;
     }
 };
+
+// 隐蔽（Covert）单位在揭示前背面朝上：对方看不到是哪张、也看不到身材。游戏蓝图用 IsUnrevealedCovertCard 判定，
+// 这里按 hasCovert 且未 isRevealed 认；本回合攻击过的（攻击会揭示）也算已揭示。只用于对方场上（总部区 / 前线）的牌
+static bool covert_hidden(const ZoneCard& c) { return c.covert == 1 && !c.revealed && c.attack_count <= 0; }
 
 struct DeckWatch {
     int top = TOP_UNKNOWN;
@@ -160,7 +165,8 @@ struct DeckWatch {
                     ever.insert(c.id);
                     first_seen.emplace(c.id, frame);
                     if (l != ZONE_DECK) off_deck.insert(c.id);
-                    if (l == ZONE_HQ || l == ZONE_FRONT || l == ZONE_GRAVE) pub_prev.insert(c.id);
+                    const bool opp_covert = side != raw.local_side && (l == ZONE_HQ || l == ZONE_FRONT) && covert_hidden(c);
+                    if ((l == ZONE_HQ || l == ZONE_FRONT || l == ZONE_GRAVE) && !opp_covert) pub_prev.insert(c.id);
                 }
         for (auto* d : decks) for (const auto& c : *d) { ever.insert(c.id); first_seen.emplace(c.id, frame); }
         // 洗入的牌公开打出后才从“已知在库”里扣除
@@ -314,9 +320,28 @@ static std::vector<ViewAction> filter_actions(const std::vector<MatchAction>& ra
     return out;
 }
 
-static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNKNOWN,
+static TrackerView make_tracker_view(const Snapshot& raw_in, int deck_top = TOP_UNKNOWN,
                                      const DeckWatch* watch = nullptr) {
     TrackerView v;
+    // 对方场上隐蔽中的单位：先在副本里抹掉卡名 / 身材 / 费用 / 开发哈希，之后的过滤都当它是看不到卡名的公开牌
+    const Snapshot* rp = &raw_in;
+    Snapshot masked;
+    if (raw_in.local_side == 0 || raw_in.local_side == 1) {
+        const int opp_lr = raw_in.local_side == 1 ? 0 : 1;
+        bool any = false;
+        for (int l : {LOC_HQ, LOC_FRONT}) for (const auto& c : raw_in.zones[opp_lr][l]) any |= covert_hidden(c);
+        if (any) {
+            masked = raw_in;
+            for (int l : {LOC_HQ, LOC_FRONT})
+                for (auto& c : masked.zones[opp_lr][l])
+                    if (covert_hidden(c)) {
+                        c.name.clear(); c.max_attack = c.max_defense = -1; c.cost = c.cost_buff = -1;
+                        c.spawn_sig = 0; c.op_count = -1; c.spawner = -1;
+                    }
+            rp = &masked;
+        }
+    }
+    const Snapshot& raw = *rp;
     v.s = raw;
     v.deck_top = deck_top;
     v.in_match = (raw.local_side == 0 || raw.local_side == 1);
@@ -441,6 +466,9 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
         s.damage = std::move(keep);
         // 动作流：对方明牌（手牌 / 牌库里玩家认得的）也算看得到
         for (const auto* lst : {&v.opp_hand_revealed, &v.opp_deck_revealed}) for (const auto& kc : *lst) seen_ids.insert(kc.id);
+        // 我方效果洗入 / 放进对方牌库、玩家知道是哪张的牌（对方牌库窗里本来就列出）：子动作里的卡名也保留（B-060）
+        for (const auto* lst : {&v.opp_deck_shuffled, &v.opp_deck_placed})
+            for (const auto& kc : *lst) if (!kc.name.empty()) seen_ids.insert(kc.id);
         v.actions = filter_actions(raw.actions, v.mine == 0 ? "left" : "right", seen_ids);
         s.actions.clear();
     }

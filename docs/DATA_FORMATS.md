@@ -291,6 +291,11 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 `header` / `turn` / `move` / `mulligan`（我方调度汇总）/ `action`（动作流里的玩家操作）/ `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `opp_deck`（对局结束后的对方完整卡组）/ `footer`，
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。对局记录页（`hist_parse`）读这些文件：列表信息取 `header` / `footer` / `action` 的 end_match，
 卡组取 `header` 与各事件里的卡牌（有 `opp_deck` 时对方卡组取它），详细记录按事件整理、按完整回合（`hist_round`：游戏回合 1、2 → 第 1 回合）分组；解析不了的行跳过，没有 `footer` 的也能打开。
+对局模式取 `header.mode.name`，没有时按 `mode.selected`（或 `mode.raw` 里的 `SelectedGameMode=`）与 `mode.reserve` 推出（`MatchRecorder::game_mode_key`）。
+同一 `idx` 的 `action` 只整理一次：位置取第一次出现的那条、内容取最后一条（`revised`，子动作最全）；开发 / 预报的选项取我方子动作
+`SelectCardToDrawPending.spawnCards`（`;` 分隔，`cardBeingPlayed` 为来源卡 id），选中的取 `CardToDrawSelected.cardID` 对应的
+`CreateNonVisualCard.card_type`，没有时按 `choice` 下标取；洗入 / 加入取我方子动作 `CreateNonVisualCard`（`location` 为 `Deck_*` / `Hand_*`）
+与 `MoveCardToNewLocation`（移进 `Deck_*`），以及 `opp_generated`（未 `update` 的）与我方 `move`（`created`）的 `source`。
 
 `header.schema`：1 = 没有 `action` 事件；2 = 加了 `action` / `mulligan` 事件、`attack.by` 多了 `action`、`gap.kind`
 （disconnect / action_index；schema 1 的 `gap` 没有 `kind`，都是断开）、`footer.actions`。
@@ -361,6 +366,7 @@ upgrade=-1.0000 -1.0000 -1.0000
 grave_my=-1.0000 -1.0000 -1.0000
 grave_opp=-1.0000 -1.0000 -1.0000
 counter=-1.0000 -1.0000 -1.0000
+covert=-1.0000 -1.0000 -1.0000
 draft=-1.0000 -1.0000 -1.0000
 hand_state=1 0
 my_state=1 1
@@ -379,6 +385,7 @@ upgrade_state=1 0
 grave_my_state=1 0
 grave_opp_state=1 0
 counter_state=1 0
+covert_state=1 0
 draft_state=1 0
 detail_state=1 0
 counter_exclude=1
@@ -386,7 +393,7 @@ opp_intel=1
 ```
 
 位置行 `fx fy fh`（详情窗之前的窗，`OVP_SAVED` 个）：游戏客户区比例，`-1` = 默认。手牌条的 `fx` 是中心 x，其余是左上角；
-`fh` 只对牌库窗和坟场窗（`grave_my` / `grave_opp`）有效。选牌提示（`draft`）的 `fx fy` 是相对默认位置（卡牌上方）的偏移，0.5 = 不偏移，单位为画面宽 / 高。场攻窗 `fx < 0` 时贴在该方牌库窗下方，疲劳窗贴在该方场攻窗下方；起义窗与我方七十三联队窗默认在我方牌库窗右侧（上下排），对方七十三联队窗在对方牌库窗左侧；上一个阵亡窗接在同侧那一列下面，乌拉尔类卡牌窗接在我方那一列下面（高度不超过剩下的空间，并给默认位置的我方坟场窗留出空间），坟场窗接在同侧那一列最下面。V2.5 的 `death` / `death_state` 行已不再读取。
+`fh` 只对牌库窗和坟场窗（`grave_my` / `grave_opp`）有效。选牌提示（`draft`）的 `fx fy` 是相对默认位置（卡牌上方）的偏移，0.5 = 不偏移，单位为画面宽 / 高。场攻窗 `fx < 0` 时贴在该方牌库窗下方，疲劳窗贴在该方场攻窗下方；起义窗与我方七十三联队窗默认在我方牌库窗右侧（上下排），对方七十三联队窗在对方牌库窗左侧；上一个阵亡窗接在同侧那一列下面，乌拉尔类卡牌窗接在我方那一列下面（高度不超过剩下的空间，并给默认位置的我方坟场窗留出空间），隐蔽窗接在对方那一列（可能的反制下面），坟场窗接在同侧那一列最下面。V2.5 的 `death` / `death_state` 行已不再读取。
 `<窗>_state` = `启用 最小化`（`OvWin::enabled minimized`，全部窗都有，含详情窗）；没有这一行时用默认值
 （炸槽计数默认关闭，其余开启、不最小化）。
 `counter_exclude` = 反制提示的次级开关“按本回合操作排除”（实验性功能，`g_cm_exclude`）：1 开 0 关，没有这一行时开启。

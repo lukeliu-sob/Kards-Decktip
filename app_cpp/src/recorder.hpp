@@ -15,7 +15,8 @@
 struct MatchRecorder {
     struct St { int side; int loc; std::string name; int slot;            // side：0 我方 1 对方
                 int atk = -1, def = -1, atk_count = -1, target = -1;        // 战斗数值：只有公开区 / 我方的牌才填
-                int cost = -1; };                                           // 我方牌的当前费用（kredits）
+                int cost = -1;                                              // 我方牌的当前费用（kredits）
+                bool covert = false; };                                     // 对方场上隐蔽中的单位（卡名已在隔离层抹掉）
     std::wstring dir;                          // 输出目录；空 = 只写 capture（自检用）
     std::vector<std::string>* capture = nullptr;
     bool enabled = true;
@@ -51,7 +52,6 @@ struct MatchRecorder {
     static const int LOG_SETTLE = 4;
     // 动作流（action 事件，B-040）：已输出的动作 idx → 签名（类型 | 参数个数 | 子动作个数），子动作补上后再输出一次（revised）
     std::map<int32_t, std::string> act_out;
-    std::map<int32_t, int> act_wait;            // 自己最新的一条操作还没有子动作：已等的帧数
     std::set<int32_t> act_pre;                  // 开始记录时已有的动作（接入前发生，不再补攻击事件）
     bool act_started = false;
     bool opp_deck_out = false;                  // 已输出 opp_deck（对局结束后的对方完整卡组）
@@ -196,7 +196,8 @@ struct MatchRecorder {
             if (!m.count(c.id)) m[c.id] = {0, LOC_DECK, c.name, -1};
         for (int l : {LOC_HQ, LOC_FRONT, LOC_GRAVE})
             for (const auto& c : s.zones[v.opp][l])
-                m[c.id] = {1, l, c.name, l == LOC_GRAVE ? -1 : c.slot, c.max_attack, c.max_defense, c.attack_count, c.target};
+                m[c.id] = {1, l, c.name, l == LOC_GRAVE ? -1 : c.slot, c.max_attack, c.max_defense, c.attack_count, c.target, -1,
+                           l != LOC_GRAVE && covert_hidden(c)};
         // 对方隐藏区：只用于判断 from / 是否仍在对局，name 只填玩家认得的
         for (int32_t id : v.opp_hand_ids) if (!m.count(id)) m[id] = {1, LOC_HAND, "", -1};
         for (int32_t id : v.opp_deck_ids_top_first) if (!m.count(id)) m[id] = {1, LOC_DECK, "", -1};
@@ -448,7 +449,7 @@ struct MatchRecorder {
         for (int k = 0; k < 2; ++k) { ui_last[k] = -2; ui_stable[k] = 0; hq_hp[k] = -1; ui_at_edge[k] = -2; }
         frames_since_edge = 0; hp_now.clear(); dmg_seen.clear(); inferred_turn.clear(); attacked_turn.clear();
         hq_pending[0] = hq_pending[1] = 0; log_seen.clear();
-        act_out.clear(); act_wait.clear(); act_pre.clear(); act_started = false; act_gap.clear(); act_attack_seen.clear();
+        act_out.clear(); act_pre.clear(); act_started = false; act_gap.clear(); act_attack_seen.clear();
         opp_deck_out = false;
         act_attacks.clear(); frame_attacks.clear();
         state_pending = s.turn >= 1 && !s.finished ? s.turn : -1; state_wait = 0;   // 中途接入 / 重启接续：当前回合也补一条局面快照
@@ -819,7 +820,9 @@ struct MatchRecorder {
         for (size_t i = 0; i < x.size(); ++i) if (!(isdigit((unsigned char)x[i]) || (i == 0 && x[i] == '-' && x.size() > 1))) return false;
         return true;
     }
-    void action_events(const TrackerView& v) {
+    // cur：本帧的可见位置表（卡名取最新的；在牌区比对之前调用时传入）；空 = 用上一帧的 state
+    void action_events(const TrackerView& v, const std::map<int32_t, St>* cur = nullptr) {
+        const std::map<int32_t, St>& names = cur ? *cur : state;
         const bool first = !act_started;
         if (!v.actions.empty()) act_started = true;
         const size_t n = v.actions.size();
@@ -830,8 +833,7 @@ struct MatchRecorder {
             auto it = act_out.find(a.idx);
             if (it != act_out.end() && it->second == sig) continue;
             if (it != act_out.end() && it->second == RESUMED) { it->second = sig; continue; }   // 重启前已写进同一文件
-            // 自己的操作先进数组，服务器结算的子动作稍后才补上：最新一条还没有子动作时等几帧
-            if (a.subs.empty() && a.action_id < 0 && k + 1 == n && !first && ++act_wait[a.idx] < LOG_SETTLE) continue;
+            // 自己的操作先进数组，服务器结算的子动作稍后才补上：不等，先写出（排在它造成的效果之前，B-062），子动作到了再写一次（revised）
             const bool revised = it != act_out.end();
             act_out[a.idx] = sig;
             if (!revised && a.action_id >= 0 && a.action_id != a.idx && act_gap.insert(a.idx).second)
@@ -847,7 +849,7 @@ struct MatchRecorder {
             o << head("action", a.turn) << ",\"idx\":" << a.idx << ",\"act\":" << qs(sh ? sh : a.type) << ",\"side\":" << qs(side);
             auto card_fields = [&](const char* prefix, int32_t id) {
                 if (id <= 0) return;
-                std::string nm = visible_target(state, id);
+                std::string nm = visible_target(names, id);
                 o << ",\"" << prefix << "id\":" << id;
                 if (!nm.empty()) o << ",\"" << prefix << "card\":" << qs(nm) << ",\"" << prefix << "zh\":" << qs(zh_of(nm));
             };
@@ -1062,8 +1064,18 @@ struct MatchRecorder {
                     if (!bn.empty()) o << ",\"destroyed_by_card\":" << qs(bn) << ",\"destroyed_by_zh\":" << qs(zh_of(bn));
                 }
             }
+            if (side == 1 && (to == LOC_HQ || to == LOC_FRONT)) {
+                auto ci = cur.find(id);
+                if (ci != cur.end() && ci->second.covert) o << ",\"covert\":true";
+            }
             o << ",\"origin\":\"" << origin_of(tr, side, id) << "\"";
             if (id_generated(id)) o << ",\"gen_turn\":" << id_gen_turn(id);
+            if (side == 0 && from < 0 && id_generated(id)) {   // 我方局内生成的牌：来源（MatchTracker.my_src；B-060 记录页“A 将 B 洗入 / 加入……”）
+                auto ms = tr.my_src.find(id);
+                if (ms != tr.my_src.end() && !ms->second.src.empty())
+                    o << ",\"source\":" << qs(ms->second.src) << ",\"source_zh\":" << qs(zh_of(ms->second.src))
+                      << ",\"source_exact\":" << (ms->second.exact ? "true" : "false");
+            }
             if (pay >= 0) o << ",\"cost\":" << pay;
             o << "}";
             emit(o.str());
@@ -1077,6 +1089,8 @@ struct MatchRecorder {
             prev_op = s.op_kredits_spent;
         }
         std::vector<std::string> pre, post;
+        // 动作流先于本帧的牌区变化：出牌 / 选择是因，生成 / 摧毁 / 伤害等是果（B-062）
+        action_events(v, &cur);
         action_attacks(v);
         battle_events(v, cur, ev_turn, pre, post);
         for (const auto& l : pre) emit(l);
@@ -1101,6 +1115,9 @@ struct MatchRecorder {
                 if (side == 1 && name.empty() && opp_named_hidden.count(id) && it != state.end()) name = it->second.name;
                 if (it == state.end()) move_line(id, side, name, -1, c.loc, c.slot);
                 else if (it->second.loc != c.loc) move_line(id, side, name, it->second.loc, c.loc, c.slot);
+                else if (side == 1 && it->second.covert && !c.covert && !name.empty() && (c.loc == LOC_HQ || c.loc == LOC_FRONT))
+                    emit(head("reveal", ev_turn) + ",\"side\":\"opp\",\"id\":" + std::to_string(id) + ",\"card\":" + qs(name)
+                         + ",\"zh\":" + qs(zh_of(name)) + ",\"where\":\"" + LOC_NAMES[c.loc] + "\",\"covert\":true}");   // 隐蔽单位被揭示
                 if (side == 1 && !name.empty()) opp_named_hidden.insert(id);
             }
           }
@@ -1131,7 +1148,6 @@ struct MatchRecorder {
             }
         state = std::move(cur);
         log_events(v);
-        action_events(v);
         // 对方明牌（情报 / 揭示）
         auto reveal = [&](const std::vector<KnownCard>& ks, int loc) {
             for (const auto& kc : ks) {
