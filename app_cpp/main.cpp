@@ -1,12 +1,10 @@
 // ============================================================================
-// main.cpp — KARDS 对局助手 · 独立重写版（C++ / Win32 / GDI+）
+// main.cpp — KARDS 记牌器（C++ / Win32 / GDI+）
 //
-// 记牌器形态的窗口：状态栏（等待/已连接客户端/错误）+ 五个面板
-// （我方手牌 / 我方牌库剩余 / 牌库顶·已知牌；对方概况 / 对方本局已出牌），
-// 卡图 + 中文名 + 350ms 悬停提示。不显示双方场上；只显示游戏界面可见、
-// 或本局公开过而记得住的信息（见 make_tracker_view / MatchTracker）。
-// 1.5s 轮询，快照写 live/snapshot.json（ostringstream 直写，原版风格）。
-// 读取引擎见 reader.hpp（逆向复刻）。素材：exe 同目录 assets\cards\。
+// 读取层之外的全部：卡牌数据查询、信息隔离（make_tracker_view）、跨帧记牌（MatchTracker）、
+// 对局记录（MatchRecorder）、250ms 轮询线程、主窗口（实时记牌 / 悬浮窗设置 / 竞技场 / 对局记录四页）、
+// 游戏内悬浮窗、自检与诊断命令行。只显示游戏界面可见、或本局公开过而记得住的信息。
+// 读取层见 reader.hpp；代码地图见 docs/ARCHITECTURE.md。卡图在 assets/cards/（按 exe 位置查找）。
 // ============================================================================
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00   // GetDpiForWindow / Per-Monitor V2
@@ -57,7 +55,7 @@ static const int POLL_MS = 250;     // 原版 refresh_interval_ms
 static const int UNSTABLE_SHOW = 8; // 连续这么多帧读数不稳定才提示（8 × 250ms = 2 秒）
 static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 
-// ---------------------------------------------------------------- utilities
+// ---- utilities
 // 卡牌详情 / 衍生来源表（card_details.inc，按 id 排序生成）
 static const CardKey* find_by_key(const std::string& key) {
     int lo = 0, hi = (int)kCardKeysCount - 1;
@@ -299,7 +297,7 @@ static std::string narrow(const std::wstring& w) {
     return s;
 }
 
-// ------------------------------------------------------------ tracker filter
+// ---- tracker filter
 // 记牌器只保留玩家在游戏界面本来就能看到 / 记得住的信息。读到快照后立刻过滤，
 // 下游（界面 / snapshot.json / --attach-test）拿不到隐藏信息：
 //   · 对方手牌、对方牌库：只保留张数；卡名只保留游戏标记为明牌的那几张
@@ -767,7 +765,7 @@ static bool log_lists(const Snapshot& s, const char* type, int32_t id, int32_t i
     return false;
 }
 
-// ------------------------------------------------------------ match tracker
+// ---- match tracker
 // 记牌：跨帧累计对方本局公开过的每一张实体牌（按 cardID 区分复制），再按卡名汇总：
 // 已用几张、来源（套牌内 / 局内衍生）、当前去向。只消费已过滤的 TrackerView。
 //
@@ -2517,7 +2515,7 @@ struct MatchTracker {
         my_deck_total = (int)deck.size();
     }
 };
-// ------------------------------------------------------------------ states
+// ---- states
 struct HoverInfo { RECT rc; std::wstring tip; };
 
 struct AppState {
@@ -2541,7 +2539,7 @@ static AppState g_app;
 static HWND g_hwnd = nullptr;
 static HWND g_tip = nullptr;
 
-// ---------------------------------------------------------------- snapshot io
+// ---- snapshot io
 static std::wstring g_live_dir;     // 快照输出目录：exe 同目录 live（bin/ 时 ../live）
 static std::wstring g_assets_dir;   // 初始化于 main：exe 同目录 assets，
 
@@ -2661,7 +2659,7 @@ static void write_snapshot() {
     f << out.str();
 }
 
-// ------------------------------------------------------------ match recorder
+// ---- match recorder
 // 对局自动记录：逐帧比较【已过滤】的 TrackerView，把卡牌在牌区间的流转写成 JSONL
 // （live/matches/<开始时间>.jsonl，每局一个文件，逐帧 flush）。只消费 TrackerView / MatchTracker，
 // 与界面同一条信息隔离边界：
@@ -4022,7 +4020,7 @@ static void fill_demo() {
     g_app.status =L"已连接 · steam 客户端"; g_app.status_kind = 1;
 }
 
-// ------------------------------------------------------------ arena ratings
+// ---- arena ratings
 // 竞技场评分（B-030）：给竞技场卡池（kDraftPool）的卡打分，按“这是选到的第几张”分区间：
 //   ratings: [{"range": [A, B], "rating": C}] = 选第 A~B 张（含两端）这张卡时评分为 C。
 // 本地存 live/arena_ratings.json；导入 / 导出同一格式（完整定义见 docs/ARENA_RATINGS.md）：assets/arena_pool.json 的格式
@@ -4892,7 +4890,7 @@ static void arena_export(const std::wstring& path) {
     } else arena_set_msg(L"导出失败：无法写入 " + path, true);
 }
 
-// --------------------------------------------------------------- poll thread
+// ---- poll thread
 static void poll_loop() {
     Reader reader;
     DeckWatch orient;                 // 牌库顶方向（引擎常量，跨局保留）+ 置顶记录
@@ -4953,7 +4951,7 @@ static void poll_loop() {
     reader.detach();
 }
 
-// ------------------------------------------------------------------ rendering
+// ---- rendering
 static std::wstring exe_dir() {
     wchar_t buf[MAX_PATH];
     GetModuleFileNameW(nullptr, buf, MAX_PATH);
@@ -4975,7 +4973,7 @@ static Gdiplus::Image* load_card_art(const std::string& id) {
     return img;
 }
 
-// ------------------------------------------------------------------ UI 风格
+// ---- UI 风格
 // 布局沿用原版截图 verification/ui/*.png（无边框圆角窗口、左侧栏 + 标题区 + 圆角卡片 + 圆角列表行），
 // 配色为暗色主题：深紫灰底 + 玫瑰粉强调色。坐标均为 96 DPI 逻辑像素，绘制时按窗口 DPI 统一缩放。
 namespace ui {
@@ -5300,7 +5298,7 @@ static void add_button(Gdiplus::Graphics& g, Gdiplus::RectF r, const std::wstrin
     g_buttons.push_back({r, id});
 }
 
-// ------------------------------------------------------------------ 面板滚动
+// ---- 面板滚动
 // 每个面板的内容区都可滚动：滚轮（悬停在面板上）或拖动右侧滚动条。逻辑坐标；仅 UI 线程读写。
 enum PanelId { PNL_MY_DECK = 0, PNL_OPP_DECK, PNL_HINTS, PNL_PLAYED, PNL_DETAIL, PNL_ARENA, PNL_ARENA_EDIT, PNL_OVERLAY,
                PNL_HIST, PNL_HIST_DECK, PNL_HIST_LOG, PNL_COUNT };
@@ -5544,7 +5542,7 @@ static std::wstring stats_text(int atk, int def) {
 }
 static std::wstring join_sub(const std::wstring& a, const std::wstring& b) { return a.empty() ? b : b.empty() ? a : a + L" · " + b; }
 
-// ------------------------------------------------------- 主窗口 / 游戏内叠加层共用的汇总
+// ---- 主窗口 / 游戏内叠加层共用的汇总
 // 只读 TrackerView / MatchTracker（均已过滤），不接触原始 Snapshot。
 
 // 对方牌库情报（MatchTracker::intel）的说明：第几回合、由哪张牌看到
@@ -6139,7 +6137,7 @@ static bool save_png(Gdiplus::Bitmap& bmp, const wchar_t* path) {
     return bmp.Save(path, &clsid, nullptr) == Gdiplus::Ok;
 }
 
-// ------------------------------------------------------------ 局内计数（悬浮窗用）
+// ---- 局内计数（悬浮窗用）
 // 只读已过滤的 TrackerView / MatchTracker（以及轮询线程维护的 g_rec 费用 / 总部血量），调用方持 g_app.mtx。
 
 // EFactionEnum → 卡牌数据里的国家名
@@ -6770,7 +6768,7 @@ static GraveInfo grave_info(const TrackerView& v, const MatchTracker& tr, int si
     std::stable_sort(G.auras.begin(), G.auras.end(), [](const AuraRow& a, const AuraRow& b) { return a.turn > b.turn; });
     return G;
 }
-// ================================================================ 游戏内悬浮窗
+// ---- 游戏内悬浮窗
 // 三个独立的悬浮窗（分层窗口，按像素 alpha）：对方手牌条、我方牌库、对方牌库。
 // 另有第四个窗：点击卡牌弹出的卡牌详情（描述 + 衍生 / 开发的可能卡牌，可继续点开）。
 //  - 全部为浮动小窗：拖动标题移动到任意位置；牌库窗拖动底边可任意调整高度（默认按内容、最多 72% 画面高）。
@@ -9611,7 +9609,7 @@ static bool arena_page_button(HWND hwnd, int btn) {
     return false;
 }
 
-// --------------------------------------------------------------------- wndproc
+// ---- wndproc
 static int button_at(Gdiplus::PointF p) {
     for (const auto& b : g_buttons) if (b.rc.Contains(p)) return b.id;
     return BTN_NONE;
@@ -9622,7 +9620,7 @@ static Gdiplus::PointF logical(LPARAM lp, HWND hwnd, bool screen) {
     return Gdiplus::PointF(pt.x / g_scale, pt.y / g_scale);
 }
 
-// ------------------------------------------------------------------ 对局记录页（B-039）
+// ---- 对局记录页（B-039）
 // live\matches\*.jsonl（MatchRecorder 写的对局记录）→ 列表（胜负 / 开局时间 / 时长 / 回合 / 国家）、双方卡组、按回合的详细记录。
 // 记录本身只含玩家看得到的信息；整理时对方的牌只用该事件自己记下的卡名，不拿之后才公开的卡名回填之前的事件
 // （否则会知道“当时对方抽到 / 选中的是哪张”）。我方的牌本来可见，按 id 补全卡名。仅 UI 线程。

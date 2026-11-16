@@ -5,7 +5,6 @@
 结构体字段见 [DATA_STRUCTURES.md](DATA_STRUCTURES.md)；文件格式见 [DATA_FORMATS.md](DATA_FORMATS.md)。
 
 > 行号会漂移。下文给的是**符号名**和代码里的**分节注释**（形如 `// ---- tracker filter`），用 Grep 定位。
-> `main.cpp` 文件头注释（“五个面板 / 1.5s 轮询”）是早期版本的描述，已过时，以本文为准（实际轮询 250ms）。
 
 ## 1. 文件一览
 
@@ -99,10 +98,10 @@ app_cpp/
 | `// ---- rendering` / `// ---- UI 风格` | `exe_dir`, `namespace ui`（配色常量）, `ButtonId`, `g_buttons`, `g_mouse`, `g_scale`, `g_topmost`, `g_overlay_on`, 绘图原语 `fill_round` / `text` / `pill` / `tag` / `card_tile` / `panel` / `list_row` / `add_button`, 文本工具 `card_label` / `card_tip` / `weather_options_label` | GDI+ 自绘原语，主窗口与悬浮窗共用 |
 | `// ---- 面板滚动` | `PanelId`, `ClickInfo`, `g_clicks`, `g_detail`（详情栈）, `PanelScroll`, `g_scroll[]`, `Scroller`, `draw_detail`, `open_detail` | 面板滚动、卡牌详情层 |
 | `// ---- 主窗口 / 游戏内叠加层共用的汇总` | `OppDeckSummary` / `opp_deck_summary`, `HandSlot` / `opp_hand_slots`, `HandGroup` / `group_hand` | **主窗口与悬浮窗的共同数据源**，改显示内容优先改这里 |
-| `draw` | | 主窗口整帧绘制（持 `g_app.`） |
+| `draw` | | 主窗口整帧绘制（持 `g_app.mtx`） |
 | `save_png` | | 离屏渲染输出 |
 | `// ---- 局内计数（悬浮窗用）` | `opp_ally_info`, `board_threat`, `mine_has` / `opp_played` / `opp_nation`, `UprisingInfo` / `uprising_info`, `active_lr`, `DrSummary` / `deathrattle_summary`, `LastDeadInfo` / `last_dead_info`, `pool_unit` / `upgrade_source` / `upgrade_pool` / `UpgradeInfo` / `upgrade_info` / `upgrade_title`, `unit_type_zh`, 坟场 `GraveCat` / `hq_grant_card` / `GraveInfo` / `grave_info` | 盟国、场攻、起义、步兵第七十三联队、上一个阵亡、乌拉尔类卡牌候选、坟场的汇总 |
-| `// ==== 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_atk` / `ov_paint_fat`（场攻 / 疲劳）, `ov_small_head`, 三种样式 `ov_frame` / `ov_counter`（计数器）/ `ov_card_begin`（信息卡）/ `ov_list_begin`（列表面板）, `ov_paint_uprising`, `ov_paint_d73` / `ov_d73_measure`（七十三联队）, `ov_paint_last`（上一个阵亡）, `ov_paint_upgrade` / `ov_upgrade_measure`（乌拉尔类卡牌）, `ov_paint_grave` / `ov_grave_h`（坟场）, `ov_paint_counter` / `ov_counter_h`（反制提示）, `ov_paint_draft` / `ov_draft_label_h` / `g_ov_draft_lbl` / `g_ov_draft_def`（竞技场选牌提示：每张候选卡上方一个标签，每个启用的评分方案一行；拖动记相对默认位置的偏移；设置页里在它下面逐个开关方案，按钮 `BTN_DRAFT_SET0`）, `g_opp_intel`（对方牌库窗末尾的牌库情报段，`ov_collect` 里拼进 `opp_rows`；设置页“对方牌库”下方的次级开关 `BTN_OPP_INTEL`）, `kOvCats` / `g_ov_cat` / `draw_overlay_page`（设置页分类栏：卡牌计数 / 牌库、手牌与坟场 / 竞技场 / 卡牌详情，右侧列表 `PNL_OVERLAY` 可滚动）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 三个分层悬浮窗 |
+| `// ---- 游戏内悬浮窗` | `namespace ov`（设计尺寸常量）, `OvRow`, `ov_section` / `ov_note` / `ov_top_row`, `OvData` / `ov_collect`, `ov_row`, `OvPanelId`, `OvWin`, `g_ov[]`, `ov_paint_hand`, `ov_paint_side`, `ov_paint_atk` / `ov_paint_fat`（场攻 / 疲劳）, `ov_small_head`, 三种样式 `ov_frame` / `ov_counter`（计数器）/ `ov_card_begin`（信息卡）/ `ov_list_begin`（列表面板）, `ov_paint_uprising`, `ov_paint_d73` / `ov_d73_measure`（七十三联队）, `ov_paint_last`（上一个阵亡）, `ov_paint_upgrade` / `ov_upgrade_measure`（乌拉尔类卡牌）, `ov_paint_grave` / `ov_grave_h`（坟场）, `ov_paint_counter` / `ov_counter_h`（反制提示）, `ov_paint_draft` / `ov_draft_label_h` / `g_ov_draft_lbl` / `g_ov_draft_def`（竞技场选牌提示：每张候选卡上方一个标签，每个启用的评分方案一行；拖动记相对默认位置的偏移；设置页里在它下面逐个开关方案，按钮 `BTN_DRAFT_SET0`）, `g_opp_intel`（对方牌库窗末尾的牌库情报段，`ov_collect` 里拼进 `opp_rows`；设置页“对方牌库”下方的次级开关 `BTN_OPP_INTEL`）, `kOvCats` / `g_ov_cat` / `draw_overlay_page`（设置页分类栏：卡牌计数 / 牌库、手牌与坟场 / 竞技场 / 卡牌详情，右侧列表 `PNL_OVERLAY` 可滚动）, `OvLayout` / `ov_layout`, `ov_paint`, `ov_present`, `ov_hide`, `ov_save` / `ov_load`, `find_game_window`, `ov_target`, `overlay_tick`, `overlay_proc`, `overlay_create` / `overlay_destroy` / `overlay_toggle` | 各个分层悬浮窗 |
 | `// ---- 对局记录页（B-039）` | `HistCard` / `HistEvent`（`HistKind` HE_*）/ `HistMatch`, `hist_parse`（一局 jsonl → 列表信息、双方卡组（有 `opp_deck` 时对方为完整卡组，`opp_full`）、按回合的事件；对方的牌不用之后公开的卡名回填）, `hist_round`（游戏回合 → 完整回合）, `deck_code` / `copy_to_clipboard`（“复制代码”按钮 `BTN_HI_COPY_MY` / `BTN_HI_COPY_OPP`）, `g_hist` / `g_hist_sel` / `g_hist_scan_on`, `hist_scan`（按文件大小 / 修改时间增量重读，最多每 3 秒一次）, `hist_badge` / `hist_deck_col`, `draw_history_page`, `history_page_button`（`BTN_HI_ROW0` / `BTN_HI_REFRESH` / `BTN_HI_OPEN_DIR`） | 对局记录页：读 `live/matches/*.jsonl`；仅 UI 线程。位置在 `wndproc` 之前 |
 | `// ---- 主窗口“竞技场”页` | `ArEdit` / `g_ar_edit`（自绘输入框的焦点与内容）, `g_ar_sel`, 筛选 `g_ar_nation` / `g_ar_rarity` / `g_ar_rated` / `g_ar_search`, `g_ar_list`, `ar_cards`, `ar_field` / `ar_chip`, `draw_arena_page`, `ar_commit` / `ar_begin` / `ar_step`, `arena_char`（`WM_CHAR`）/ `arena_key`（`WM_KEYDOWN`）/ `arena_page_button` | 竞技场页：卡池列表、评分编辑、导入 / 导出 |
 | `// ---- wndproc` | `button_at`, `logical`, `wndproc` | 主窗口消息 |
@@ -110,21 +109,21 @@ app_cpp/
 
 ## 5. 线程、锁与定时器
 
-- **轮询线程** `poll_loop`：每 250ms `take_snapshot` → `DeckWatch::observe` → `make_tracker_view`，然后**持 `g_app.`**
-  依次写 `g_app.`、`g_app..update`、`g_rec.update`、状态文字；解锁后 `write_snapshot()`（内部再加锁）。
+- **轮询线程** `poll_loop`：每 250ms `take_snapshot` → `DeckWatch::observe` → `make_tracker_view`，然后**持 `g_app.mtx`**
+  依次写 `g_app.view`、`g_app.tracker.update`、`g_rec.update`、状态文字；解锁后 `write_snapshot()`（内部再加锁）。
   `ReaderError` 时清空视图、`g_rec.on_disconnect`；退出时 `g_rec.finish("app_exit")`。
-- **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 都在 `g_app.` 下读 `g_app.` / `g_app.`，所以绘制期间轮询线程会等。
+- **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 都在 `g_app.mtx` 下读 `g_app.view` / `g_app.tracker`，所以绘制期间轮询线程会等。
   `ov_collect` 把需要的东西拷进 `OvData` 后立即解锁，之后的悬浮窗布局 / 绘制不持锁。
-- 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_detail`、`g_scroll`、`g_ov*`（UI 线程）；`g_rec`（轮询线程，持 `g_app.` 时）。
-- 跨线程原子量：`g.stop`、`g.reconnect`、`g_reserve_mode`（tracker 写、`gen_cands` 读）。
+- 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_detail`、`g_scroll`、`g_ov*`（UI 线程）；`g_rec`（轮询线程，持 `g_app.mtx` 时）。
+- 跨线程原子量：`g_app.stop`、`g_app.reconnect`、`g_reserve_mode`（tracker 写、`gen_cands` 读）。
 - `detail_fuzzy` / `gen_of` 有自己的 `static std::mutex` 缓存，两个线程都可调用。
 - 主窗口定时器 1（`POLL_MS`）：重绘 + `overlay_tick(true)`（重新采集并绘制悬浮窗）；
   定时器 2（50ms）：`overlay_tick(false)`（只跟随游戏窗口位置）。`WM_HOTKEY` = Ctrl+Shift+K 切换悬浮窗。
-- 关闭窗口：消息循环结束后置 `g.stop`，等轮询线程 1.5s，超时直接 `TerminateProcess`（读内存卡住时），否则 `join` 后 `ExitProcess`。
+- 关闭窗口：消息循环结束后置 `g_app.stop`，等轮询线程 1.5s，超时直接 `TerminateProcess`（读内存卡住时），否则 `join` 后 `ExitProcess`。
 
 ## 6. 界面
 
-- **主窗口**：无边框、逻辑坐标 × `g_scale`（DPI/96）。`draw` 每帧重建 `g_buttons` / `g_clicks` / `g.hovers`，
+- **主窗口**：无边框、逻辑坐标 × `g_scale`（DPI/96）。`draw` 每帧重建 `g_buttons` / `g_clicks` / `g_app.hovers`，
   命中测试用这些表（`button_at`、`WM_LBUTTONDOWN` 查 `g_clicks` → `open_detail`）。面板滚动状态在 `g_scroll[PanelId]`，
   用 `Scroller` 包一段内容（每帧开头清掉所有面板的 `frame` / `track`，只有本帧画出的面板接滚轮）。详情层 `draw_detail` 读 `g_detail` 栈顶。
   侧栏页面 `g_page`：`PAGE_LIVE` / `PAGE_OVERLAY`（`draw_overlay_page`）/ `PAGE_ARENA`（`draw_arena_page`）/ `PAGE_HISTORY`（`draw_history_page`，面板 `PNL_HIST` / `PNL_HIST_DECK` / `PNL_HIST_LOG`）。
@@ -132,9 +131,34 @@ app_cpp/
   点任何别处先 `ar_commit`；快速评分的输入框是 `AF_QUICK`（`ar_select` 选中即聚焦，Enter / Tab → `ar_step(1)`）；方案名输入是 `AF_SETNAME`
   （`g_ar_name_op` 新建 / 复制 / 改名，内容另存 `g_ar_name_buf`，`ar_name_apply` 生效）；内置方案只读由 `arena_readonly` 在
   `ar_begin` / `arena_page_button` / `arena_save` / `arena_import` 处拦住；滚动在视图里的按钮用 `ar_clip_last_button` 把命中区裁到可视区。
-- **悬浮窗**：`ov_collect`（加锁拷出 `OvData`）→ `ov_layout`（根据游戏客户区算三个窗的屏幕矩形，`fx/fy/fh` 为客户区比例，
+- **悬浮窗**：`ov_collect`（加锁拷出 `OvData`）→ `ov_layout`（根据游戏客户区算各窗的屏幕矩形，`fx/fy/fh` 为客户区比例，
   `<0` = 默认）→ `ov_paint`（每窗自己的 32 位预乘 DIB，GDI+ 画在 1920×1080 设计坐标 × `g_ov_k`）→ `ov_present`
-  （`UpdateLayeredWindow`）。交互在 `overlay_proc`：拖标题移动、拖底边调高、滚轮、双击复位，结束时 `ov_save`。
+  （`UpdateLayeredWindow`，预乘 ARGB，`WS_EX_NOACTIVATE` 不抢焦点）。交互在 `overlay_proc`：拖标题移动、拖底边调高、滚轮、拖滚动条、
+  双击复位、单击卡牌、标题栏“–”最小化成胶囊条（`ov_paint_mini`，单击还原），结束时 `ov_save`。
+  `overlay_tick(true)` 由主窗口定时器 1（数据刷新）调用，`overlay_tick(false)` 由定时器 2（50ms，只跟随位置）调用。
+  状态存 `live/overlay.ini`：`fx fy fh`（只存前 `OVP_SAVED` 个窗），每窗另有 `<窗>_state` = `OvWin::enabled minimized`。
+  1920×1080 设计坐标 × `ov::ZOOM` 等比缩放；卡图用 `card_tile(..., scale=g_ov_k)`。
+
+  各窗（`OvPanelId`，`g_ov[OVP_*]`；数据都在 `ov_collect` 里算进 `OvData`；“相关时才显示”的窗没有内容时隐藏）：
+
+  | 窗 | 数据 / 绘制 | 备注 |
+  | --- | --- | --- |
+  | 对方手牌、我方 / 对方牌库 | `opp_hand_slots`、`opp_deck_summary`；对方牌库窗顶部只有盟国计数 `opp_ally_info` | 牌库窗可拖底边调高（`fh`）；对方牌库末尾的牌库情报段由次级开关 `g_opp_intel` 控制 |
+  | `OVP_DETAIL` 卡牌详情 | `g_ov_detail` 栈；点击区由各窗绘制时写入 `OvWin::clicks`，`ov_click_apply` 处理；高度由 `ov_detail_measure` 预先量 | 点击卡牌弹出，位置不保存 |
+  | `OVP_SLOTS` 炸槽计数 | | 默认关闭 |
+  | `OVP_ATK_MY/OPP` 场攻 | `board_threat` | |
+  | `OVP_FAT_MY/OPP` 疲劳 | `Snapshot.fatigue` | |
+  | `OVP_UPRISING` 起义 | `uprising_info` | 相关时才显示 |
+  | `OVP_D73_MY/OPP` 七十三联队 | `deathrattle_summary`，高度 `ov_d73_measure` | 相关时才显示 |
+  | `OVP_LAST_MY/OPP` 上一个阵亡 | `last_dead_info` | 相关时才显示 |
+  | `OVP_UPGRADE` 乌拉尔类卡牌 | `upgrade_info`，高度 `ov_upgrade_measure` | 相关时才显示 |
+  | `OVP_GRAVE_MY/OPP` 坟场 | `grave_info`；跨帧位置记录在 `MatchTracker::track_grave` | 可拖底边调高（`fh`） |
+  | `OVP_COUNTER` 反制提示 | `counter_info`：我方回合、对方剩余指挥点够触发的反制；减费按 `opp_hand_mods` / `opp_deck_mods`；本回合按操作排除见 `MatchTracker::track_counter_turn` / `kCmRules` | 实验性，次级开关 `g_cm_exclude` |
+  | `OVP_DRAFT` 竞技场选牌提示 | `draft_hint`：每张候选卡上方一个标签，每行“方案名：分数”；位置来自读取层的相机投影（`DraftOption.cx/cy/w/h`）；选总部那一轮给国家评分 | 只在不在对局、读到选牌界面（`Snapshot.draft`）时显示 |
+
+  **新增悬浮窗**（约束见 CLAUDE.md“计数器 / 悬浮窗解耦”）：加 `OVP_*` → `OV_KEY`、窗口标题、设置页 `items`、某个 `kOvCats` 分类，
+  按钮在 `overlay_page_button` 处理；样式从 `ov_counter` / `ov_card_begin` / `ov_list_begin` 三选一；数据汇总函数单独写；
+  在 `--overlay-test` 里检查默认位置，用 `--render-overlay-png`（default / custom）看效果。
 - 改界面后的验证：`--render-png out.png [缩放] [detail]`、`--render-overlay-png out.png [宽 高] [default|custom|draft]`、
   `--overlay-test`（真实窗口 + 模拟交互），`--bench-draw` 看耗时。竞技场页：`--render-png out.png 1 arena[-quick][:搜索]`、
   `--arena-test`（隐藏主窗口 + 窗口消息，ctest 里也跑）。

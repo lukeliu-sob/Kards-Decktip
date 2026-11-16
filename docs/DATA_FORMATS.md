@@ -1,7 +1,44 @@
 # 文件格式
 
 输入数据（`app_cpp/data/`）→ 生成的 C++ 表（`.inc`）→ 运行时输出（`live/`）。
-所有 JSON 都是 UTF-8；Python 读写时显式 `encoding="utf-8"`。流水线的运行顺序见 CLAUDE.md“数据生成流水线”。
+所有 JSON 都是 UTF-8；Python 读写时显式 `encoding="utf-8"`。流水线的运行顺序见下面第 0 节。
+
+## 0. 生成流水线
+
+```
+assets/db/cards.db + ../../kards-reverse（仓库外）
+   └─ python app_cpp/tools/extract_card_details.py   （一次性，结果已提交）
+        → data/card_details.json, data/generators.json（底稿：卡面指定 / 预报 / 规则说明）
+游戏运行中：KardsTip.exe --dump-card-data app_cpp/live/card_data.json（卡牌类默认对象 + 蓝图字节码）
+   └─ python app_cpp/tools/extract_generators.py     （一次性，结果已提交；在上一步之后运行）
+        → data/generators.json（开发 / 随机 / 三选一候选池按游戏字节码规则生成，含预备模式额外候选 rcands，见 MAINTENANCE.md 第 6 节）
+          data/reserved.json（reserved 卡名，记牌器据此判断预备模式）
+          data/converters.json（调用 ConvertCard 的卡：转换结果 / 落点，转换来的牌归执行转换的卡）
+          并用游戏数值校正 data/card_details.json 的费用 / 攻防（底稿来自 cards.db，可能落后于平衡更新）
+   └─ python app_cpp/tools/extract_unit_pool.py      （一次性，结果已提交）
+        → data/unit_pool.json（单位卡池 + 乌拉尔类来源卡：乌拉尔工厂 / 红色旗帜 / 改装 / 同仇敌忾的目标与候选规则，运行时按目标过滤）
+游戏运行中（收藏界面只勾“竞技场卡池”）：KardsTip.exe --dump-draft-pool app_cpp/live/draft_pool_game.json（开发端发版前运行一次）
+assets/arena_pool.json（竞技场卡池名单，中文卡名 + 内部名）+ 上面的 card_data.json
+   └─ python app_cpp/tools/extract_hq_nations.py      （一次性，结果已提交；在 --dump-card-data 之后）
+        → data/hq_nations.json（总部卡 → 国家，竞技场选牌提示的国家评分用）
+../kards/data/cards.db（仓库外，kards 卡牌库：card_rotation.game_id → cards.import_id）
+   └─ python app_cpp/tools/extract_import_ids.py     （新扩展上线后重跑，结果已提交）
+        → data/import_ids.json（游戏内部名 → 2 字符卡组代码标识，对局记录页“复制代码”用）
+   └─ python app_cpp/tools/build_draft_pool.py [--from-game app_cpp/live/draft_pool_game.json]
+                                                     （卡池更新时运行，结果已提交；--from-game 先按游戏导出重写 arena_pool.json；对不上时报错不写）
+        → data/draft_pool.json（按内部名；游戏里核对用 KardsTip.exe --diag-draft-pool）
+data/card_aliases.json（手工维护：游戏现名 → 数据里的旧 id，现名沿用旧 id 的详情）
+data/cards.json + 上面两个 json
+   └─ python app_cpp/gen_data_inc.py
+        → card_titles.inc, card_details.inc   （生成文件，已提交，勿手改）
+assets/cards_by_set/*.avif + assets/db/cards.db
+   └─ python app_cpp/tools/fill_card_art.py  （一次性，只补缺失）→ assets/cards/*.png
+```
+
+- 构建时 CMake 按依赖自动运行 `gen_data_inc.py`（`data/*.json` 或脚本比 `.inc` 新就重新生成，需要 Python 3）；生成的 `.inc` 要一起提交。
+- 新增被 `gen_data_inc.py` 读取的 json 时，同时加进 `CMakeLists.txt` 里该自定义命令的 `DEPENDS`。
+- `data/sources.json` 是遗留文件，没有代码读取它。
+- 读 `cards.db` 要用只读 URI（`file:cards.db?mode=ro`），避免生成 WAL 附属文件。
 
 ## 1. 输入数据 `app_cpp/data/`
 

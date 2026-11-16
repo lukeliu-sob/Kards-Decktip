@@ -121,6 +121,10 @@ set_tests_properties(filter_selftest PROPERTIES FAIL_REGULAR_EXPRESSION "(^|\n)F
 # 竞技场页交互（隐藏窗口 + 窗口消息，不需要游戏，不读写本地评分文件）
 add_test(NAME arena_test COMMAND KardsTip --arena-test)
 set_tests_properties(arena_test PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL ")
+# 文档里引用的代码分节注释（`// ---- xxx`）在源码里都存在（B-055）
+if(Python3_FOUND)
+    add_test(NAME doc_anchors COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/app_cpp/tools/check_doc_anchors.py)
+endif()
 
 # ---- 发布包：Kards-Decktip-V<版本>.zip，含 exe、使用说明.txt 与 assets/cards
 #      包名用 ASCII：GitHub 上传 Release 附件时会去掉非 ASCII 字符（“记牌器V2.8.zip”变成“V2.8.zip”）

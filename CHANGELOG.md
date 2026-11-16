@@ -9,6 +9,10 @@
 
 ## 未发布
 
+### 开发
+- 文档整理（B-055）：CLAUDE.md 精简，悬浮窗清单并入 `docs/ARCHITECTURE.md`、数据生成流水线并入 `docs/DATA_FORMATS.md`；修正 ARCHITECTURE.md 里损坏的符号引用；
+  代码分节注释统一为 `// ---- 名称`，新增 ctest `doc_anchors`（`tools/check_doc_anchors.py`）检查文档引用的分节都存在。
+
 ## V2.18（2026-11-16）
 
 ### 改进
