@@ -184,7 +184,7 @@ HUD 实例：内存里可能同时有上一局残留的 `BP_Widget_Battle_HUD_C`
 乌拉尔类卡牌按场上单位的花费结算：手牌 / 卡组里获得的减费（前线与家乡、标准弹药等）打出后不再保留，场上按卡面花费算；
 只有豹式防磁在场上行动的加费会带进结算，所以目标花费 = 卡面 + n(n+1)/2。别的牌改它的行动花费（`ChangeOperationCost`）
 不影响 `operationCount`，也不影响这个花费。
-2026-11-13 主菜单实测：4039 个卡牌实例都有 `customJson` 对象且都为空（结构读取正常）；对局里非空时的键值尚未实测。
+2026-11-13 主菜单实测：4039 个卡牌实例都有 `customJson` 对象且都为空（结构读取正常）；对局里非空时的键值 2026-11-16 实测：豹式防磁行动后 `operationCount` 正常读出（B-018）。
 
 ### 战斗日志（`BP_History_C`，衍生牌的精确来源）
 
@@ -505,7 +505,7 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   （A 卡中心 x 611 px、上沿 620 px，截图 607 / 620）。没找到相机时 `DraftOption.cx = -1`，悬浮窗按比例横排。
 - 总部（选国家那一轮）的国家：`data/hq_nations.json`（`tools/extract_hq_nations.py` 由 `--dump-card-data` 的导出取 `faction`）→ `kHqNations`。
   `card_details.json` 里总部卡没有国家。
-- 还没实测：选总部那一轮的候选是否也在 `CurrentCards`（按代码应是）；有没有单独选盟国的一轮；选完 40 张后 `CurrentCards` 是否清空。
+- 2026-11-16 补测：选总部那一轮与选满 40 张后的状态正常（B-033 关闭）。
 
 - `DraftMakePickResponse`（服务器回包）：`card_type` / `faction` / `card_count` / `total_cards` / `next_picks`（下一轮候选，数组）/ `draft_status`。
 - `DraftStatus`：`Status`（字符串）/ `wins` / `Cards`；`MatchControllerV2.DraftStatus`、`draftDeck_Widget_C.DraftStatus` 持有一份。
