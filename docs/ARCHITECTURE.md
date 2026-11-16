@@ -11,7 +11,8 @@
 ```
 app_cpp/
   reader.hpp            读取层（namespace kards）。只依赖 Win32 + bcrypt，不含任何界面 / 记牌逻辑
-  main.cpp              其余全部：卡牌数据查询、信息隔离、记牌、对局记录、轮询线程、主窗口、悬浮窗、自检 / 诊断入口
+  main.cpp              文件头、#include、全局常量；按顺序 include src/*.hpp；init_data_dirs、wmain
+  src/                  其余全部，按分节拆成多个文件，由 main.cpp 按下表顺序 include（见下方说明）
   card_titles.inc       生成：kCardTitles[]（内部名 → 中文名），main.cpp 直接 #include
   card_details.inc      生成：kCardDetails[] / kCardKeys[] / kCardGens[] / kReservedCards[] / kPoolUnits[] / kUpgradeSources[]
   gen_data_inc.py       data/*.json → 两个 .inc
@@ -30,8 +31,32 @@ app_cpp/
   live/                 运行时输出（snapshot.json、overlay.ini、matches/、card_data.json），不入库
 ```
 
-单翻译单元：所有东西都在 `main.cpp` 里按顺序定义，**后面的代码可以用前面的，反之不行**。
-新加的函数 / 结构体要放在第一个使用者之前（或加前置声明）。
+**单翻译单元**：`src/*.hpp` 不单独编译，`main.cpp` 按下表顺序 `#include`，整体仍是一个翻译单元。
+**后面的文件可以用前面的定义，反之不行**；新加的函数 / 结构体放在第一个使用者所在的文件里（在它之前），或更靠前的文件里，
+必要时加前置声明。新增文件时在 `main.cpp` 的 include 列表里按依赖顺序插入，并补进下表。
+
+| 顺序 | 文件 | 分节注释 / 内容 |
+| --- | --- | --- |
+| 1 | `util.hpp` | `// ---- utilities`：卡牌数据查询、id 规则、字符串编码 |
+| 2 | `tracker_view.hpp` | `// ---- tracker filter`：`DeckWatch`、`make_tracker_view`（信息隔离边界） |
+| 3 | `match_tracker.hpp` | `// ---- match tracker`：`MatchTracker`（含亡计解析、改费规则、反制时机表） |
+| 4 | `snapshot_io.hpp` | `// ---- states`、`// ---- snapshot io`：`g_app`、`write_snapshot` |
+| 5 | `recorder.hpp` | `// ---- match recorder`：`MatchRecorder` / `g_rec` |
+| 6 | `demo.hpp` | `fill_demo`（`--demo` 合成数据） |
+| 7 | `arena.hpp` | `// ---- arena ratings`：竞技场评分、选牌提示、评分方案 |
+| 8 | `poll.hpp` | `// ---- poll thread`：`poll_loop` |
+| 9 | `ui_base.hpp` | `// ---- rendering`、`// ---- UI 风格`、`// ---- 面板滚动`：绘图原语、卡牌详情层 |
+| 10 | `main_view.hpp` | `// ---- 主窗口 / 游戏内叠加层共用的汇总`：共用汇总、主窗口绘制 `draw`、`save_png` |
+| 11 | `counters.hpp` | `// ---- 局内计数（悬浮窗用）`：盟国 / 场攻 / 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔类 / 反制提示 / 坟场汇总 |
+| 12 | `overlay.hpp` | `// ---- 游戏内悬浮窗`：`namespace ov` 与各悬浮窗 |
+| 13 | `page_overlay.hpp` | `// ---- 主窗口“悬浮窗”页` |
+| 14 | `page_arena.hpp` | `// ---- 主窗口“竞技场”页`；末尾 `// ---- 主窗口命中测试`（`button_at` / `logical`） |
+| 15 | `page_history.hpp` | `// ---- 对局记录页（B-039）` |
+| 16 | `wndproc.hpp` | `// ---- wndproc` |
+| 17 | `selftest.hpp` | `// ---- filter selftest`：`run_filter_selftest` |
+| 18 | `cli.hpp` | `// ---- command line`：`run_cli_console` / `run_cli_gdi`（诊断与测试命令行） |
+
+`main.cpp` 里 `init_data_dirs` 位于 `wndproc.hpp` 之后、`selftest.hpp` 之前，再往后是 `wmain`。
 
 ## 2. 分层与信息隔离
 
@@ -81,7 +106,7 @@ app_cpp/
 
 `Layout` 里每个字段 `-1` 表示“未反射到且没有常量”。新字段一律先用 `-1` 默认，读的时候判 `>= 0`。
 
-## 4. main.cpp 分节（按文件顺序）
+## 4. 分节与关键符号（按 include 顺序，跨 `src/*.hpp`）
 
 | 分节注释 / 位置 | 关键符号 | 作用 |
 | --- | --- | --- |
@@ -105,7 +130,9 @@ app_cpp/
 | `// ---- 对局记录页（B-039）` | `HistCard` / `HistEvent`（`HistKind` HE_*）/ `HistMatch`, `hist_parse`（一局 jsonl → 列表信息、双方卡组（有 `opp_deck` 时对方为完整卡组，`opp_full`）、按回合的事件；对方的牌不用之后公开的卡名回填）, `hist_round`（游戏回合 → 完整回合）, `deck_code` / `copy_to_clipboard`（“复制代码”按钮 `BTN_HI_COPY_MY` / `BTN_HI_COPY_OPP`）, `g_hist` / `g_hist_sel` / `g_hist_scan_on`, `hist_scan`（按文件大小 / 修改时间增量重读，最多每 3 秒一次）, `hist_badge` / `hist_deck_col`, `draw_history_page`, `history_page_button`（`BTN_HI_ROW0` / `BTN_HI_REFRESH` / `BTN_HI_OPEN_DIR`） | 对局记录页：读 `live/matches/*.jsonl`；仅 UI 线程。位置在 `wndproc` 之前 |
 | `// ---- 主窗口“竞技场”页` | `ArEdit` / `g_ar_edit`（自绘输入框的焦点与内容）, `g_ar_sel`, 筛选 `g_ar_nation` / `g_ar_rarity` / `g_ar_rated` / `g_ar_search`, `g_ar_list`, `ar_cards`, `ar_field` / `ar_chip`, `draw_arena_page`, `ar_commit` / `ar_begin` / `ar_step`, `arena_char`（`WM_CHAR`）/ `arena_key`（`WM_KEYDOWN`）/ `arena_page_button` | 竞技场页：卡池列表、评分编辑、导入 / 导出 |
 | `// ---- wndproc` | `button_at`, `logical`, `wndproc` | 主窗口消息 |
-| `wmain` | | 命令行分支 → 初始化目录 / GDI+ → 窗口 + 线程 |
+| `// ---- filter selftest` | `run_filter_selftest` | 自检（第 8 节） |
+| `// ---- command line` | `run_cli_console`, `run_cli_gdi` | 诊断 / 测试命令行，命中时返回退出码 |
+| `wmain`（main.cpp） | `init_data_dirs` | 挂控制台 → `run_cli_console` → 初始化目录 / GDI+ → `run_cli_gdi` → 窗口 + 线程 |
 
 ## 5. 线程、锁与定时器
 
@@ -185,14 +212,16 @@ app_cpp/
 **加对局记录事件**：`MatchRecorder::update`，用 `head(type, turn)` 起头、`emit(line)` 输出；同帧事件的排序规则见 README“对局记录”。
 更新 README 的事件说明和自检用例。
 
-**加命令行参数**：`wmain` 里按 `wcscmp(argv[i], L"--xxx")` 加分支。诊断类分支位于 GDI+ 初始化和 `g_live_dir` / `g_assets_dir`
-初始化**之前**，需要这两者的放到后面（参考 `--render-png`、`--overlay-test` 的位置）。更新 README 参数表。
+**加命令行参数**：`src/cli.hpp` 里按 `wcscmp(argv[i], L"--xxx")` 加分支，返回退出码。不需要 GDI+ / 数据目录的放
+`run_cli_console`（在 GDI+ 初始化和 `g_live_dir` / `g_assets_dir` 初始化**之前**运行）；需要这两者的放 `run_cli_gdi`
+（参考 `--render-png`、`--overlay-test`）。只影响窗口模式的开关（如 `--demo`、`--no-overlay`）在 `wmain` 末尾解析，并加进 `wmain` 开头
+“不挂控制台”的名单。更新 README 参数表。
 
 **改卡牌数据**：改 `data/*.json`（或重跑 tools）→ `build.cmd`（CMake 自动重新生成 `.inc`），连同 `.inc` 一起提交。不要手改 `.inc`。
 
 ## 8. 自检 `--filter-selftest`
 
-就地写在 `wmain` 的 `--filter-selftest` 分支里（一大段内联代码，没有独立函数），用 `check(bool, "描述")` 累计失败数，
+在 `src/selftest.hpp` 的 `run_filter_selftest()` 里（`run_cli_console` 遇到 `--filter-selftest` 时调用），用 `check(bool, "描述")` 累计失败数，
 有失败时退出码为 1。用例按 `// ---- 主题 ----` 注释分段：过滤边界 → 牌库顶方向识别 → MatchTracker 复制 / 来源 / 去向 / 换局 →
 起手换牌 → 衍生归因（生成者字段 / 出牌顺序 × id 序号 / spawnCardChosen 时机 / 天气）→ 中途接入 → 卡牌数据（拼写容错、预备模式等）→
 对局记录（事件与隔离、攻击 / 总部伤害、费用估算、反击推断、短暂断开；`MatchRecorder` 设 `capture` 收集行、`dir` 为空不写文件）→

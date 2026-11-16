@@ -108,7 +108,8 @@ Kards-Decktip/
   docs/DATA_FORMATS.md      data/*.json、.inc、snapshot.json、overlay.ini 等文件格式
   docs/MAINTENANCE.md       维护手册：门禁、反射布局、枚举、读取路径的坑、游戏更新后怎么办
   app_cpp/                  ★ 记牌器源码
-    main.cpp                Win32+GDI+ 窗口、轮询线程、记牌逻辑、自检/诊断命令
+    main.cpp                入口 wmain；按顺序 include src/*.hpp（单翻译单元）
+    src/                    记牌逻辑、对局记录、轮询线程、Win32+GDI+ 窗口与悬浮窗、自检 / 诊断命令（按分节拆分）
     reader.hpp              读取引擎：进程枚举 → OpenProcess → SHA-256 文件哈希门禁 →
                             远程 PE → 运行时反射偏移（常量兜底）→ FName/GObjects →
                             AllCardsInBattle TMap

@@ -4,7 +4,7 @@
 
 | 文档 | 内容 | 什么时候读 |
 | --- | --- | --- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 代码地图：`main.cpp` 各分节与关键函数、线程与锁、每帧数据流、常见改动的落点 | 第一次改代码前；不知道某个功能写在哪 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 代码地图：`main.cpp` 与 `src/*.hpp` 各文件 / 分节与关键函数、线程与锁、每帧数据流、常见改动的落点 | 第一次改代码前；不知道某个功能写在哪 |
 | [DATA_STRUCTURES.md](DATA_STRUCTURES.md) | 核心结构体字段与不变量：`Snapshot` → `TrackerView` → `MatchTracker` / `MatchRecorder` → 界面汇总；side 下标约定、卡牌 id 规则 | 读 / 改记牌逻辑、信息隔离、对局记录 |
 | [DATA_FORMATS.md](DATA_FORMATS.md) | 数据生成流水线（第 0 节）；文件格式：`data/*.json`、生成的 `.inc`、`--dump-card-data` 导出、`live/snapshot.json`、`live/overlay.ini`、`live/matches/*.jsonl` | 改数据流水线、加输出字段、写外部工具读输出 |
 | [ARENA_RATINGS.md](ARENA_RATINGS.md) | 竞技场评分文件格式：字段、稀有度张数上限、不区分张数、导入 / 导出规则、从其他来源迁移 | 写工具生成 / 读取评分文件；改评分导入导出 |

@@ -49,7 +49,7 @@ app_cpp\bin\KardsTip.exe --demo           合成数据预览界面，不需要�
 
 exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `| Out-String`（cmd 用 `start /wait /b`）。
 界面改动用 `--render-png` / `--render-overlay-png` 看效果、`--overlay-test` / `--arena-test` 验证交互；其余 `--diag-*` / `--attach-test` 需要游戏运行，参数表见 README“命令行诊断”。
-新增命令行参数在 `wmain` 里按 `wcscmp(argv[i], L"--xxx")` 加分支（放置位置见 ARCHITECTURE.md“加命令行参数”）。
+新增命令行参数在 `app_cpp/src/cli.hpp` 里按 `wcscmp(argv[i], L"--xxx")` 加分支（放哪个函数见 ARCHITECTURE.md“加命令行参数”）；自检用例在 `src/selftest.hpp`。
 
 ## 数据
 
@@ -61,11 +61,11 @@ exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `|
 
 - **`app_cpp/reader.hpp` — 读取层**：进程 → EXE 哈希比对 `kProfiles`（未知时特征码定位）→ FName / GObjects → 反射属性偏移 →
   `BP_GameState_Battle_C.AllCardsInBattle` 等，产出原始 `Snapshot`。KARDS 用**非标准 FField 布局**，改偏移前先读 MAINTENANCE.md 第 2 节。
-- **`app_cpp/main.cpp` — 其余全部**（单翻译单元，按顺序）：卡牌数据查询（`zh_of` / `detail_of` / `gen_of`）→ `DeckWatch` →
+- **`app_cpp/main.cpp` + `app_cpp/src/*.hpp` — 其余全部**（`main.cpp` 按顺序 include `src/*.hpp`，仍是单翻译单元）：卡牌数据查询（`zh_of` / `detail_of` / `gen_of`）→ `DeckWatch` →
   `make_tracker_view`（**信息隔离边界**）→ `MatchTracker`（跨帧记牌；实例 id `< 1000` 为开局套牌，`≥ 1000` 为局内生成，
   `id = 生成回合 × 1000 + 本回合序号`）→ `MatchRecorder`（`g_rec`，对局记录 jsonl）→ 竞技场评分 → `poll_loop`（250ms，经 `g_app` 加锁共享）→
-  主窗口（GDI+ 自绘，四页 `g_page`）与游戏内悬浮窗（`namespace ov`，`g_ov[OVP_*]`）→ `wndproc` → `wmain`。
-  各分节、窗口清单与改动落点见 ARCHITECTURE.md。
+  主窗口（GDI+ 自绘，四页 `g_page`）与游戏内悬浮窗（`namespace ov`，`g_ov[OVP_*]`）→ `wndproc` → 自检 / 命令行 → `wmain`。
+  文件 ↔ 分节对照、窗口清单与改动落点见 ARCHITECTURE.md。
 
 ## 约束
 
@@ -81,7 +81,7 @@ exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `|
   都保持游戏回合，只在显示时换算。窄徽标写“T<回合>”，有空间时写“第 N 回合”。
 - 界面文字只讲功能：不写进程号、刷新间隔、文件路径 / 文件名、内部字段名、卡牌 id 编码、判定原理、命令行参数、文档路径等（写进 README / docs）；
   结果不确定时写“推测 / 可能不准”，不解释怎么推的。
-- 单翻译单元：定义只能被后面的代码使用，新函数放在第一个使用者之前。
+- 单翻译单元：`src/*.hpp` 只由 `main.cpp` 按顺序 include；定义只能被后面的代码（同文件靠后或后面的文件）使用，新函数放在第一个使用者之前。
 - 计数器 / 悬浮窗解耦：每个新计数器或一类提示单独做成一个悬浮窗（新的 `OVP_*`），不塞进已有窗口；敌我两方的同类计数各一个窗；
   数据汇总函数也按计数器分开。步骤见 ARCHITECTURE.md“新增悬浮窗”。
 - 悬浮窗样式只有三种（尺寸见 `namespace ov` 开头）：计数器 `ov_counter`、信息卡 `ov_card_begin`、列表面板 `ov_list_begin`。新窗选其一，不自画外框 / 标题栏。
