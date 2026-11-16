@@ -83,7 +83,7 @@ BP_Logic_C:             GameStateRef=2640 LocalPlayerSide=1489
 `isRevealed` 没有兜底常量，只能靠反射。
 
 明牌语义（`--diag-revealed` 核对）：情报揭示的对方手牌明牌置的是 `cardSeen`，`isRevealed` 保持 0；
-记牌器对对方手牌按 `isRevealed || cardSeen` 判定明牌（`main.cpp` 的 `opp_hand_shown`）。
+记牌器对对方手牌按 `isRevealed || cardSeen` 判定明牌（`src/tracker_view.hpp` 的 `opp_hand_shown`）。
 
 ### 对局状态 / 战斗字段（对局记录用，仅反射，无兜底常量）
 

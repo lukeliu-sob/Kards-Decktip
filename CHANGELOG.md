@@ -9,7 +9,13 @@
 
 ## 未发布
 
+### 改进
+- 随包的使用说明补上对局记录页、可能的反制、竞技场选牌提示与对方牌库情报的说明；注明更新时保留 live 文件夹也会保留评分方案与对局记录。
+
 ### 开发
+- 文档核对（B-057）：README 修正过时的 exe 大小、自检项数、悬浮窗数量与 CI 说明，目录补全文档 / 工具 / 数据文件；
+  DATA_STRUCTURES 补 `Snapshot` 新字段、`deck_stats` 与对局记录的重新同步 / 局面快照状态；DATA_FORMATS 的 `overlay.ini` 示例补全各窗；
+  ARCHITECTURE 工具清单补全；文档里的代码位置改指 `src/*.hpp`。
 - 文档整理（B-055）：CLAUDE.md 精简，悬浮窗清单并入 `docs/ARCHITECTURE.md`、数据生成流水线并入 `docs/DATA_FORMATS.md`；修正 ARCHITECTURE.md 里损坏的符号引用；
   代码分节注释统一为 `// ---- 名称`，新增 ctest `doc_anchors`（`tools/check_doc_anchors.py`）检查文档引用的分节都存在。
 - 拆分 main.cpp（B-056）：按分节拆到 `app_cpp/src/*.hpp`（18 个文件，`main.cpp` 按顺序 include，仍是单翻译单元）；

@@ -8,7 +8,7 @@ KARDS 对局记牌器。读取本机游戏客户端的内存，只显示游戏�
 对方牌库剩余与对方本局已出牌。
 
 技术栈：MSVC + 静态 CRT + Win32/GDI+ 窗口 + bcrypt/CNG SHA-256 客户端门禁。产物是单个
-`KardsTip.exe`（约 0.5MB），配合 `assets/` 可放在任意目录运行。
+`KardsTip.exe`（约 3MB），配合 `assets/` 可放在任意目录运行。
 
 ## 快速开始
 
@@ -33,7 +33,7 @@ CMake + Ninja + MSVC，工程文件是仓库根的 `CMakeLists.txt` / `CMakePres
 ```cmd
 app_cpp\build.cmd            Release → app_cpp\bin\KardsTip.exe
 app_cpp\build.cmd debug      Debug   → app_cpp\bin\KardsTip_d.exe（带 .pdb）
-app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest 与 --arena-test
+app_cpp\build.cmd test       Release 构建后用 ctest 跑 --filter-selftest、--arena-test 与文档锚点检查
 app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<版本>.zip（exe、使用说明.txt、assets/cards、assets/arena_ratings/*.json、docs/ARENA_RATINGS.md）
 ```
 
@@ -66,12 +66,12 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
   并在 [CHANGELOG.md](CHANGELOG.md) 的“未发布”段加一条。
 - 发版：
   ```cmd
-  python app_cpp\tools\bump_version.py 2.7     改 CMakeLists / README / CHANGELOG / BACKLOG（先加 --dry-run 预览）
-  app_cpp\build.cmd package                   构建 + 自检 + 打包 → dist\Kards-Decktip-V2.9.zip
-  git commit -am "V2.7：..." && git tag v2.7
+  python app_cpp\tools\bump_version.py 2.19    改 CMakeLists / README / CHANGELOG / BACKLOG（先加 --dry-run 预览）
+  app_cpp\build.cmd package                   构建 + 自检 + 打包 → dist\Kards-Decktip-V2.19.zip
+  git commit -am "发版 V2.19：..." && git tag v2.19
   ```
   `bump_version.py` 会拒绝不大于当前的版本号、README 与 CMake 不一致、“未发布”段为空的情况。
-- 推送 tag（`git push origin main v2.7`）后，CI 按 `toolchain.ini` 装好锁定版本的 Build Tools，构建、自检、打包，
+- 推送 tag（`git push origin main v2.19`）后，CI 按 `toolchain.ini` 装好锁定版本的 Build Tools，构建、自检、打包，
   并建一个**草稿** Release（zip + CHANGELOG 对应段落 + exe 的 SHA-256）。核对草稿里的哈希与本地测过的
   `app_cpp\bin\KardsTip.exe` 一致（`Get-FileHash`），再在 GitHub 上点发布。
 - 想先演练一遍：GitHub → Actions → CI → Run workflow，勾选“发版预演”（或 `gh workflow run ci.yml -f pinned_build=true`），
@@ -82,12 +82,12 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
 `.github/workflows/ci.yml`（GitHub Actions，`windows-2022` 托管机：带 VS 2022 17.14；`windows-2025` / `windows-latest` 已迁到 VS 2026，没有 VS 2022）：
 
 - **push 到 main / PR**（build 任务，约 2 分钟）：用镜像自带的 VS 2022 17.14 跑 `build.cmd test`（编译 `/W4 /WX` +
-  `--filter-selftest` + `--arena-test`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
+  `--filter-selftest` + `--arena-test` + 文档锚点检查 `tools/check_doc_anchors.py`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
   （镜像版本常滞后或超前，不等时哈希不可比对，不算失败），exe 作为产物保留 7 天。
 - **推送 `v*` tag / 手动“发版预演”**（release 任务，约 10–15 分钟）：下载 `toolchain.ini` 的固定版本安装程序（校验微软签名
   与版本号）装到 `C:\vs-pinned`，以 `KARDS_STRICT_TOOLCHAIN=1`（cl 补丁号不符即失败）跑 `build.cmd package`；
   tag 时再用 `release_notes.py` 校验版本号、取 CHANGELOG 段落，建草稿 Release。摘要脚本在 `.github/scripts/summary.ps1`。
-- 需要游戏的诊断（`--attach-test`、`--overlay-test` 等）CI 跑不了，发版前仍需本地实测。
+- `--attach-test` 等需要游戏的诊断、需要真实桌面窗口的 `--overlay-test` 在 CI 里不跑，发版前本地实测。
 
 ## 目录
 
@@ -107,14 +107,17 @@ Kards-Decktip/
   docs/DATA_STRUCTURES.md   核心结构体、side 下标约定、卡牌 id 规则
   docs/DATA_FORMATS.md      data/*.json、.inc、snapshot.json、overlay.ini 等文件格式
   docs/MAINTENANCE.md       维护手册：门禁、反射布局、枚举、读取路径的坑、游戏更新后怎么办
+  docs/ARENA_RATINGS.md     竞技场评分文件格式（随发布包附带）
+  docs/SIMULATOR.md         离线对局模拟器（B-054）的调研与路线
   app_cpp/                  ★ 记牌器源码
     main.cpp                入口 wmain；按顺序 include src/*.hpp（单翻译单元）
     src/                    记牌逻辑、对局记录、轮询线程、Win32+GDI+ 窗口与悬浮窗、自检 / 诊断命令（按分节拆分）
     reader.hpp              读取引擎：进程枚举 → OpenProcess → SHA-256 文件哈希门禁 →
                             远程 PE → 运行时反射偏移（常量兜底）→ FName/GObjects →
                             AllCardsInBattle TMap
-    card_titles.inc         生成的中文卡名表（2236 条）
-    card_details.inc        生成的卡牌详情（描述 / 数值，2179 条）+ 衍生来源表（143 张来源卡）+ 拼写容错索引
+    card_titles.inc         生成的中文卡名表（约 2200 条）
+    card_details.inc        生成的卡牌详情（描述 / 数值）、衍生来源表、拼写容错索引，以及 reserved / 单位池 / 转换 /
+                            竞技场卡池 / 总部国家 / 卡组代码等表
     gen_data_inc.py         从 data/ 生成 card_titles.inc、card_details.inc
     tools/extract_card_details.py  一次性：从 kards-reverse + assets/db/cards.db 提取 card_details.json / generators.json
                             （游戏内部名 ↔ 网站 id：import_id → 同 stem → 去变体 → 拼写归一 → 辅音骨架 → 同中文名，
@@ -122,14 +125,19 @@ Kards-Decktip/
     tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
                             （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
     tools/build_draft_pool.py      卡池更新时：assets/arena_pool.json（中文卡名的竞技场卡池）→ data/draft_pool.json（需要 --dump-card-data 的导出；--from-game 先按 --dump-draft-pool 的导出重写 arena_pool.json）
+    tools/extract_unit_pool.py     一次性：--dump-card-data 之后，单位卡池、乌拉尔类来源卡与卡池里的反制（data/unit_pool.json）
+    tools/kismet.py / kismet_pools.py  蓝图字节码反汇编 / 候选池解释（extract_generators.py 用）
     tools/extract_hq_nations.py    --dump-card-data 之后：总部卡 → 国家（data/hq_nations.json，选牌提示的国家评分用）
     tools/extract_import_ids.py    仓库外 ../kards/data/cards.db → 卡组代码标识（data/import_ids.json，“复制代码”用；新扩展后重跑）
+    tools/check_doc_anchors.py     ctest doc_anchors：文档引用的代码分节注释（// ---- …）在源码里都存在
+    tools/sim_api_survey.py        模拟器调研（B-054）：统计卡牌蓝图调用的游戏接口
     tools/gen_test_ratings.py      测试用：按卡名哈希生成一套竞技场评分 → live/arena/测试评分.json（调试选牌提示）
     build.cmd               构建入口：定位 MSVC 后调用 CMake 预设（release / debug / test / package）
     app_version.h.in        版本号头文件模板（CMake 生成 app_version.h）
-    data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json、card_aliases.json、draft_pool.json（sources.json 为遗留，未使用）
+    data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json、card_aliases.json、draft_pool.json、hq_nations.json、import_ids.json（sources.json 为遗留，未使用）
     tools/bump_version.py   发版：推进版本号（CMakeLists / README / CHANGELOG / BACKLOG 一起改）
     tools/release_notes.py  CI 用：检查 tag 与版本号一致，取 CHANGELOG 对应段落作发布说明
+    tools/cpack_post.cmake  打包后处理（CPack 调用，再调 zip_add_guide.py）
     tools/zip_add_guide.py  打包后（cpack_post.cmake）把 使用说明.txt 按 UTF-8 文件名追加进发布包
     tools/fill_card_art.py  一次性：用 assets/cards_by_set 的网站卡面（AVIF）补全 assets/cards 缺失的卡图
                             （内部名 ↔ 网站 id 匹配同上，模糊匹配要求编号一致；变体复用本体卡图；只补不覆盖）
@@ -190,12 +198,12 @@ Kards-Decktip/
   去向（在场/弃牌/回手/回库/移出）只写入 snapshot.json。
   总部卡（card_location_*）不计入。
 - **游戏内悬浮窗**（默认开启；侧栏“游戏内叠加”按钮或全局快捷键 **Ctrl+Shift+K** 切换）：
-  三个独立的置顶悬浮窗（另加点击卡牌时弹出的详情窗），贴合游戏窗口客户区、跟随移动 / 缩放，带卡图：
+  多个独立的置顶悬浮窗（对方手牌条、双方牌库、各计数器、坟场、可能的反制、竞技场选牌提示，另有点击卡牌时弹出的详情窗），
+  贴合游戏窗口客户区、跟随移动 / 缩放，带卡图：
   - **最小化**：每个悬浮窗标题栏都有“–”按钮，点一下收成一个小胶囊条（标题 + 张数，位置不变），单击胶囊条还原；
     详情窗最小化后点开新的卡牌会自动还原。
-  - **开关**：主窗口侧栏“工作台 → 悬浮窗”页：总开关，以及对方手牌条 / 我方牌库 / 对方牌库 / 卡牌详情窗各自的开关
-    （关掉详情窗后点击卡牌不再弹出），前三个另有“最小化 / 还原”“复位位置”。开关与最小化状态存在 `live/overlay.ini`
-    （`<窗>_state = 启用 最小化`）。
+  - **开关**：主窗口侧栏“工作台 → 悬浮窗”页：总开关，以及每个悬浮窗各自的开关、“最小化 / 还原”“复位位置”（按分类列出，见下文；
+    关掉详情窗后点击卡牌不再弹出）。开关与最小化状态存在 `live/overlay.ini`（`<窗>_state = 启用 最小化`）。
   - **牌库窗**：我方牌库 / 对方牌库，默认分别在游戏画面左侧 / 右侧。
     - 我方：牌库顶·按顺序 + 剩余卡牌 ×数量；对方：未知 / 已知张数、牌库顶·按顺序、已知在库、衍生入库。
     - **流星**在攻击结算之后，按结算后的身材（已计入反击伤害，如剩 3-1）把翻倍的复制（6-2）加入友方卡组：牌库里的流星按身材分行，显示“身材 6/2”
@@ -279,7 +287,7 @@ Kards-Decktip/
     显示；游戏最小化、未连接时隐藏；不在对局时只显示一个小状态条，不显示任何牌。
   - 内容与主窗口同源（`opp_deck_summary` / `opp_hand_slots`，只读已过滤的视图），不增加任何可见信息。
     以 1920×1080 为基准等比缩放。游戏须为窗口化 / 无边框全屏（独占全屏下 Windows 不允许其他窗口覆盖）。
-- **竞技场评分**（侧栏“工作台 → 竞技场”页）：给内置竞技场卡池（936 张）的卡逐张打分，为之后的选卡提示做准备。
+- **竞技场评分**（侧栏“工作台 → 竞技场”页）：给内置竞技场卡池（936 张）的卡逐张打分，竞技场选牌提示按这里的评分显示。
   - 左侧卡池列表：按国家 → 费用 → 卡名排序；搜索框（卡名 / 内部名，可用中文输入法，Ctrl+V 粘贴）；按国家、稀有度、
     是否已评分筛选。每行右侧是评分摘要（“1: 8.5 · 2-3: 5”；不区分张数的为“全部张数: 8”），区间重叠时标红。
   - 右上编辑选中的卡：评分按**选到这张卡的第几张**分区间——“第 A~B 张，评分 C”（例如第 1 张 8 分、第 2~3 张 5 分）；
@@ -448,7 +456,7 @@ Kards-Decktip/
 - 属性偏移运行时反射，常量兜底；轮询 250ms。
 - 牌区映射用游戏自身枚举（运行时从 UEnum 读出）：`ESideEnum` 0 无/1 左/2 右；
   `ECardLocationEnum` 1/2 牌库 L/R、3/4 手牌 L/R、5/6 后方 L/R、7 前线、8 弃牌、9 牌库。
-- 客户端识别：官方 / Steam 两个已知构建的 SHA-256 与基址内嵌；哈希未知时改用特征码自动定位（见上文“游戏更新后”）。
+- 客户端识别：官方 / Steam 两个已知构建的 SHA-256 与基址内嵌；哈希未知时改用特征码自动定位（见下文“游戏更新后”）。
 
 ## 命令行诊断
 
@@ -468,14 +476,14 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 
 | 参数 | 用途 |
 | --- | --- |
-| `--filter-selftest` | 不需要游戏，295 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、盟国 / 可打总部计数、对局记录） |
+| `--filter-selftest` | 不需要游戏，几百项自检（验证隐藏信息不进入视图，以及记牌、衍生归因、悬浮窗汇总、对局记录、竞技场选牌提示等逻辑；逐项打印 PASS / FAIL，有失败时退出码 1） |
 | `--attach-test` | 连接游戏并打印一次快照摘要 |
 | `--diag-cards` | 只输出牌的分组计数 |
 | `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |
 | `--bench-draw [缩放]` | 离屏渲染演示数据，输出每帧绘制耗时（默认 2 倍缩放） |
 | `--render-overlay-png <输出.png> [宽] [高] [default\|custom\|mini\|detail\|detail-hand\|draft\|card:<卡牌id>[#段]]` | 离屏渲染游戏内悬浮窗（演示数据，叠在示意的游戏画面上，默认 1920×1080 默认布局；`draft` / `draft2` = 竞技场选牌界面（卡牌上方的选牌提示 + 状态条；`draft2` 多启用一个方案）；`custom` = 我方牌库调矮、对方牌库移位并调高、手牌条移位；`detail` / `detail-hand` = 模拟点击对方牌库最后一行 / 手牌条最后一个卡位，带出卡牌详情窗），输出各窗位置与每帧绘制耗时 |
 | `--arena-test` | 不需要游戏：隐藏的主窗口 + 窗口消息，检查竞技场页的交互（切页、选卡、添加 / 编辑 / 删除区间、稀有度张数上限、快速评分、键盘输入与 Enter / Tab / Esc、全角数字、筛选、搜索、滚轮、导入合并 / 替换 / 坏文件、评分方案的新建 / 复制 / 改名 / 删除 / 切换 / 内置只读 / 记住当前方案 / 旧文件迁移）。在临时目录里读写，不碰本地的 `live` / `assets`；`build.cmd test` 里与 `--filter-selftest` 一起跑 |
-| `--overlay-test [截图.png]` | 在主显示器上用演示数据真实显示三个悬浮窗约 1 秒，模拟操作并逐项检查：默认布局、不遮挡中央、卡图、屏幕合成、拖标题移动、拖底边调高、最小高度、滚轮滚动、双击复位、拖动手牌条、点击卡牌弹出详情窗（位置、候选 / 返回 / 关闭、再点关闭）、不在对局只留状态条且关闭详情；游戏在运行时报告找到的游戏窗口。不读写 `overlay.ini` |
+| `--overlay-test [截图.png]` | 在主显示器上用演示数据真实显示各悬浮窗约 1 秒，模拟操作并逐项检查：默认布局、不遮挡中央、卡图、屏幕合成、拖标题移动、拖底边调高、最小高度、滚轮滚动、双击复位、拖动手牌条、点击卡牌弹出详情窗（位置、候选 / 返回 / 关闭、再点关闭）、不在对局只留状态条且关闭详情；游戏在运行时报告找到的游戏窗口。不读写 `overlay.ini` |
 | `--render-png <输出.png> [缩放] [detail\|overlay[:<分类号>]\|arena[-quick][:<搜索>]\|history[:<序号>]\|card:<卡牌id>[#段]]` | 离屏渲染演示数据为 PNG（默认 1 倍；`history` 渲染对局记录页（读本地 `live\matches` 的真实记录），`:序号` 选中列表里第几局（从 0 起）；`overlay` 渲染悬浮窗设置页，`:分类号`（从 0 起）选中左侧分类；`arena` 渲染竞技场页（演示评分，不读写本地评分文件），`arena-quick` 为快速评分模式，`:搜索` 先按卡名搜索；加 `detail` 同时打开卡牌详情层，`card:` 打开指定卡牌的详情，多段开发可用 `#段号`（从 0 起）指定看哪一段），检查界面美术用 |
 | `--diag-dump <类> <属性[,属性…]> [秒]` | 递归展开某类全部实例上的属性（数组 / 映射 / 结构体，卡牌对象显示 id + 内部名）；`?属性` 打印该 FField 的内部指针（找内层类型用）；带秒数时每 500ms 只打印变化。输出含对方隐藏信息，只用于本地研究（如 `--diag-dump BP_History_C BattleLog_Instigator,InstigatorToAffectedCardsMap`）。数组 / 映射默认只展开前 60 个元素，环境变量 `KARDSTIP_DUMP_MAX` 可调大；嵌套默认展开 4 层，`KARDSTIP_DUMP_DEPTH` 可调大（看动作流的子动作要 8） |
 | `--diag-actions` | 本局动作流（`BP_OnlineMatch_C.AllMatchActions`），**过滤后**的结果，与对局记录的 `action` 事件同一份信息：每条动作一行，我方的子动作缩进列出（返回 0 读到 / 2 没有动作 / 1 读取失败） |

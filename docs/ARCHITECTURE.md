@@ -18,14 +18,22 @@ app_cpp/
   gen_data_inc.py       data/*.json → 两个 .inc
   build.cmd             构建入口：vswhere 定位 MSVC → cmake --preset（定义在仓库根 CMakeLists.txt / CMakePresets.json）
   app_version.h.in      版本号模板，CMake 生成 build/<preset>/generated/app_version.h
-  tools/                一次性数据提取脚本（结果已提交，构建不需要）
+  tools/                Python 工具（运行顺序见 DATA_FORMATS.md 第 0 节）
+    数据提取（一次性，结果已提交，构建不需要）：
     extract_card_details.py   cards.db + kards-reverse → card_details.json / generators.json 底稿
     extract_generators.py     card_data.json（游戏导出）→ 校正 card_details.json 数值、改写 generators.json、写 reserved.json / converters.json
-    extract_unit_pool.py      card_data.json → unit_pool.json（单位卡池 + 乌拉尔类来源卡的目标 / 候选规则）
+    extract_unit_pool.py      card_data.json → unit_pool.json（单位卡池 + 乌拉尔类来源卡的目标 / 候选规则 + 卡池里的反制）
+    extract_hq_nations.py     card_data.json → hq_nations.json（总部卡 → 国家）
+    extract_import_ids.py     ../kards/data/cards.db → import_ids.json（卡组代码标识）
     build_draft_pool.py       assets/arena_pool.json + card_data.json → draft_pool.json（竞技场卡池，中文卡名 → 内部名）
     kismet.py                 UE5 蓝图字节码（EExprToken）反汇编
     kismet_pools.py           解释 GetAllActiveStaticCards 循环体，算候选池（PoolFinder / spawn_info）
     fill_card_art.py          网站卡面 AVIF → assets/cards/*.png（只补缺失）
+    sim_api_survey.py         模拟器调研（B-054）：卡牌蓝图调用的游戏接口统计
+    构建 / 测试 / 发版：
+    check_doc_anchors.py      ctest doc_anchors：文档引用的分节注释在源码里存在
+    bump_version.py           推进版本号；release_notes.py（CI 取 CHANGELOG 段落）；cpack_post.cmake + zip_add_guide.py（打包后处理）
+    gen_test_ratings.py       测试用竞技场评分方案
   data/                 输入数据（见 DATA_FORMATS.md 第 1 节）
   assets/cards/         运行时卡图 <内部名>.png，128×128
   live/                 运行时输出（snapshot.json、overlay.ini、matches/、card_data.json），不入库

@@ -19,7 +19,7 @@
 
 ### 牌区
 
-`reader.hpp` 的 `ZONE_*` 与 `main.cpp` 的 `LOC_*` 是同一组值：
+`reader.hpp` 的 `ZONE_*` 与 `src/tracker_view.hpp` 的 `LOC_*` 是同一组值：
 
 ```
 0 HAND 手牌   1 DECK 牌库   2 HQ 总部区（含支援线上的单位）   3 GRAVE 弃牌   4 FRONT 前线
@@ -104,10 +104,12 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `damage` | 当前伤害队列（全部场上牌） |
 | `battle_log`, `battle_log_supported` | 本局战斗日志（`BattleLogEntry`，按序号升序）；`supported` = 找到当前局的 `BP_History_C` 且布局反射成功 |
 | `actions`, `actions_supported` | 本局动作流（`MatchAction{idx, action_id, type, player, data, subs}`，`data` / `subs[].values` 是 `ActionKV{name, value, text}`，子动作 `MatchSubAction{name, values}`），原值，**含隐藏信息**（动作参数里的两位卡牌代码、子动作里对方隐藏牌的 `cardType`）；`make_tracker_view` 过滤成 `TrackerView.actions` 后清空。`supported` = 找到当前局的 `BP_OnlineMatch_C` 且布局反射成功 |
+| `exe_digest` | 游戏 EXE 的 SHA-256（游戏版本标识；对局记录 header 的 `game_build` 取前 16 位） |
+| `game_mode`, `mode_raw` | 主菜单选中的对局模式 `WBP_NUI_Playbar_C.SelectedGameMode`（`E_GameMode`：1 训练 2 对战 3 竞技场 4 战役 6 战斗代码 8 锦标赛，-1 未读到）；模式候选字段的原值（每局读一次，MAINTENANCE.md“预备模式”）。都进对局记录 header 的 `mode` |
 | `draft` | 竞技场选牌界面（`DraftState`，见下）。不在对局时也读；选牌界面上本来就看得到的信息，`make_tracker_view` 原样保留 |
 | `error` | 非空 = 本帧失败（`poll_loop` 在 `ReaderError` 时也会写这里） |
 
-## 2. 隔离层（main.cpp `// ---- tracker filter`）
+## 2. 隔离层（`src/tracker_view.hpp`，`// ---- tracker filter`）
 
 ### `DeckWatch`（别名 `DeckOrientation`）
 
@@ -141,6 +143,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `opp_deck_placed`, `my_deck_placed` | 置顶记录，带实时位置；`name` 空 = 未知卡牌 |
 | `opp_deck_shuffled`, `my_deck_shuffled` | 已知在库、位置未知（只含有名字的） |
 | `opp_placed_named` | 对方牌库有名字的置顶记录（含已被抽走的），供手牌记忆 |
+| `deck_stats` | 牌库里的牌 id → 身材（攻 / 防），只放玩家看得到身材的牌（如流星的复制）；`MatchTracker` 拿来给 `DeckEntry` / `KnownRow` 的 `atk` / `def` |
 | `opp_spawner` | 对方隐藏区牌 id → 生成者 id（不含被生成牌的卡名） |
 | `visible_names` | 玩家看得到的 id → 卡名（双方公开区 + 我方全部） |
 | `opp_spawn_sig` | 对方公开区牌 id → `spawnCardChosen` 哈希 |
@@ -222,6 +225,11 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - 动作流：`act_out`（已输出的动作 idx → 签名，子动作补上后 revised 再输出）、`act_pre`（开始记录时已有的动作）、`act_gap`（已报过序号缺口的）、
   `act_attack_seen`；攻击去重 `act_attacks` / `frame_attacks`：键 (回合, 攻击者)，值为一边记下、另一边还没认领的次数。
   `action_attacks(v)` 在 `battle_events` 之前（动作流先认领攻击），`action_events(v)` 在牌区比对之后（卡名取最新的 `state`）。
+- 重新同步（B-052，`try_resume` 的重连分支）：常量 `RESYNC_WINDOW_S` / `RESYNC_MIN_ACTIONS` / `RESYNC_QUIET` / `RESYNC_MAX`；
+  回放期状态 `resync_turn`（要追上的回合）/ `resync_quiet` / `resync_frames` / `resync_prev_turn` / `resync_prev_acts`；
+  `resync_tick(v, tr)` 在回放期每帧调用，`rebase` 重设比较基准（不记牌区变化，只补新动作）。
+- 回合开始的局面快照（`state` 事件）：`state_pending`（待写的回合，-1 无）/ `state_wait`（已等的帧数），`STATE_SETTLE` / `STATE_MAX`，
+  `state_event(v, tr)` 写出。
 - 调度汇总：`mull_stage`（0 调度中 · 1 已结束、等换上的牌 · 2 已输出）、`mull_open` / `mull_ret` / `mull_drawn`（开局手牌 / 退回 / 换上的 id）、
   `mull_names`、`act_drawn`（动作流里抽到我方手里的牌，每帧在牌区比对之前从 `v.actions` 收集，不算换上的）；`mulligan_tick(v)` 在 `begin` 末尾与每帧末尾调用。
 
