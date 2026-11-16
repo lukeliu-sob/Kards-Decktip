@@ -2741,6 +2741,13 @@ struct MatchRecorder {
         }
     }
     int mulligan_pending = 0;
+    // 调度汇总（mulligan 事件）：开局手牌在调度界面上、退回任何一张之前收集；退回 / 换上取逐张的 mulligan_return / mulligan_draw。
+    // 换上的牌不含动作流里抽到我方手里的牌（act_drawn：回合开始抽牌、效果抽牌），否则先手方第 1 回合的抽牌会被算成换上的
+    int mull_stage = 0;                        // 0 调度中 · 1 已结束、等换上的牌到齐 · 2 已输出
+    int mull_wait = 0;
+    std::vector<int32_t> mull_open, mull_ret, mull_drawn;
+    std::map<int32_t, std::string> mull_names;
+    std::set<int32_t> act_drawn;
     // 回合 t 的行动方（双方交替行动，按奇偶投票）；票数不足 / 持平时为空
     std::string active_of(int t) const {
         if (t < 0) return "";
@@ -2832,6 +2839,7 @@ struct MatchRecorder {
         state.clear(); missing.clear(); revealed_out.clear(); opp_named_hidden.clear(); gen_out.clear();
         memset(votes, 0, sizeof votes);
         mine_lr = v.mine; winner = 0; finish_wait = 0; played_any = false; mulligan_pending = 0;
+        mull_stage = 0; mull_wait = 0; mull_open.clear(); mull_ret.clear(); mull_drawn.clear(); mull_names.clear(); act_drawn.clear();
         first_side = s.starting_side == v.mine + 1 ? 0 : s.starting_side == v.opp + 1 ? 1 : -1;
         for (int k = 0; k < 2; ++k) { kr_est[k] = kr_slots[k] = -1; kr_prev[k] = kr_ui_prev[k] = -2; kr_unc[k] = kr_unc_prev[k] = false; }
         prev_op = s.op_kredits_spent;
@@ -2907,6 +2915,11 @@ struct MatchRecorder {
         for (const auto& [id, st2] : state) if (st2.side == 1 && !st2.name.empty()) opp_named_hidden.insert(id);
         kredit_lines(v, s.turn);              // 表头之后：开局时的费用
         action_events(v);                     // 接入前已有的动作（pre_attach）
+        // 调度结束后才接入：开局手牌已经读不到
+        if (!(s.turn <= 1 && (s.pregame_state < 0 || s.pregame_state < 4))) {
+            mull_stage = 2;
+            emit(head("mulligan", s.turn) + ",\"known\":false,\"reason\":\"late_attach\"}");
+        } else mulligan_tick(v);
         if (file.is_open()) file.flush();
     }
 
@@ -3252,6 +3265,47 @@ struct MatchRecorder {
         }
     }
 
+    // 调度汇总：调度中收集开局手牌（退回第一张之前出现在手里的牌，含发牌动画中陆续到的）；调度结束（进入对战 / 出过牌 /
+    // 到第 2 回合）后，等换上的牌与退回的张数对齐（至少 1 秒、最多 10 秒，到第 2 回合或出过牌就不再等）再输出
+    void mulligan_tick(const TrackerView& v) {
+        if (mull_stage == 2) return;
+        const Snapshot& s = v.s;
+        const bool in_mull = s.turn <= 1 && !played_any && (s.pregame_state < 0 || s.pregame_state < 4);
+        if (mull_stage == 0) {
+            if (in_mull) {
+                if (mull_ret.empty())
+                    for (const auto& c : s.zones[v.mine][LOC_HAND])
+                        if (!act_drawn.count(c.id) && std::find(mull_open.begin(), mull_open.end(), c.id) == mull_open.end()) {
+                            mull_open.push_back(c.id); mull_names[c.id] = c.name;
+                        }
+                return;
+            }
+            mull_stage = 1; mull_wait = 0;
+        }
+        ++mull_wait;
+        const bool aligned = mull_drawn.size() >= mull_ret.size();
+        if (!((aligned && mull_wait >= 4) || mull_wait >= 40 || s.turn >= 2 || played_any)) return;
+        mull_stage = 2;
+        std::set<int32_t> ret(mull_ret.begin(), mull_ret.end());
+        auto list = [&](const std::vector<int32_t>& ids, bool skip_ret) {
+            std::string o = "[";
+            bool f = true;
+            for (int32_t id : ids) {
+                if (skip_ret && ret.count(id)) continue;
+                const std::string& nm = mull_names[id];
+                o += std::string(f ? "" : ",") + "{\"id\":" + std::to_string(id) + ",\"card\":" + qs(nm) + ",\"zh\":" + qs(zh_of(nm)) + "}";
+                f = false;
+            }
+            return o + "]";
+        };
+        std::string o = head("mulligan", 1) + ",\"known\":true,\"opening\":" + list(mull_open, false)
+                      + ",\"returned\":" + list(mull_ret, false) + ",\"drawn\":" + list(mull_drawn, false)
+                      + ",\"kept\":" + list(mull_open, true);
+        if (!aligned) o += ",\"incomplete\":true";
+        if (!v.s.actions_supported) o += ",\"no_actions\":true";
+        emit(o + "}");
+    }
+
     // 动作流里的攻击 → attack 事件（by "action"）。在逐帧比对之前调用：攻击动作在发起时就进数组，早于攻击计数增加，
     // 所以多数攻击由这里记下（目标是服务器给的，比 CurrentTarget 可靠：对方单位的 CurrentTarget 可能还停在部署效果的目标上），
     // 逐帧比对随后检测到同一次攻击时认领掉、不再重复；逐帧比对先到的，这里认领掉、不再重复。接入前的动作不补
@@ -3326,6 +3380,21 @@ struct MatchRecorder {
         const int ev_turn = turn_edge && last_turn >= 0 ? last_turn : turn;
         auto turn_of = [&](int32_t id) { return turn_edge && id_generated(id) && id_gen_turn(id) == turn ? turn : ev_turn; };
         std::map<int32_t, St> cur = visible(v, tr);
+        {   // 动作流里抽到我方手里的牌（不算调度换上的）
+            const char* my_lr_text = v.mine == 0 ? "left" : "right";
+            for (const auto& a : v.actions) {
+                if (a.side != 0) continue;
+                for (const auto& sa : a.subs) {
+                    if (sa.name != "ZActionDrawCardFromDeck") continue;
+                    int32_t cid = -1; bool mine = true;
+                    for (const auto& kv : sa.values) {
+                        if (kv.name == "cardID") cid = kv.value != -1 ? kv.value : atoi(kv.text.c_str());
+                        else if (kv.name == "side" && !kv.text.empty() && kv.text != my_lr_text) mine = false;
+                    }
+                    if (cid > 0 && mine) act_drawn.insert(cid);
+                }
+            }
+        }
         // 调度（换牌）：第 1 回合、还没有出过牌时，我方手牌 → 牌库是退回的牌；之后（实测可能晚一帧）
         // 同样张数的牌库 → 手牌是换上来的牌
         const bool mulligan_window = turn <= 1 && !played_any && (s.pregame_state < 0 || s.pregame_state <= 4);
@@ -3335,8 +3404,11 @@ struct MatchRecorder {
             if (side == 1 && from_hidden && to_hidden && name.empty()) return;
             const char* act = action_of(from, to, name);
             if (!strcmp(act, "play") && from == LOC_HAND && to == LOC_GRAVE && log_lists(s, "discard", id)) act = "discard";
-            if (mulligan_window && side == 0 && from == LOC_HAND && to == LOC_DECK) { act = "mulligan_return"; ++mulligan_pending; }
-            else if (mulligan_pending > 0 && side == 0 && from == LOC_DECK && to == LOC_HAND) { act = "mulligan_draw"; --mulligan_pending; }
+            if (mulligan_window && side == 0 && from == LOC_HAND && to == LOC_DECK) {
+                act = "mulligan_return"; ++mulligan_pending; mull_ret.push_back(id); mull_names[id] = name;
+            } else if (mulligan_pending > 0 && side == 0 && from == LOC_DECK && to == LOC_HAND && !act_drawn.count(id)) {
+                act = "mulligan_draw"; --mulligan_pending; mull_drawn.push_back(id); mull_names[id] = name;
+            }
             if (!strcmp(act, "play")) { played_any = true; mulligan_pending = 0; }
             int t = turn_of(id);
             if (side == 1 && from == LOC_HAND) ++opp_from_hand;
@@ -3497,6 +3569,7 @@ struct MatchRecorder {
             attacked_turn.clear();
             inferred_turn.clear();
         }
+        mulligan_tick(v);
         kredit_lines(v, turn);
         if (s.winner_side > 0) winner = s.winner_side;
         if (s.finished && (winner > 0 || s.winner_side < 0 || ++finish_wait >= 8)) finish("finished", &tr);
@@ -11139,6 +11212,57 @@ int wmain(int argc, wchar_t** argv) {
                 check(gap, "actions: gap event when a received action's id skips");
                 check(!leak, "actions: recorder output has no card codes / opponent hidden card names");
                 check(pre_seen && play, "actions: actions before recording marked pre_attach; opponent play recorded");
+            }
+            // ---- 调度汇总（mulligan 事件）：开局手牌 / 退回 / 换上 / 留下；先手第 1 回合的抽牌（动作流）不算换上的；调度后才接入 = 未知 ----
+            {
+                auto kv = [](const char* n, const char* t, int32_t val = -1) { return ActionKV{n, val, t}; };
+                MatchTracker mt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x41; q.turn = 1; q.pregame_state = 2; q.starting_side = 1;
+                q.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}};
+                q.zones[1][LOC_HQ] = {{198, "card_location_moscow", 0, true}};
+                q.deck_ids_left = {{21, "card_a", 0, false}, {22, "card_b", 1, false}, {23, "card_c", 2, false},
+                                   {30, "card_d", 3, false}, {31, "card_e", 4, false}};
+                q.deck_ids_right = deck_of(100, 6);
+                auto step = [&] { TrackerView x = make_tracker_view(q, TOP_FRONT); mt.update(x); rec.update(x, mt); return x; };
+                auto to_hand = [&](int32_t id) {
+                    for (auto it = q.deck_ids_left.begin(); it != q.deck_ids_left.end(); ++it)
+                        if (it->id == id) { q.zones[0][LOC_HAND].push_back({id, it->name, 0, true}); q.deck_ids_left.erase(it); return; }
+                };
+                step();                                                   // 开场：还没发牌
+                to_hand(21); to_hand(22); step();                         // 发牌动画：陆续到手
+                q.pregame_state = 3; to_hand(23); step(); step();         // 调度界面
+                q.deck_ids_left.push_back({22, "card_b", 9, false});      // 退回 22
+                q.zones[0][LOC_HAND].erase(q.zones[0][LOC_HAND].begin() + 1);
+                step(); step();
+                q.pregame_state = 4; q.local_turn = 1;                    // 进入对战：第 1 回合抽牌（动作流）先于换上的牌到达
+                q.actions_supported = true;
+                q.actions = {MatchAction{0, -1, "XStartOfGame", 7, {kv("playerID", "", 7)}, {}},
+                             MatchAction{1, -1, "XActionStartOfTurn", 7, {kv("side", "left")},
+                                         {{"ZActionDrawCardFromDeck", {kv("side", "left"), kv("cardID", "", 31), kv("cardType", "card_e")}}}}};
+                to_hand(31); step();
+                to_hand(30); step();                                      // 换上的牌
+                for (int k = 0; k < 6; ++k) step();
+                std::string mull;
+                bool draw31 = false, mdraw30 = false; int n_mull = 0;
+                for (const auto& l : lines) {
+                    if (l.find("\"type\":\"mulligan\"") != std::string::npos) { mull += l; ++n_mull; }
+                    if (l.find("\"action\":\"draw\",\"id\":31,") != std::string::npos) draw31 = true;
+                    if (l.find("\"action\":\"mulligan_draw\",\"id\":30,") != std::string::npos) mdraw30 = true;
+                }
+                check(draw31 && mdraw30, "mulligan: turn-start draw from the action stream is not labeled a mulligan draw");
+                check(mull.find("\"known\":true,\"opening\":[{\"id\":21,") != std::string::npos
+                      && mull.find("{\"id\":22,") != std::string::npos && mull.find("\"returned\":[{\"id\":22,") != std::string::npos
+                      && mull.find("\"drawn\":[{\"id\":30,") != std::string::npos
+                      && mull.find("\"kept\":[{\"id\":21,\"card\":\"card_a\",\"zh\":null},{\"id\":23,") != std::string::npos
+                      && mull.find("\"id\":31,") == std::string::npos && mull.find("incomplete") == std::string::npos && n_mull == 1,
+                      "mulligan: summary with opening / returned / drawn / kept, emitted once");
+                // 调度结束后才接入
+                MatchTracker mt2; MatchRecorder rec2; std::vector<std::string> lines2; rec2.capture = &lines2;
+                q.match_key = 0x42; q.turn = 3;
+                TrackerView x2 = make_tracker_view(q, TOP_FRONT); mt2.update(x2); rec2.update(x2, mt2);
+                bool late = false;
+                for (const auto& l : lines2) if (l.find("\"type\":\"mulligan\"") != std::string::npos && l.find("\"known\":false,\"reason\":\"late_attach\"") != std::string::npos) late = true;
+                check(late, "mulligan: attached after mulligan -> known false");
             }
             // ---- 中途接入：按整局战斗日志回放接入前的弃牌 / 改费（选中、整片手牌和卡组）/ 转换 ----
             {

@@ -322,7 +322,8 @@ Kards-Decktip/
     `origin`（deck / generated）、`gen_turn`（生成回合；`turn` 是这次移动发生的回合）。`action`：draw / play（单位进场；
     指令 / 反制进弃牌堆）/ discard / discard_from_deck / advance / retreat / destroyed / to_hand / to_deck / from_deck /
     created / removed /
-    mulligan_return / mulligan_draw（调度换牌：退回与换上可能相差一帧，按张数配对）。
+    mulligan_return / mulligan_draw（调度换牌：退回与换上可能相差一帧，按张数配对；动作流里抽到我方手里的牌——
+    回合开始抽牌、效果抽牌——不算换上的，所以先手方第 1 回合的抽牌不会被误记成换上的牌）。
     `destroyed` 是被效果消灭（战斗日志里有 destroy / multipledestroy 条目）时带 `destroyed_by`（消灭者 id）与
     `destroyed_by_card` / `destroyed_by_zh`（玩家看得到时）；战斗中阵亡没有这类条目。
   - `log`：游戏战斗日志（画面左侧）的一条，结果稳定约 1 秒后输出，之后再变就再输出一条带 `revised: true` 的。
@@ -332,6 +333,11 @@ Kards-Decktip/
     卡名只给玩家看得到的牌：对方被效果抽到 / 开发到、仍在手里的牌只有 id。接入前已有的条目带 `pre_attach: true`、`turn` 为 -1。
     游戏只把部分动作记进这个日志（普通抽牌、部分出牌不记），完整的玩家操作见 `action`。
     从手牌弃掉的指令，`move` 的 `action` 记为 discard（日志条目晚于移动到达时仍记为 play，以 `log` 为准）。
+  - `mulligan`：我方调度汇总，每局一条，调度结束、换上的牌到齐后输出（`turn` 为 1）。`known: true` 时有
+    `opening`（开局手牌：调度界面上、退回第一张之前在手里的牌）、`returned`（退回的）、`drawn`（换上的）、`kept`（留下的），
+    元素都是 `{id, card, zh}`；换上的张数与退回的对不上（等了 10 秒仍未到齐，或已出牌 / 到第 2 回合）时带 `incomplete: true`，
+    读不到动作流时带 `no_actions: true`（这时先手方第 1 回合的抽牌可能混进 `drawn`）。调度结束后才接入时为
+    `known: false, reason: "late_attach"`（开局手牌已经读不到，动作流里也没有调度）。对方的调度只能从 `opp_hidden` 的张数看出。
   - `action`：玩家操作，取自游戏收到 / 发出的完整动作流（`BP_OnlineMatch_C.AllMatchActions`，整局从开局起都在，
     中途接入也能补全接入前的操作，带 `pre_attach: true`）。`idx`（动作序号）、`act`：start / turn_start / turn_end /
     play（出牌，`id` + `card` / `zh`、`slot`、`target_id` / `target_card`）/ attack（`id` 攻击者、`target_id`）/
@@ -425,7 +431,7 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 
 | 参数 | 用途 |
 | --- | --- |
-| `--filter-selftest` | 不需要游戏，285 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、盟国 / 可打总部计数、对局记录） |
+| `--filter-selftest` | 不需要游戏，288 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、盟国 / 可打总部计数、对局记录） |
 | `--attach-test` | 连接游戏并打印一次快照摘要 |
 | `--diag-cards` | 只输出牌的分组计数 |
 | `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |

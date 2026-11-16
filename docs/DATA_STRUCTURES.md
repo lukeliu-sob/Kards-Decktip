@@ -214,6 +214,8 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - 动作流：`act_out`（已输出的动作 idx → 签名，子动作补上后 revised 再输出）、`act_pre`（开始记录时已有的动作）、`act_gap`（已报过序号缺口的）、
   `act_attack_seen`；攻击去重 `act_attacks` / `frame_attacks`：键 (回合, 攻击者)，值为一边记下、另一边还没认领的次数。
   `action_attacks(v)` 在 `battle_events` 之前（动作流先认领攻击），`action_events(v)` 在牌区比对之后（卡名取最新的 `state`）。
+- 调度汇总：`mull_stage`（0 调度中 · 1 已结束、等换上的牌 · 2 已输出）、`mull_open` / `mull_ret` / `mull_drawn`（开局手牌 / 退回 / 换上的 id）、
+  `mull_names`、`act_drawn`（动作流里抽到我方手里的牌，每帧在牌区比对之前从 `v.actions` 收集，不算换上的）；`mulligan_tick(v)` 在 `begin` 末尾与每帧末尾调用。
 
 ## 6. 界面汇总（主窗口与悬浮窗共用）
 

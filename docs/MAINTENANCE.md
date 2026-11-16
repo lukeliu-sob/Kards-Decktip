@@ -329,6 +329,7 @@ Action2（原生结构体，64B）：action_id(int)@0  action_type(FString)@8  p
 - **用法**：对局记录的 `action` 事件；攻击以动作流为准（`action_attacks`）：动作在发起时进数组，早于 `attackCountThisTurn` 增加，
   目标是服务器给的。实测对方单位打出时部署效果选了己方单位，之后攻击时 `CurrentTarget` 还停在那个己方单位上，逐帧比对的目标是错的，
   动作流的目标正确。回合号按 XActionStartOfTurn 计数，与 `GS.TurnNumber` 一致。
+- 调度：对局记录按我方手牌比对（开局手牌 vs 退回 / 换上，`mulligan` 事件），用动作流里我方的 DrawCardFromDeck 排除回合开始抽牌。
 - 未实测：XActionMulligan（实测几局调度都没有进动作流）、XActionCheat / ActionNewDeck、HT 在对方操作里的参数。
 
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
