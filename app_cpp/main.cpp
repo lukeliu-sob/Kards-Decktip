@@ -454,6 +454,17 @@ struct DeckWatch {
 using DeckOrientation = DeckWatch;
 
 struct KnownCard { int32_t id; std::string name; int pos; };   // pos：距牌库顶第几张（1=顶），-1=未知
+// 过滤后的一条动作（动作流 Snapshot.actions → make_tracker_view → TrackerView.actions，见 MAINTENANCE.md“对局动作流”）。
+// args 只含按类型解释过的参数（卡牌 id / 位置 / 选项……，值为原文字），动作里的卡牌代码一律不带出；
+// subs 是服务器结算的子动作（只有自己的操作有），其中看不到的牌的卡名文字已清空
+struct ViewAction {
+    int32_t idx = 0, action_id = -1;
+    std::string type;            // 完整类型名（缩写已展开），如 XActionPlayCardFromHand
+    int side = -1;               // 0 我方 1 对方 -1 未知
+    int turn = 0;                // 第几回合：本条及之前的 XActionStartOfTurn 条数（开局 / 调度为 0）
+    std::vector<std::pair<std::string, std::string>> args;
+    std::vector<MatchSubAction> subs;
+};
 
 struct TrackerView {
     Snapshot s;                  // 已过滤
@@ -483,6 +494,7 @@ struct TrackerView {
     std::map<int32_t, uint32_t> opp_spawn_sig;
     // 对方手牌里的天气牌 → 系别 WX_*（预报时选择系别的动画是公开的）。只给系别，不含卡名 / 费用档
     std::map<int32_t, int> opp_weather;
+    std::vector<ViewAction> actions;              // 本局动作流（已过滤，见 filter_actions）
 };
 
 static void hide_order(Zone& z) {
@@ -518,6 +530,63 @@ static bool opp_hand_shown(const ZoneCard& c) { return c.revealed || c.seen; }
 // 剩 3-1）移除本单位，把身材翻倍的复制（6-2）加入友方卡组。翻倍所依据的结算后身材在战场上是公开的
 static bool deck_stats_public(const std::string& name) { return strip_variant(name) == "card_unit_meteor"; }
 
+// 动作流的过滤（make_tracker_view 调用）。visible：玩家看得到卡名的牌（我方全部、双方公开区、对方明牌）。
+//  · 类型缩写（对方的操作）展开成完整名；行动方按玩家 id：本地发出的动作（action_id < 0）的玩家是我方，
+//    读不到时按回合开始动作的 side 认
+//  · 参数按类型取：出牌 card / slot / target、攻击 attacker / target、移到前线 card / slot、手牌选择 card / selected、
+//    选牌 card（我方另有 choice）、回合开始 / 结束 side / reason、结束对局 reason / winner_side。
+//    其余（两位卡牌代码可还原对方开发选中的卡、对局计时键）一律丢弃
+//  · 子动作：键名以 card 开头的卡名文字（cardType / card_type）和 customName* / customJson，只在本条的 cardID 是 visible 时保留
+static std::vector<ViewAction> filter_actions(const std::vector<MatchAction>& raw, const char* my_side_text,
+                                              const std::set<int32_t>& visible) {
+    std::vector<ViewAction> out;
+    static const std::pair<const char*, const char*> kCompact[] = {
+        {"PC", "XActionPlayCardFromHand"}, {"AC", "XActionAttackCard"}, {"ML", "XActionMoveCardToLine"},
+        {"HT", "XActionHandTargetSelected"}, {"CS", "XActionCardToDrawSelected"}};
+    int32_t me = 0;
+    for (const auto& a : raw) if (a.action_id < 0 && a.player) { me = a.player; break; }
+    if (!me)
+        for (const auto& a : raw)
+            if (a.type == "XActionStartOfTurn")
+                for (const auto& kv : a.data) if (kv.name == "side" && kv.text == my_side_text) me = a.player;
+    auto arg = [](const MatchAction& a, const char* key) -> std::string {
+        for (const auto& kv : a.data) if (kv.name == key) return !kv.text.empty() ? kv.text : kv.value != -1 ? std::to_string(kv.value) : "";
+        return "";
+    };
+    int turn = 0;
+    for (const auto& a : raw) {
+        ViewAction v;
+        v.idx = a.idx; v.action_id = a.action_id; v.type = a.type;
+        for (const auto& [c, full] : kCompact) if (a.type == c) v.type = full;
+        v.side = !me ? -1 : a.player == me ? 0 : 1;
+        if (v.type == "XActionStartOfTurn") ++turn;
+        v.turn = turn;
+        auto put = [&](const char* name, const char* key) { std::string x = arg(a, key); if (!x.empty()) v.args.push_back({name, x}); };
+        const std::string& t = v.type;
+        if (t == "XActionPlayCardFromHand") { put("card", "0"); put("slot", "1"); put("target", "2"); }
+        else if (t == "XActionAttackCard") { put("attacker", "0"); put("target", "1"); }
+        else if (t == "XActionMoveCardToLine") { put("card", "0"); put("slot", "1"); }
+        else if (t == "XActionHandTargetSelected") { put("card", "0"); put("selected", "1"); }
+        else if (t == "XActionCardToDrawSelected") { put("card", "0"); if (v.side == 0) put("choice", "1"); }
+        else if (t == "XActionStartOfTurn" || t == "XActionEndOfTurn") { put("side", "side"); put("reason", "reason"); }
+        else if (t == "ActionEndMatch") { put("reason", "reason"); put("winner_side", "winner_side"); }
+        else if (t == "XStartOfGame") { put("player", "playerID"); }
+        for (const auto& sa : a.subs) {
+            MatchSubAction f = sa;
+            int32_t cid = -1;
+            for (const auto& kv : sa.values) if (kv.name == "cardID") cid = kv.value != -1 ? kv.value : atoi(kv.text.c_str());
+            const bool vis = cid > 0 && visible.count(cid);
+            if (!vis)
+                for (auto& kv : f.values)
+                    if ((kv.name.rfind("card", 0) == 0 && kv.text.rfind("card_", 0) == 0) || kv.name.rfind("customName", 0) == 0 || kv.name == "customJson")
+                        kv.text.clear();
+            v.subs.push_back(std::move(f));
+        }
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
 static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNKNOWN,
                                      const DeckWatch* watch = nullptr) {
     TrackerView v;
@@ -532,6 +601,7 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
         for (auto& side : s.zones) for (auto& z : side) z.clear();
         s.deck_ids_left.clear(); s.deck_ids_right.clear();
         s.battle_log.clear();
+        s.actions.clear();
         v.opp_deck_count = 0;
         return v;
     }
@@ -630,6 +700,10 @@ static TrackerView make_tracker_view(const Snapshot& raw, int deck_top = TOP_UNK
             keep.push_back(std::move(e));
         }
         s.damage = std::move(keep);
+        // 动作流：对方明牌（手牌 / 牌库里玩家认得的）也算看得到
+        for (const auto* lst : {&v.opp_hand_revealed, &v.opp_deck_revealed}) for (const auto& kc : *lst) seen_ids.insert(kc.id);
+        v.actions = filter_actions(raw.actions, v.mine == 0 ? "left" : "right", seen_ids);
+        s.actions.clear();
     }
     // 对方手牌：只留张数
     v.opp_hand_count = s.zones[v.opp][LOC_HAND].size();
@@ -2598,6 +2672,15 @@ struct MatchRecorder {
     struct LogSeen { std::string sig; int stable = 0; std::string out; };
     std::map<int32_t, LogSeen> log_seen;
     static const int LOG_SETTLE = 4;
+    // 动作流（action 事件，B-040）：已输出的动作 idx → 签名（类型 | 参数个数 | 子动作个数），子动作补上后再输出一次（revised）
+    std::map<int32_t, std::string> act_out;
+    std::map<int32_t, int> act_wait;            // 自己最新的一条操作还没有子动作：已等的帧数
+    std::set<int32_t> act_pre;                  // 开始记录时已有的动作（接入前发生，不再补攻击事件）
+    bool act_started = false;
+    std::set<int32_t> act_gap;                  // 已报过序号缺口的动作
+    std::set<int32_t> act_attack_seen;          // 已按动作流处理过的攻击动作（idx）
+    // 攻击去重：(回合, 攻击者) → 只由动作流记下 / 只由逐帧比对记下、还没被另一边认领的次数
+    std::map<std::pair<int, int32_t>, int> act_attacks, frame_attacks;
     static bool is_unit_card(const std::string& name) {
         if (const CardDetail* d = detail_of(name)) return d->type[0] && strcmp(d->type, "指令") && strcmp(d->type, "反制");
         return name.rfind("card_unit_", 0) == 0;
@@ -2755,6 +2838,8 @@ struct MatchRecorder {
         for (int k = 0; k < 2; ++k) { ui_last[k] = -2; ui_stable[k] = 0; hq_hp[k] = -1; ui_at_edge[k] = -2; }
         frames_since_edge = 0; hp_now.clear(); dmg_seen.clear(); inferred_turn.clear(); attacked_turn.clear();
         hq_pending[0] = hq_pending[1] = 0; log_seen.clear();
+        act_out.clear(); act_wait.clear(); act_pre.clear(); act_started = false; act_gap.clear(); act_attack_seen.clear();
+        act_attacks.clear(); frame_attacks.clear();
         for (const auto& e : s.damage) { int64_t tb; memcpy(&tb, &e.time, 8); dmg_seen.insert({e.id, tb}); }   // 接入前的不补记
         if (s.turn >= 1) {
             for (int k = 0; k < 2; ++k) kr_slots[k] = slots_for(k, s.turn, v);
@@ -2775,7 +2860,7 @@ struct MatchRecorder {
         }
         state = visible(v, tr);
         std::ostringstream o;
-        o << "{\"type\":\"header\",\"schema\":1,\"client\":" << qs(s.client) << ",\"start\":\"" << iso
+        o << "{\"type\":\"header\",\"schema\":2,\"client\":" << qs(s.client) << ",\"start\":\"" << iso
           << "\",\"start_unix_ms\":" << start_ms << ",\"local_side\":\"" << (v.mine == 0 ? "left" : "right")
           << "\",\"joined_turn\":" << s.turn
           << ",\"first\":" << qs(s.starting_side == v.mine + 1 ? "me" : s.starting_side == v.opp + 1 ? "opp" : "")
@@ -2821,6 +2906,7 @@ struct MatchRecorder {
         for (const auto& kc : v.opp_deck_revealed) revealed_out.insert(kc.id);
         for (const auto& [id, st2] : state) if (st2.side == 1 && !st2.name.empty()) opp_named_hidden.insert(id);
         kredit_lines(v, s.turn);              // 表头之后：开局时的费用
+        action_events(v);                     // 接入前已有的动作（pre_attach）
         if (file.is_open()) file.flush();
     }
 
@@ -2844,7 +2930,8 @@ struct MatchRecorder {
           << ",\"hq_left_est\":{\"me\":" << hq_left(mine_lr) << ",\"opp\":" << hq_left(1 - mine_lr) << "}"
           << ",\"hq_hp\":{\"me\":" << hq_exact(mine_lr) << ",\"opp\":" << hq_exact(1 - mine_lr) << "}"
           << ",\"end\":" << qs(end_kind())
-          << ",\"odd_turns\":" << qs(active_of(1)) << ",\"even_turns\":" << qs(active_of(2));
+          << ",\"odd_turns\":" << qs(active_of(1)) << ",\"even_turns\":" << qs(active_of(2))
+          << ",\"actions\":" << act_out.size();
         if (tr) {
             o << ",\"opp_played\":[";
             for (size_t i = 0; i < tr->opp_groups.size(); ++i) {
@@ -2935,6 +3022,12 @@ struct MatchRecorder {
                 else { tname = ts->name; if (is_hq_card(tname)) hq = true; }
             }
             if (hq) { hq_by[enemy_lr] = id; hq_by_post[enemy_lr] = just_played; }
+            {   // 动作流已经记过这次攻击：不重复
+                auto akey = std::make_pair(ev_turn, id);
+                auto ia = act_attacks.find(akey);
+                if (ia != act_attacks.end() && ia->second > 0) { --ia->second; continue; }
+                ++frame_attacks[akey];
+            }
             std::ostringstream o;
             o << head("attack", ev_turn) << ",\"side\":\"" << (c.side ? "opp" : "me") << "\",\"id\":" << id
               << ",\"card\":" << qs(c.name) << ",\"zh\":" << qs(zh_of(c.name));
@@ -3078,6 +3171,134 @@ struct MatchRecorder {
         }
     }
 
+    // 动作流 → action 事件（卡名只取玩家看得到的，同 log 事件）。另外：
+    //  · 攻击另由 action_attacks 写 attack 事件（逐帧比对会漏掉落在不稳定帧里、又没有反击伤害可推断的攻击）
+    //  · 对账：服务器发来的动作（action_id ≥ 0）序号应等于它在数组里的下标，对不上说明中间缺了动作，写 gap
+    static const char* act_short(const std::string& t) {
+        static const std::pair<const char*, const char*> K[] = {
+            {"XActionPlayCardFromHand", "play"}, {"XActionAttackCard", "attack"}, {"XActionMoveCardToLine", "move"},
+            {"XActionHandTargetSelected", "hand_target"}, {"XActionCardToDrawSelected", "choose"},
+            {"XActionStartOfTurn", "turn_start"}, {"XActionEndOfTurn", "turn_end"}, {"XActionMulligan", "mulligan"},
+            {"ActionEndMatch", "end_match"}, {"XStartOfGame", "start"}, {"ActionNewDeck", "new_deck"}, {"XActionCheat", "cheat"}};
+        for (const auto& [full, sh] : K) if (t == full) return sh;
+        return nullptr;
+    }
+    static bool all_digits(const std::string& x) {
+        if (x.empty() || x.size() > 10) return false;
+        for (size_t i = 0; i < x.size(); ++i) if (!(isdigit((unsigned char)x[i]) || (i == 0 && x[i] == '-' && x.size() > 1))) return false;
+        return true;
+    }
+    void action_events(const TrackerView& v) {
+        const bool first = !act_started;
+        if (!v.actions.empty()) act_started = true;
+        const size_t n = v.actions.size();
+        for (size_t k = 0; k < n; ++k) {
+            const ViewAction& a = v.actions[k];
+            if (first) act_pre.insert(a.idx);
+            const std::string sig = a.type + "|" + std::to_string(a.args.size()) + "|" + std::to_string(a.subs.size());
+            auto it = act_out.find(a.idx);
+            if (it != act_out.end() && it->second == sig) continue;
+            // 自己的操作先进数组，服务器结算的子动作稍后才补上：最新一条还没有子动作时等几帧
+            if (a.subs.empty() && a.action_id < 0 && k + 1 == n && !first && ++act_wait[a.idx] < LOG_SETTLE) continue;
+            const bool revised = it != act_out.end();
+            act_out[a.idx] = sig;
+            if (!revised && a.action_id >= 0 && a.action_id != a.idx && act_gap.insert(a.idx).second)
+                emit(head("gap", a.turn) + ",\"kind\":\"action_index\",\"idx\":" + std::to_string(a.idx)
+                     + ",\"action_id\":" + std::to_string(a.action_id) + "}");
+            auto id_of = [&](const char* key) -> int32_t {
+                for (const auto& [kk, x] : a.args) if (kk == key) return all_digits(x) ? atoi(x.c_str()) : -1;
+                return -1;
+            };
+            const char* sh = act_short(a.type);
+            const char* side = a.side == 0 ? "me" : a.side == 1 ? "opp" : "";
+            std::ostringstream o;
+            o << head("action", a.turn) << ",\"idx\":" << a.idx << ",\"act\":" << qs(sh ? sh : a.type) << ",\"side\":" << qs(side);
+            auto card_fields = [&](const char* prefix, int32_t id) {
+                if (id <= 0) return;
+                std::string nm = visible_target(state, id);
+                o << ",\"" << prefix << "id\":" << id;
+                if (!nm.empty()) o << ",\"" << prefix << "card\":" << qs(nm) << ",\"" << prefix << "zh\":" << qs(zh_of(nm));
+            };
+            for (const auto& [arg, x] : a.args) {
+                if (arg == "side") continue;                  // 回合开始 / 结束的 left / right：与 side 重复
+                if (arg == "card" || arg == "attacker") card_fields("", id_of(arg.c_str()));
+                else if (arg == "target") card_fields("target_", id_of("target"));
+                else if (arg == "selected") card_fields("selected_", id_of("selected"));
+                else if (all_digits(x)) o << ",\"" << arg << "\":" << x;
+                else o << ",\"" << arg << "\":" << qs(x);
+            }
+            if (!a.subs.empty()) {
+                o << ",\"subs\":[";
+                for (size_t j = 0; j < a.subs.size(); ++j) {
+                    const auto& sa = a.subs[j];
+                    std::string nm = sa.name.rfind("ZAction", 0) == 0 ? sa.name.substr(7) : sa.name;
+                    o << (j ? "," : "") << "{\"name\":" << qs(nm);
+                    for (const auto& kv : sa.values) {
+                        if (kv.name.empty() || kv.name == "name") continue;
+                        o << ",\"" << esc(kv.name) << "\":";
+                        if (kv.value != -1 || kv.text.empty()) o << kv.value;
+                        else if (all_digits(kv.text)) o << kv.text;
+                        else o << qs(kv.text);
+                        if ((kv.name == "cardType" || kv.name == "card_type") && !kv.text.empty()) o << ",\"zh\":" << qs(zh_of(kv.text));
+                    }
+                    o << "}";
+                }
+                o << "]";
+            }
+            if (act_pre.count(a.idx)) o << ",\"pre_attach\":true";
+            if (revised) o << ",\"revised\":true";
+            o << "}";
+            emit(o.str());
+        }
+    }
+
+    // 动作流里的攻击 → attack 事件（by "action"）。在逐帧比对之前调用：攻击动作在发起时就进数组，早于攻击计数增加，
+    // 所以多数攻击由这里记下（目标是服务器给的，比 CurrentTarget 可靠：对方单位的 CurrentTarget 可能还停在部署效果的目标上），
+    // 逐帧比对随后检测到同一次攻击时认领掉、不再重复；逐帧比对先到的，这里认领掉、不再重复。接入前的动作不补
+    void action_attacks(const TrackerView& v) {
+        for (const ViewAction& a : v.actions) {
+            if (a.type != "XActionAttackCard" || act_pre.count(a.idx) || !act_started) continue;
+            if (!act_attack_seen.insert(a.idx).second) continue;
+            int32_t att = -1, tid = -1;
+            for (const auto& [arg, x] : a.args) {
+                if (arg == "attacker" && all_digits(x)) att = atoi(x.c_str());
+                else if (arg == "target" && all_digits(x)) tid = atoi(x.c_str());
+            }
+            if (att <= 0) continue;
+            const char* side = a.side == 0 ? "me" : a.side == 1 ? "opp" : "";
+            auto akey = std::make_pair(a.turn, att);
+            auto fa = frame_attacks.find(akey);
+            if (fa != frame_attacks.end() && fa->second > 0) { --fa->second; continue; }
+            if (a.turn == last_turn && inferred_turn.count(att)) continue;   // 已由反击伤害推断记下
+            ++act_attacks[akey];
+            if (a.turn == last_turn) attacked_turn.insert(att);
+            std::string an = visible_target(state, att), tn = visible_target(state, tid);
+            const bool hq = is_hq_card(tn);
+            std::ostringstream q;
+            q << head("attack", a.turn) << ",\"side\":" << qs(side) << ",\"id\":" << att << ",\"card\":" << qs(an) << ",\"zh\":" << qs(zh_of(an));
+            auto ps = state.find(att);
+            if (ps != state.end() && ps->second.atk >= 0) q << ",\"atk\":" << ps->second.atk;
+            q << ",\"target\":" << qs(hq ? "hq" : tid > 0 ? "unit" : "");
+            if (tid > 0 && !hq) {
+                q << ",\"target_id\":" << tid;
+                if (!tn.empty()) q << ",\"target_card\":" << qs(tn) << ",\"target_zh\":" << qs(zh_of(tn));
+            }
+            q << ",\"by\":\"action\"";
+            for (const auto& sa : a.subs) {      // 我方攻击：服务器结算的伤害与是否消灭（子动作晚到时没有）
+                if (sa.name != "ZActionAttackCard") continue;
+                for (const auto& kv : sa.values) {
+                    if (kv.name == "damageDefender") q << ",\"damage_dealt\":" << kv.value;
+                    else if (kv.name == "damageAttacker") q << ",\"damage_taken\":" << kv.value;
+                    else if (kv.name == "defenderDestroyed") q << ",\"target_destroyed\":" << (kv.value > 0 ? "true" : "false");
+                    else if (kv.name == "attackerDestroyed") q << ",\"attacker_destroyed\":" << (kv.value > 0 ? "true" : "false");
+                }
+                break;
+            }
+            q << "}";
+            emit(q.str());
+        }
+    }
+
     void update(const TrackerView& v, const MatchTracker& tr) {
         if (!enabled) return;
         const Snapshot& s = v.s;
@@ -3086,7 +3307,7 @@ struct MatchRecorder {
             if (!v.in_match && unix_ms() - disc_ms < DISCONNECT_GRACE_MS) return;   // 重连后的过渡帧
             if (v.in_match && s.match_key == key) {
                 char b[32]; snprintf(b, sizeof b, "%.2f", (unix_ms() - disc_ms) / 1000.0);
-                emit(head("gap", s.turn) + ",\"seconds\":" + b + "}");   // 断开期间的变化会在下一帧作为普通事件补出
+                emit(head("gap", s.turn) + ",\"kind\":\"disconnect\",\"seconds\":" + b + "}");   // 断开期间的变化会在下一帧作为普通事件补出
                 disc_ms = 0;
             } else { finish("disconnected", &tr); closed = false; key = 0; }
         }
@@ -3164,6 +3385,7 @@ struct MatchRecorder {
             prev_op = s.op_kredits_spent;
         }
         std::vector<std::string> pre, post;
+        action_attacks(v);
         battle_events(v, cur, ev_turn, pre, post);
         for (const auto& l : pre) emit(l);
         // 同一帧内按因果排序：0 我方手牌 → 牌库（调度退回先于换上）· 1 从手牌打出 · [post 战斗事件] · 2 其余
@@ -3217,6 +3439,7 @@ struct MatchRecorder {
             }
         state = std::move(cur);
         log_events(v);
+        action_events(v);
         // 对方明牌（情报 / 揭示）
         auto reveal = [&](const std::vector<KnownCard>& ks, int loc) {
             for (const auto& kc : ks) {
@@ -10840,6 +11063,83 @@ int wmain(int argc, wchar_t** argv) {
                 check(cv != wt.conv.end() && cv->second.src == "card_event_happy_time" && wt.converted_from.count(150),
                       "battle log: conversion paired to the converter named in the log");
             }
+            // ---- 动作流（B-040）：过滤（卡牌代码 / 对方开发选项 / 对方隐藏牌的卡名不带出）与对局记录（action 事件、攻击去重、序号缺口）----
+            {
+                auto kv = [](const char* n, const char* t, int32_t val = -1) { return ActionKV{n, val, t}; };
+                auto act = [](int32_t idx, int32_t id, const char* type, int32_t pid, std::vector<ActionKV> d,
+                              std::vector<MatchSubAction> subs = {}) { return MatchAction{idx, id, type, pid, std::move(d), std::move(subs)}; };
+                Snapshot q; q.local_side = 0; q.match_key = 0x40; q.turn = 1; q.local_turn = 1;
+                q.deck_ids_left = deck_of(1, 6); q.deck_ids_right = deck_of(100, 6);
+                q.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}};
+                q.zones[1][LOC_HQ] = {{198, "card_location_moscow", 0, true}};
+                q.zones[0][LOC_HAND] = {{5, "card_event_blitzkrieg", 0, true}};
+                q.zones[1][LOC_HAND] = {{151, "card_event_pams", 0, false}};
+                q.actions_supported = true;
+                q.actions = {
+                    act(0, -1, "XStartOfGame", 7, {kv("playerID", "", 7)}),
+                    act(1, -1, "XActionStartOfTurn", 7, {kv("side", "left"), kv("23", "20")},
+                        {{"ZActionDrawCardFromDeck", {kv("side", "left"), kv("cardID", "", 5), kv("cardType", "card_event_blitzkrieg")}},
+                         {"ZActionCreateNonVisualCard", {kv("cardID", "", 151), kv("card_type", "card_event_pams"), kv("side", "right")}},
+                         {"ZActionPersistCustomFields", {kv("cardID", "", 151), kv("customName1", "card_event_pams"), kv("customJson", "{\"x\":1}")}}}),
+                    act(2, -1, "XActionEndOfTurn", 7, {kv("side", "left"), kv("reason", "endTurnButton")}),
+                    act(3, 3, "XActionStartOfTurn", 9, {kv("side", "right")}),
+                    act(4, 4, "CS", 9, {kv("0", "160"), kv("1", "2"), kv("2", "1V")}),
+                    act(5, 5, "PC", 9, {kv("0", "151"), kv("1", "0"), kv("2", "0"), kv("3", "0"), kv("4", "wc"), kv("23", "20")}),
+                };
+                TrackerView w = make_tracker_view(q, TOP_FRONT);
+                bool no_code = true, no_choice = true;
+                for (const auto& a : w.actions)
+                    for (const auto& [k2, x] : a.args) {
+                        if (x == "1V" || x == "wc" || x == "20") no_code = false;
+                        if (a.side == 1 && k2 == "choice") no_choice = false;
+                    }
+                check(w.actions.size() == 6 && w.s.actions.empty(), "actions: filtered copy in view, raw actions dropped from view snapshot");
+                check(no_code, "actions: two-letter card codes and timer keys are not passed through");
+                check(no_choice, "actions: opponent's develop choice index is not passed through");
+                check(w.actions[4].type == "XActionCardToDrawSelected" && w.actions[5].type == "XActionPlayCardFromHand",
+                      "actions: compact opponent action types expanded");
+                check(w.actions[1].side == 0 && w.actions[5].side == 1 && w.actions[0].turn == 0 && w.actions[1].turn == 1
+                      && w.actions[3].turn == 2 && w.actions[5].turn == 2, "actions: side by player id, turn by start-of-turn count");
+                const auto& subs = w.actions[1].subs;
+                auto text_of = [&](size_t j, const char* key) {
+                    for (const auto& x : subs[j].values) if (x.name == key) return x.text;
+                    return std::string("?");
+                };
+                check(subs.size() == 3 && text_of(0, "cardType") == "card_event_blitzkrieg", "actions: own drawn card keeps its name");
+                check(text_of(1, "card_type").empty() && text_of(2, "customName1").empty() && text_of(2, "customJson").empty(),
+                      "actions: opponent hidden card's name / custom fields cleared in sub-actions");
+                // 对局记录：action 事件；攻击由动作流记下，逐帧比对随后检测到同一次攻击时不重复
+                MatchTracker at; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                auto step = [&] { TrackerView x = make_tracker_view(q, TOP_FRONT); at.update(x); rec.update(x, at); return x; };
+                step(); step();
+                q.turn = 2; q.local_turn = 0;
+                ZoneCard ou{150, "card_unit_panther_a_zimm", 0, true}; ou.attack_count = 0;
+                ZoneCard mu{10, "card_unit_panther_a_zimm", 1, true}; mu.attack_count = 0;
+                q.zones[1][LOC_FRONT] = {ou}; q.zones[0][LOC_FRONT] = {mu};
+                step(); step();
+                q.actions.push_back(act(6, 6, "AC", 9, {kv("0", "150"), kv("1", "10"), kv("2", "xx"), kv("3", "yy")}));
+                step();
+                q.zones[1][LOC_FRONT][0].attack_count = 1; q.zones[1][LOC_FRONT][0].target = 98;   // 逐帧比对：同一次攻击（CurrentTarget 不可靠）
+                step(); step();
+                q.actions.push_back(act(8, 7, "XActionEndOfTurn", 9, {kv("side", "right")}));     // 序号对不上：中间缺了一条
+                for (int k = 0; k < 6; ++k) step();
+                int attacks = 0; bool by_action = false, gap = false, leak = false, pre_seen = false, play = false;
+                for (const auto& l : lines) {
+                    if (l.find("\"type\":\"attack\"") != std::string::npos) {
+                        ++attacks;
+                        by_action = l.find("\"by\":\"action\"") != std::string::npos && l.find("\"target_id\":10,") != std::string::npos;
+                    }
+                    if (l.find("\"kind\":\"action_index\",\"idx\":8,\"action_id\":7") != std::string::npos) gap = true;
+                    if (l.find("1V") != std::string::npos || l.find("card_event_pams") != std::string::npos || l.find("\"wc\"") != std::string::npos) leak = true;
+                    if (l.find("\"type\":\"action\"") != std::string::npos && l.find("\"idx\":1,") != std::string::npos
+                        && l.find("\"pre_attach\":true") != std::string::npos) pre_seen = true;
+                    if (l.find("\"act\":\"play\",\"side\":\"opp\",\"id\":151") != std::string::npos) play = true;
+                }
+                check(attacks == 1 && by_action, "actions: attack recorded once, from the action stream with the server's target");
+                check(gap, "actions: gap event when a received action's id skips");
+                check(!leak, "actions: recorder output has no card codes / opponent hidden card names");
+                check(pre_seen && play, "actions: actions before recording marked pre_attach; opponent play recorded");
+            }
             // ---- 中途接入：按整局战斗日志回放接入前的弃牌 / 改费（选中、整片手牌和卡组）/ 转换 ----
             {
                 MatchTracker mt;
@@ -11822,6 +12122,34 @@ int wmain(int argc, wchar_t** argv) {
                 r.attach();
                 for (auto& l : r.diag_classes(filter)) printf("%s\n", l.c_str());
                 return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        // --diag-actions：本局动作流（过滤后，与对局记录的 action 事件同一份信息），一条一行
+        if (wcscmp(argv[i], L"--diag-actions") == 0) {
+            Reader r;
+            try {
+                r.attach();
+                Snapshot s = r.take_snapshot();
+                for (int k = 0; k < 3 && !s.stable; ++k) { Sleep(250); s = r.take_snapshot(); }
+                TrackerView v = make_tracker_view(s);
+                printf("in_match=%d turn=%d actions_supported=%d actions=%d\n", (int)v.in_match, s.turn,
+                       (int)s.actions_supported, (int)v.actions.size());
+                for (const auto& a : v.actions) {
+                    printf("#%d id=%d turn=%d side=%s %s", a.idx, a.action_id, a.turn,
+                           a.side == 0 ? "me" : a.side == 1 ? "opp" : "?", a.type.c_str());
+                    for (const auto& [k2, x] : a.args) printf(" %s=%s", k2.c_str(), x.c_str());
+                    printf("\n");
+                    for (const auto& sa : a.subs) {
+                        printf("    %s", sa.name.c_str());
+                        for (const auto& kv : sa.values)
+                            printf(" %s=%s", kv.name.c_str(), kv.value != -1 || kv.text.empty() ? std::to_string(kv.value).c_str() : kv.text.c_str());
+                        printf("\n");
+                    }
+                }
+                return v.actions.empty() ? 2 : 0;
             } catch (const ReaderError& e) {
                 printf("ReaderError: %s\n", e.what());
                 return 1;

@@ -170,8 +170,7 @@ HUD 实例：内存里可能同时有上一局残留的 `BP_Widget_Battle_HUD_C`
 总部满血取总部卡（card_location_*）的 `maxDefense`（开局 20），剩余血量只能按 `HQ_DamagedThisTurn_*` 的增量估算。
 闪击单位（如喀秋莎）打出后立刻攻击时，位置变化和 `attackCountThisTurn` 增加会落在同一帧，这是真实的攻击。
 打出指令 / 带部署效果的单位时，`CurrentTarget` 是所选目标（实测：指令的增益目标、对方指令的摧毁目标）。
-`BP_BattleLog_Card_C`（游戏内战斗日志条目，带 `battlelogEntries`）和 `BP_PlayerMoves_C`（动作队列）
-可能给出完整的动作与目标，值得后续用 `--diag-props` / `--diag-classes` 继续看。
+完整的动作与目标后来在 `BP_OnlineMatch_C.AllMatchActions` 找到（见下文“对局动作流”）；`BP_PlayerMoves_C` 只是播放队列。
 
 ### 卡牌自定义计数（`BaseCardObject.customJson`）
 
@@ -287,6 +286,50 @@ gainattack / gaindefense，`AddToBattleLog` → AddToBattleLog（卡牌自己写
 （2026-11-13：解放、武装抵抗、全国抵抗委员会、远征军、抵抗测试卡 → “抵抗”；航母战、先发制人 → 自身复制）。
 洗入卡组的张数参数不是常量时 `count` 记 0（取决于对局）：武装抵抗 = 溢出伤害（5 − 目标当前防御，≤ 0 不洗入），第 4 阿尔卑斯团、征召兵按计数算。出牌顺序对齐遇到这类来源时不按序号猜：卡名看不到的牌不归给它，卡名看得到的牌照样定位。
 两局样本里有生成没进日志（我方复制的对方单位 7001 / 11003 / 11004 没有任何条目），这些牌仍按出牌顺序 / 时间窗口推测。
+
+### 对局动作流（`BP_OnlineMatch_C.AllMatchActions`，完整的玩家操作）
+
+2026-11-16 三局实测（`--diag-dump BP_OnlineMatch_C AllMatchActions`，加 `KARDSTIP_DUMP_DEPTH=8` 展开子动作）。
+`BP_OnlineMatch_C`（每局一个实例，`Logic` 字段指向当前 `BP_Logic_C`；旧局实例可能还没回收）的 `AllMatchActions`
+是整局的玩家操作，**从开局起全部保留**（第一条是 `XStartOfGame`），中途接入也能读到接入前的全部操作。
+`myMatchActions` 只有自己的操作；`subActions` / `actionsQueue` 是正在播放的队列（播完清空）；
+`BP_PlayerMoves_C` 的 `subActionBatchQueue` 等也是播放队列，不保留历史。原生类 `MatchControllerV2.myReceivedActions`
+实测一直为空。
+
+```
+Action2（原生结构体，64B）：action_id(int)@0  action_type(FString)@8  player_id(int)@24
+                            action_data(TArray<键值>)@32  sub_actions(TArray<SubAction>)@48
+键值：Name(FString) Value(int，-1 = 无) Text(FString)       SubAction：Name(FString) Values(TArray<键值>)
+```
+
+（读取层 `resolve_actions` 按名字反射，键值结构体从 `action_data` 数组的内层属性取；`--diag-layout` 打印
+`BP_OnlineMatch_C actions: ok ...`。）
+
+- **动作类型**：`XActionNamesCompactToFull` 映射（游戏里只有 12 种）：PC = XActionPlayCardFromHand、AC = XActionAttackCard、
+  ML = XActionMoveCardToLine、HT = XActionHandTargetSelected、CS = XActionCardToDrawSelected，另有 XStartOfGame、
+  XActionStartOfTurn、XActionEndOfTurn、ActionEndMatch、XActionMulligan、XActionCheat、ActionNewDeck。
+  自己发出的用完整名、`action_id = -1`；收到的（对方的操作、对方回合开始 / 结束、结束对局）用缩写、`action_id` = 它在数组里的下标
+  （实测全部吻合，对不上即缺了动作，对局记录写 `gap`）。`player_id`：自己发出的那几条的玩家 id 就是我方。
+- **动作参数**（键名是 "0" "1" …）：PC 0 = 卡牌 id、1 = 位置号、2 = 目标 id（0 = 无）、3 = 0、4 = 两位卡牌代码；
+  AC 0 = 攻击者、1 = 目标（总部是总部卡 id）、2 / 3 = 双方卡牌代码；ML 0 = 卡牌、1 = 位置号、2 = 代码；
+  HT 0 / 1 = 发起的牌 / 选中的手牌（实测一次）；CS 0 = 来源卡、1 = 选了第几个、2 = 选中的卡牌代码；
+  回合开始 / 结束有 side（left / right）、reason（endTurnButton）；ActionEndMatch 有 reason（surrender ……）、winner_side。
+  另有一个键名每局不同的两位数（= `Match_ID_AsTwoDigits`），值像是回合剩余秒数，不用。
+  **卡牌代码是隐藏信息**：同一种卡代码相同（实测对方 CS 选中的代码 1V 与随后打出的那张牌的代码一致），能还原对方开发选中了哪张，
+  所以 `filter_actions` 不带出任何代码，对方的 CS 也不带“选了第几个”。
+- **子动作**：只有自己发出的动作带（服务器结算后才补上，先进数组的动作那时还没有子动作）；收到的动作（含对方回合开始）子动作为空，
+  对方操作的结果由客户端自己播放、不在这里。实测的子动作：ChangeKredits（费用，side / old / new / max / triggerCardID）、
+  PlayCardFromHand（`enterPlayOnTurn` = 回合号，与按回合开始动作计数一致）、MoveCardToNewLocation（old / new 位置、`moveReason`
+  PlayCard_playerMove / Advance_playerMove）、DrawCardFromDeck（`instigatorID` 0 = 回合开始抽牌、`cardType`、`spawnInHand`）、
+  CreateNonVisualCard / SpawnCard（局内生成，`card_type` / `cardType`）、AttackCard（双方伤害、是否消灭、攻后血量、是否震撼）、
+  DamageCard、GainAttack / GainDefense（`changeType` permBuff / veteranSet）、MakeVeteran、UnpinUnit、CardsSeen、AddToBattlelog、
+  SelectHandTargetPending / HandTargetSelected、PersistCustomFields（`customJson` = 卡牌自定义计数的 JSON 文本）。
+  我方效果作用到对方隐藏牌时（让对方抽牌、生成到对方手里），子动作里会有对方的 `cardType`，`filter_actions` 按本条 `cardID`
+  是否玩家看得到清空卡名 / `customName*` / `customJson`。
+- **用法**：对局记录的 `action` 事件；攻击以动作流为准（`action_attacks`）：动作在发起时进数组，早于 `attackCountThisTurn` 增加，
+  目标是服务器给的。实测对方单位打出时部署效果选了己方单位，之后攻击时 `CurrentTarget` 还停在那个己方单位上，逐帧比对的目标是错的，
+  动作流的目标正确。回合号按 XActionStartOfTurn 计数，与 `GS.TurnNumber` 一致。
+- 未实测：XActionMulligan（实测几局调度都没有进动作流）、XActionCheat / ActionNewDeck、HT 在对方操作里的参数。
 
 ## 3. 枚举（运行时从 UEnum 读出，`--diag-enums` 可查看）
 

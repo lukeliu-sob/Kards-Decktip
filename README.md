@@ -313,7 +313,7 @@ Kards-Decktip/
 - **对局记录**（默认开启，`--no-record` 关闭）：每局写一个 `live/matches/<开始时间>.jsonl`，
   每行一个 JSON 事件，逐帧 flush（程序或游戏崩溃也只丢最后一帧）。由 `MatchRecorder` 逐帧比较**已过滤**的视图生成，
   信息范围与界面相同：
-  - `header`：客户端、我方左 / 右、接入回合（中途接入 > 1）、先手方 `first`、双方国家 `me_faction` / `opp_faction`
+  - `header`：`schema`（现为 2：加了 `action` 事件）、客户端、我方左 / 右、接入回合（中途接入 > 1）、先手方 `first`、双方国家 `me_faction` / `opp_faction`
     （主国 + 盟国）、双方总部、我方手牌与牌库（按卡名汇总）、对方张数与公开区。
   - `turn`：回合变化，`active`（me / opp，取自 `IsLocalClientTurn`），附双方手牌 / 牌库张数。
     `turn` 按双方各自的回合计数（第 1 回合是先手方的）。回合号变化那一帧里的动作记到上一回合。
@@ -330,9 +330,23 @@ Kards-Decktip/
     damage / multipletargets（含转换）/ destroy / multipledestroy / discard / spawn / removeunit / target / move / gainattack /
     gaindefense / operation / playfromhand-location / AddToBattleLog，完整对照见 docs/MAINTENANCE.md“战斗日志”）、`side`（me / opp）、`inst` + `card` / `zh`（发起者）、`affected`（`[{id, card, zh}]`，受影响的牌）。
     卡名只给玩家看得到的牌：对方被效果抽到 / 开发到、仍在手里的牌只有 id。接入前已有的条目带 `pre_attach: true`、`turn` 为 -1。
-    游戏只把部分动作记进这个日志（普通抽牌、部分出牌不记），完整的动作仍以 `move` / `attack` 为准。
+    游戏只把部分动作记进这个日志（普通抽牌、部分出牌不记），完整的玩家操作见 `action`。
     从手牌弃掉的指令，`move` 的 `action` 记为 discard（日志条目晚于移动到达时仍记为 play，以 `log` 为准）。
-  - `attack`：单位攻击（`attackCountThisTurn` 增加）。闪击单位打出当帧就攻击时带 `just_played: true`，
+  - `action`：玩家操作，取自游戏收到 / 发出的完整动作流（`BP_OnlineMatch_C.AllMatchActions`，整局从开局起都在，
+    中途接入也能补全接入前的操作，带 `pre_attach: true`）。`idx`（动作序号）、`act`：start / turn_start / turn_end /
+    play（出牌，`id` + `card` / `zh`、`slot`、`target_id` / `target_card`）/ attack（`id` 攻击者、`target_id`）/
+    move（移到前线，`slot`）/ hand_target（手牌里选牌：`id` 发起的牌、`selected_id`）/ choose（开发 / 选牌：`id` 来源卡，
+    我方另有 `choice` 选了第几个）/ mulligan / end_match（`reason` 如 surrender、`winner_side` left / right）。
+    `side`：me / opp；`turn` 按回合开始动作计数，与 `turn` 事件一致。我方的操作带 `subs`：服务器结算出的子动作
+    （`name` 去掉 ZAction 前缀：ChangeKredits 费用变化、PlayCardFromHand、MoveCardToNewLocation、DrawCardFromDeck 抽牌
+    （`cardType` + `zh`）、SpawnCard / CreateNonVisualCard 生成、AttackCard 攻击结算（双方伤害、是否消灭）、DamageCard、
+    GainAttack / GainDefense、MakeVeteran ……字段照原样），子动作在服务器回应后才补上，补上后再输出一条带 `revised: true` 的。
+    对方的操作只有操作本身（游戏收到的就是这样）。卡名只给玩家看得到的牌：对方隐藏的牌（如我方效果让对方抽到的牌）
+    在子动作里卡名为空；对方开发选了第几个、动作里的卡牌代码不记。
+  - `attack`：单位攻击。来源有三种：动作流里的攻击（`by: action`，目标是服务器给的，最可靠；我方攻击在结算已到时
+    另带 `damage_dealt` / `damage_taken` / `target_destroyed` / `attacker_destroyed`），以及下面按攻击计数
+    （`attackCountThisTurn` 增加）逐帧比对、反击推断得到的。同一次攻击只记一条：动作在发起时就进动作流，
+    多数攻击记成 `by: action`，逐帧比对随后检测到时认领掉；接入前的攻击不补。闪击单位打出当帧就攻击时带 `just_played: true`，
     排在它的打出事件之后。`target`：hq / unit / null。`by` 说明目标怎么得到：
     current_target（我方攻击时游戏的 `CurrentTarget`）、hq_damage（同帧对方总部受伤）、destroyed（同帧唯一被摧毁的
     敌方公开牌）。对方攻击一个没被摧毁的单位时目标为 null（游戏不给对方攻击的 `CurrentTarget`，当前血量也读不到）。
@@ -348,8 +362,9 @@ Kards-Decktip/
     弃牌堆里的效果不算），回合开始 3 秒内不推断（上回合的伤害动画会延续过来）；真实攻击计数随后到达且目标相同时
     不重复记。攻击后不吃反击的情况（如炮兵）补不出来。
     同一批排队的几条变化，`hp` 写的都是整批结算后的值。
-  - `gap`：读取层短暂断开后重连回同一局，`seconds` 为断开时长；断开期间的变化在之后作为普通事件补出。
-    断开超过 60 秒或回来已是另一局才写 `footer`（`reason: disconnected`）。
+  - `gap`：记录可能有缺口的地方，`kind`：disconnect（读取层短暂断开后重连回同一局，`seconds` 为断开时长；
+    断开期间的变化在之后作为普通事件补出；断开超过 60 秒或回来已是另一局才写 `footer`（`reason: disconnected`））/
+    action_index（游戏收到的动作序号 `action_id` 与它在动作流里的位置 `idx` 对不上，说明中间缺了动作）。
   - `kredits`：费用变化（我方 / 对方各自），`est` 为剩余费用、`slots` 为估算的费用槽、`ui` 为游戏界面显示的值。
     界面值是真值（含加费效果），但回合开始时有 2~4 秒的补满动画（界面停在 0 或上回合剩下的费用上），
     所以 `est` 用规则推算补上这段延迟；界面值离开切换时的数值（或 10 秒后）且连续两帧不变，再用它校正 `est`。
@@ -369,6 +384,7 @@ Kards-Decktip/
     不扣维修）、`hq_left_est`、`hq_hp`（总部精确血量，来自 `damage`；没受过伤为 null）、`end`（hq_destroyed：
     败方总部血量归零；other：投降 / 超时等）、对方已出牌汇总。`hq_hp` 来自 `hp` 事件；判断 `end` 时以精确血量为准
     （扣掉“总部已受伤、血量条目还没到”的部分），没有精确值才用累计伤害估算（估算不算回血，会偏低）。
+    `actions`：本局记下的动作条数。
 
   同一帧内的事件按因果排序：场上单位的攻击 → 调度退回 → 从手牌打出 → 闪击攻击 / 指令造成的总部伤害 / 攻防变化 /
   疲劳 → 其余移动（生成、摧毁、回手等）。`hq_left_est` 最低为 0（溢出伤害不计成负数）。
@@ -409,7 +425,7 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 
 | 参数 | 用途 |
 | --- | --- |
-| `--filter-selftest` | 不需要游戏，128 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、盟国 / 可打总部计数、对局记录） |
+| `--filter-selftest` | 不需要游戏，285 项过滤自检（验证隐藏信息不进入视图，含悬浮窗手牌条与分组、盟国 / 可打总部计数、对局记录） |
 | `--attach-test` | 连接游戏并打印一次快照摘要 |
 | `--diag-cards` | 只输出牌的分组计数 |
 | `--diag-map` | 探测 AllCardsInBattle TMap 的内存结构（调试读取路径用） |
@@ -418,7 +434,8 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 | `--arena-test` | 不需要游戏：隐藏的主窗口 + 窗口消息，检查竞技场页的交互（切页、选卡、添加 / 编辑 / 删除区间、稀有度张数上限、快速评分、键盘输入与 Enter / Tab / Esc、全角数字、筛选、搜索、滚轮、导入合并 / 替换 / 坏文件、评分方案的新建 / 复制 / 改名 / 删除 / 切换 / 内置只读 / 记住当前方案 / 旧文件迁移）。在临时目录里读写，不碰本地的 `live` / `assets`；`build.cmd test` 里与 `--filter-selftest` 一起跑 |
 | `--overlay-test [截图.png]` | 在主显示器上用演示数据真实显示三个悬浮窗约 1 秒，模拟操作并逐项检查：默认布局、不遮挡中央、卡图、屏幕合成、拖标题移动、拖底边调高、最小高度、滚轮滚动、双击复位、拖动手牌条、点击卡牌弹出详情窗（位置、候选 / 返回 / 关闭、再点关闭）、不在对局只留状态条且关闭详情；游戏在运行时报告找到的游戏窗口。不读写 `overlay.ini` |
 | `--render-png <输出.png> [缩放] [detail\|overlay[:<分类号>]\|arena[-quick][:<搜索>]\|card:<卡牌id>[#段]]` | 离屏渲染演示数据为 PNG（默认 1 倍；`overlay` 渲染悬浮窗设置页，`:分类号`（从 0 起）选中左侧分类；`arena` 渲染竞技场页（演示评分，不读写本地评分文件），`arena-quick` 为快速评分模式，`:搜索` 先按卡名搜索；加 `detail` 同时打开卡牌详情层，`card:` 打开指定卡牌的详情，多段开发可用 `#段号`（从 0 起）指定看哪一段），检查界面美术用 |
-| `--diag-dump <类> <属性[,属性…]> [秒]` | 递归展开某类全部实例上的属性（数组 / 映射 / 结构体，卡牌对象显示 id + 内部名）；`?属性` 打印该 FField 的内部指针（找内层类型用）；带秒数时每 500ms 只打印变化。输出含对方隐藏信息，只用于本地研究（如 `--diag-dump BP_History_C BattleLog_Instigator,InstigatorToAffectedCardsMap`）。数组 / 映射默认只展开前 60 个元素，环境变量 `KARDSTIP_DUMP_MAX` 可调大 |
+| `--diag-dump <类> <属性[,属性…]> [秒]` | 递归展开某类全部实例上的属性（数组 / 映射 / 结构体，卡牌对象显示 id + 内部名）；`?属性` 打印该 FField 的内部指针（找内层类型用）；带秒数时每 500ms 只打印变化。输出含对方隐藏信息，只用于本地研究（如 `--diag-dump BP_History_C BattleLog_Instigator,InstigatorToAffectedCardsMap`）。数组 / 映射默认只展开前 60 个元素，环境变量 `KARDSTIP_DUMP_MAX` 可调大；嵌套默认展开 4 层，`KARDSTIP_DUMP_DEPTH` 可调大（看动作流的子动作要 8） |
+| `--diag-actions` | 本局动作流（`BP_OnlineMatch_C.AllMatchActions`），**过滤后**的结果，与对局记录的 `action` 事件同一份信息：每条动作一行，我方的子动作缩进列出（返回 0 读到 / 2 没有动作 / 1 读取失败） |
 | `--diag-spawner` | 衍生归因实测：生成者字段候选、带生成者的牌、`spawnCardChosen` 已写入的牌（只输出“set”，不输出值；对方隐藏牌不输出卡名）；`--diag-spawner <秒>` 持续观察，打印字段写入 / 清空和新出现的牌 |
 | `--diag-revealed` | 输出各牌区 isRevealed/cardSeen 计数，用于核对明牌语义 |
 | `--diag-enums <子串>` | 列出匹配的 UEnum |

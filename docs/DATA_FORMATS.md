@@ -241,8 +241,11 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 ### `matches/<开始时间>.jsonl`（`MatchRecorder`，`--no-record` 关闭）
 
 每行一个事件对象，以 `MatchRecorder::head` 写出的 `{"type":"…","t":<距开局秒数，两位小数>,"turn":N` 开头。事件类型：
-`header` / `turn` / `move` / `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `footer`，
+`header` / `turn` / `move` / `action`（动作流里的玩家操作）/ `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `footer`，
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。
+
+`header.schema`：1 = 没有 `action` 事件；2（现在）= 加了 `action` 事件、`attack.by` 多了 `action`、`gap.kind`
+（disconnect / action_index；schema 1 的 `gap` 没有 `kind`，都是断开）、`footer.actions`。
 
 ### `arena/<方案名>.json`（竞技场评分方案，`arena_save` / `arena_open_set`；导入 / 导出同一格式）
 

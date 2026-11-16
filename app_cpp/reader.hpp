@@ -253,6 +253,21 @@ struct BattleLogEntry {
     std::vector<int32_t> affected;   // 受影响的牌（新生成的牌 / 目标）
 };
 
+// 对局动作流（BP_OnlineMatch_C.AllMatchActions，见 MAINTENANCE.md“对局动作流”）：整局的玩家操作，按发生顺序。
+// 自己的操作带服务器结算出的子动作（抽牌 / 生成 / 攻击结果……）；对方的操作只有操作本身（出哪张、打谁）。
+// 原值含隐藏信息：动作参数里的两位卡牌代码可还原卡牌种类（对方开发选了哪张）、子动作的 cardType 可能是对方隐藏的牌，
+// 只能由 make_tracker_view 过滤后使用
+struct ActionKV { std::string name; int32_t value = -1; std::string text; };   // 数值在 value（-1 = 无），文字在 text
+struct MatchSubAction { std::string name; std::vector<ActionKV> values; };       // ZAction*
+struct MatchAction {
+    int32_t idx = 0;                 // 在 AllMatchActions 里的下标（从 0 起）
+    int32_t action_id = -1;          // 服务器序号（收到的动作 = 下标；本地发出的为 -1）
+    std::string type;                // 动作类型：完整名或缩写（PC / AC / ML / HT / CS，见 XActionNamesCompactToFull）
+    int32_t player = 0;              // 玩家 id
+    std::vector<ActionKV> data;      // 动作参数（键名多为 "0" "1" …，按类型解释）
+    std::vector<MatchSubAction> subs;
+};
+
 // 竞技场选牌界面（/Game/Maps/DraftDeck 的 BP_DraftDeckCreation_C，MAINTENANCE.md 第 7 节“选牌过程”）。
 // 本轮候选与已选的牌都是选牌时画面上就有的信息，与对局无关（不在对局时也读）
 struct DraftOption {
@@ -332,6 +347,8 @@ struct Snapshot {
     bool damage_supported = false;
     std::vector<BattleLogEntry> battle_log;   // 本局战斗日志（按条目序号升序）；只有 id
     bool battle_log_supported = false;
+    std::vector<MatchAction> actions;    // 本局动作流（原值，含隐藏信息）
+    bool actions_supported = false;
     DraftState draft;                    // 竞技场选牌界面（不在对局时也读；玩家看得到的信息）
     std::string error;         // 空 = 成功
 };
@@ -354,7 +371,7 @@ public:
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
         fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
-        hist_ = 0; hist_cache_.clear(); card_first_.clear();
+        hist_ = 0; hist_cache_.clear(); card_first_.clear(); om_ = 0; act_cache_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
         last_bc_scan_ = last_bc_resolve_ = -1000;
@@ -417,6 +434,7 @@ public:
             for (const Card& c : cards_) card_first_.emplace(c.card_id, fill_first ? -1 : frame_);
             read_history();
         }
+        read_actions();
         if (layout_.c_spawner < 0 && hist_) {
             std::map<int32_t, int> side_of;
             for (const Card& c : cards_) side_of.emplace(c.card_id, c.side);
@@ -441,6 +459,8 @@ public:
         s.spawner_prop = layout_.c_spawner >= 0 ? layout_.c_spawner_name : from_log ? "battlelog" : "";
         s.spawn_chosen_supported = layout_.c_spawn_chosen >= 0;
         s.battle_log_supported = hist_ && layout_.h_map >= 0;
+        s.actions_supported = om_ && layout_.om_all >= 0;
+        if (gs_) for (const auto& c : act_cache_) s.actions.push_back(c.a);
         if (gs_)
             for (const auto& [idx, h] : hist_cache_) {
                 if (h.type.empty()) continue;
@@ -1146,7 +1166,8 @@ public:
     std::string field_type(uint64_t f) {
         try { uint64_t fc = safe_u64(f + 0x08); return fc ? fname(u32(fc), u32(fc + 4)) : ""; } catch (...) { return ""; }
     }
-    std::string fstring_at(uint64_t a) {
+    std::string fstring_at(uint64_t a) { return "\"" + fstring_raw(a) + "\""; }   // 诊断输出用（带引号）
+    std::string fstring_raw(uint64_t a) {
         uint64_t sp = u64(a); int32_t n = i32(a + 8);
         std::string s;
         if (sp && n > 1 && n < 4096) {
@@ -1158,7 +1179,7 @@ public:
                 if (m > 0) WideCharToMultiByte(CP_UTF8, 0, ws.data(), (int)ws.size(), s.data(), m, nullptr, nullptr);
             }
         }
-        return "\"" + s + "\"";
+        return s;
     }
     static std::string short_name(const std::string& n) {   // 蓝图结构体字段名去掉 _数字_GUID 后缀
         size_t p = n.find('_');
@@ -1177,6 +1198,14 @@ public:
             char e[16] = {};
             int x = GetEnvironmentVariableA("KARDSTIP_DUMP_MAX", e, sizeof e) ? atoi(e) : 0;
             return x > 0 ? x : 60;
+        }();
+        return v;
+    }
+    static int dump_max_depth() {   // 嵌套展开层数（KARDSTIP_DUMP_DEPTH，默认 4）
+        static const int v = [] {
+            char e[16] = {};
+            int x = GetEnvironmentVariableA("KARDSTIP_DUMP_DEPTH", e, sizeof e) ? atoi(e) : 0;
+            return x > 0 ? x : 4;
         }();
         return v;
     }
@@ -1212,7 +1241,7 @@ public:
                 }
                 return cn + ":" + nm;
             }
-            if (depth > 4) return "...";
+            if (depth > dump_max_depth()) return "...";
             if (t == "StructProperty") {
                 uint64_t st = probe_struct_of(f);
                 if (!st) return "struct?";
@@ -2235,6 +2264,13 @@ private:
         int32_t h_logic = -1, h_log = -1, h_map = -1;
         int32_t le_size = 0, le_idx = -1, le_inst = -1, le_type = -1, le_owned = -1;   // F_BattleLog_Instigator_Entry
         int32_t ac_size = 0, ac_card = -1, ac_inst = -1;                // F_BattleLog_AffectedCard
+        // 动作流（BP_OnlineMatch_C.AllMatchActions：TArray<Action2>；action_data 与 sub_actions[].Values 的元素是同一种键值结构体）
+        uint64_t om_cls = 0;
+        bool om_tried = false;
+        int32_t om_logic = -1, om_all = -1;
+        int32_t ma_size = 0, ma_id = -1, ma_type = -1, ma_player = -1, ma_data = -1, ma_subs = -1;   // Action2
+        int32_t kv_size = 0, kv_name = -1, kv_value = -1, kv_text = -1;                              // 键值
+        int32_t sa_size = 0, sa_name = -1, sa_values = -1;                                           // SubAction
         std::vector<std::string> notes;
     };
     Layout layout_;
@@ -2398,7 +2434,7 @@ private:
         struct Cand { uint64_t logic, gs; int64_t score; };
         std::vector<Cand> cands;
         uint64_t gs_fallback = 0, newest_any = 0;
-        std::vector<uint64_t> hud_new, hist_new, draft_new, dcard_new, cam_new;
+        std::vector<uint64_t> hud_new, hist_new, om_new, draft_new, dcard_new, cam_new;
         bool have_classes = false;
         // 竞技场选牌界面的类只在进入选牌场景后加载，离开后可能被卸载：类对象不再是原名时重新找
         if (draft_cls_ && object_name(draft_cls_) != "BP_DraftDeckCreation_C") { draft_cls_ = 0; dl_.main = false; }
@@ -2409,10 +2445,11 @@ private:
             const std::string& cn = class_name_cached(u.cls);
             if (cn == "Class" || cn == "BlueprintGeneratedClass") {
                 have_classes = true;
-                if (cn == "BlueprintGeneratedClass" && (!layout_.hist_cls || !draft_cls_ || !dcard_cls_)) {
+                if (cn == "BlueprintGeneratedClass" && (!layout_.hist_cls || !layout_.om_cls || !draft_cls_ || !dcard_cls_)) {
                     std::string nm;
                     try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
                     if (nm == "BP_History_C" && !layout_.hist_cls) layout_.hist_cls = ptr;
+                    else if (nm == "BP_OnlineMatch_C" && !layout_.om_cls) layout_.om_cls = ptr;
                     else if (nm == "BP_DraftDeckCreation_C" && !draft_cls_) draft_cls_ = ptr;
                     else if (nm == "BP_DraftingCard_C" && !dcard_cls_) dcard_cls_ = ptr;
                 }
@@ -2434,6 +2471,12 @@ private:
                 std::string on;
                 try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
                 if (on.rfind("Default__", 0) != 0) hist_new.push_back(ptr);
+                return;
+            }
+            if (layout_.om_cls && u.cls == layout_.om_cls) {
+                std::string on;
+                try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                if (on.rfind("Default__", 0) != 0) om_new.push_back(ptr);
                 return;
             }
             if (cn == "WidgetBlueprintGeneratedClass") {
@@ -2486,6 +2529,12 @@ private:
         if (layout_.h_logic >= 0)
             for (uint64_t h : hist_new) if (safe_u64(h + layout_.h_logic) == logic_) hist = h;
         if (hist != hist_) { hist_ = hist; hist_cache_.clear(); card_first_.clear(); }
+        // 动作流：同样选 Logic 指向当前 Logic 的 BP_OnlineMatch_C
+        if (layout_.om_cls && !layout_.om_tried) resolve_actions(layout_);
+        uint64_t om = 0;
+        if (layout_.om_logic >= 0)
+            for (uint64_t h : om_new) if (safe_u64(h + layout_.om_logic) == logic_) om = h;
+        if (om != om_) { om_ = om; act_cache_.clear(); }
         // 内存里可能还留着上一局的 HUD 实例（GC 之前），全部保留，每帧选数值最近变化过的那个
         std::vector<HudCand> keep;
         for (uint64_t h : hud_new) {
@@ -2530,6 +2579,117 @@ private:
                           " log=" + std::to_string(L.h_log) + " map=" + std::to_string(L.h_map) +
                           " entry=" + std::to_string(L.le_size) + " affected=" + std::to_string(L.ac_size));
         if (!ok) L.h_map = -1;
+    }
+
+    // 动作流的反射布局：Action2 / SubAction 是原生结构体，键值结构体从数组的内层属性取
+    void resolve_actions(Layout& L) {
+        L.om_tried = true;
+        auto inner_struct = [&](uint64_t arr_field) -> uint64_t {
+            auto in = probe_inner_fields(arr_field, 1);
+            return in.empty() ? 0 : probe_struct_of(in[0]);
+        };
+        try {
+            L.om_logic = find_property(L.om_cls, "Logic").offset;
+            PropInfo all = find_property(L.om_cls, "AllMatchActions");
+            L.om_all = all.offset;
+            uint64_t act = all.field ? inner_struct(all.field) : 0;
+            uint64_t kv = 0, sa = 0;
+            if (act) {
+                L.ma_size = i32(act + 0x58);
+                for_each_property(act, [&](const std::string& nm, const PropInfo& p) {
+                    if (nm == "action_id") L.ma_id = p.offset;
+                    else if (nm == "action_type") L.ma_type = p.offset;
+                    else if (nm == "player_id") L.ma_player = p.offset;
+                    else if (nm == "action_data") { L.ma_data = p.offset; kv = inner_struct(p.field); }
+                    else if (nm == "sub_actions") { L.ma_subs = p.offset; sa = inner_struct(p.field); }
+                    return false;
+                });
+            }
+            if (sa) {
+                L.sa_size = i32(sa + 0x58);
+                for_each_property(sa, [&](const std::string& nm, const PropInfo& p) {
+                    if (nm == "Name") L.sa_name = p.offset;
+                    else if (nm == "Values") { L.sa_values = p.offset; if (!kv) kv = inner_struct(p.field); }
+                    return false;
+                });
+            }
+            if (kv) {
+                L.kv_size = i32(kv + 0x58);
+                for_each_property(kv, [&](const std::string& nm, const PropInfo& p) {
+                    if (nm == "Name") L.kv_name = p.offset;
+                    else if (nm == "Value") L.kv_value = p.offset;
+                    else if (nm == "Text") L.kv_text = p.offset;
+                    return false;
+                });
+            }
+        } catch (const ReaderError&) {}
+        const bool ok = L.om_logic >= 0 && L.om_all >= 0 && L.ma_size > 0 && L.ma_type >= 0 && L.ma_player >= 0 && L.ma_data >= 0
+                     && L.ma_subs >= 0 && L.kv_size > 0 && L.kv_name >= 0 && L.kv_value >= 0 && L.kv_text >= 0
+                     && L.sa_size > 0 && L.sa_name >= 0 && L.sa_values >= 0;
+        L.notes.push_back(std::string("BP_OnlineMatch_C actions: ") + (ok ? "ok" : "incomplete") +
+                          " all=" + std::to_string(L.om_all) + " action=" + std::to_string(L.ma_size) +
+                          " kv=" + std::to_string(L.kv_size) + " sub=" + std::to_string(L.sa_size));
+        if (!ok) L.om_all = -1;
+    }
+
+    // 动作流：整个数组一次读入；新元素、或参数 / 子动作数组变了的元素（自己的操作先进数组，服务器结算后才补上子动作）重新解析
+    struct ActCache { MatchAction a; uint64_t data_ptr = 0, subs_ptr = 0; int32_t data_n = -1, subs_n = -1; };
+    std::vector<ActCache> act_cache_;
+    void read_kvs(uint64_t ptr, int32_t n, std::vector<ActionKV>& out) {
+        out.clear();
+        const Layout& L = layout_;
+        if (!ptr || n <= 0 || n > 64) return;
+        std::vector<uint8_t> buf((size_t)n * L.kv_size);
+        if (!read(ptr, buf.data(), buf.size())) return;
+        for (int32_t k = 0; k < n; ++k) {
+            const uint64_t e = ptr + (uint64_t)k * L.kv_size;
+            ActionKV kv;
+            kv.name = fstring_raw(e + L.kv_name);
+            memcpy(&kv.value, &buf[(size_t)k * L.kv_size + L.kv_value], 4);
+            kv.text = fstring_raw(e + L.kv_text);
+            out.push_back(std::move(kv));
+        }
+    }
+    void read_actions() {
+        const Layout& L = layout_;
+        if (!om_ || L.om_all < 0) return;
+        try {
+            uint64_t data = u64(om_ + L.om_all); int32_t n = i32(om_ + L.om_all + 8);
+            if (!data || n <= 0 || n > 5000) return;
+            if ((size_t)n < act_cache_.size()) act_cache_.clear();       // 数组变短：被重置
+            std::vector<uint8_t> buf((size_t)n * L.ma_size);
+            if (!read(data, buf.data(), buf.size())) return;
+            act_cache_.resize((size_t)n);
+            for (int32_t k = 0; k < n; ++k) {
+                const uint8_t* e = buf.data() + (size_t)k * L.ma_size;
+                uint64_t dp, sp; int32_t dn, sn;
+                memcpy(&dp, e + L.ma_data, 8); memcpy(&dn, e + L.ma_data + 8, 4);
+                memcpy(&sp, e + L.ma_subs, 8); memcpy(&sn, e + L.ma_subs + 8, 4);
+                ActCache& c = act_cache_[(size_t)k];
+                if (c.data_ptr == dp && c.data_n == dn && c.subs_ptr == sp && c.subs_n == sn) continue;
+                MatchAction a;
+                a.idx = k;
+                if (L.ma_id >= 0) memcpy(&a.action_id, e + L.ma_id, 4);
+                memcpy(&a.player, e + L.ma_player, 4);
+                a.type = fstring_raw(data + (uint64_t)k * L.ma_size + L.ma_type);
+                read_kvs(dp, dn, a.data);
+                if (sp && sn > 0 && sn <= 512) {
+                    std::vector<uint8_t> sb((size_t)sn * L.sa_size);
+                    if (read(sp, sb.data(), sb.size()))
+                        for (int32_t j = 0; j < sn; ++j) {
+                            const uint64_t se = sp + (uint64_t)j * L.sa_size;
+                            MatchSubAction sa;
+                            sa.name = fstring_raw(se + L.sa_name);
+                            uint64_t vp; int32_t vn;
+                            memcpy(&vp, &sb[(size_t)j * L.sa_size + L.sa_values], 8);
+                            memcpy(&vn, &sb[(size_t)j * L.sa_size + L.sa_values + 8], 4);
+                            read_kvs(vp, vn, sa.values);
+                            a.subs.push_back(std::move(sa));
+                        }
+                }
+                c.a = std::move(a); c.data_ptr = dp; c.data_n = dn; c.subs_ptr = sp; c.subs_n = sn;
+            }
+        } catch (const ReaderError&) {}
     }
 
 public:
@@ -2829,6 +2989,7 @@ private:
 
     uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
     uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
+    uint64_t om_ = 0;                            // 当前局的 BP_OnlineMatch_C（动作流）
     std::map<int32_t, HistEntry> hist_cache_;    // 条目序号 → 类型 / 受影响的牌
     std::map<int32_t, int64_t> card_first_;      // 卡牌 id → 第一次出现在卡牌表的帧（-1 = 开始读日志时已存在）
     // 竞技场选牌界面（随 find_logic 的扫描一起找；不在对局时 find_logic 每帧都扫）

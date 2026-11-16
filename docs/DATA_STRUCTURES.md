@@ -101,6 +101,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `ui_kredits_mine`, `ui_kredits_enemy` | HUD 显示的费用（真值，但有 2~4 秒动画延迟） |
 | `damage` | 当前伤害队列（全部场上牌） |
 | `battle_log`, `battle_log_supported` | 本局战斗日志（`BattleLogEntry`，按序号升序）；`supported` = 找到当前局的 `BP_History_C` 且布局反射成功 |
+| `actions`, `actions_supported` | 本局动作流（`MatchAction{idx, action_id, type, player, data, subs}`，`data` / `subs[].values` 是 `ActionKV{name, value, text}`，子动作 `MatchSubAction{name, values}`），原值，**含隐藏信息**（动作参数里的两位卡牌代码、子动作里对方隐藏牌的 `cardType`）；`make_tracker_view` 过滤成 `TrackerView.actions` 后清空。`supported` = 找到当前局的 `BP_OnlineMatch_C` 且布局反射成功 |
 | `draft` | 竞技场选牌界面（`DraftState`，见下）。不在对局时也读；选牌界面上本来就看得到的信息，`make_tracker_view` 原样保留 |
 | `error` | 非空 = 本帧失败（`poll_loop` 在 `ReaderError` 时也会写这里） |
 
@@ -140,6 +141,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `visible_names` | 玩家看得到的 id → 卡名（双方公开区 + 我方全部） |
 | `opp_spawn_sig` | 对方公开区牌 id → `spawnCardChosen` 哈希 |
 | `opp_weather` | 对方手牌里的天气牌 id → 系别 `WX_*`（不含卡名 / 费用档） |
+| `actions` | 过滤后的动作流（`ViewAction`，`filter_actions`）：`type` 完整名（对方的缩写已展开）、`side`（0 我 / 1 对 / -1 未知，按玩家 id）、`turn`（本条及之前的 `XActionStartOfTurn` 条数）、`args`（按类型解释的参数：card / slot / target / attacker / selected / choice（只有我方）/ side / reason / winner_side / player，值为原文字；卡牌代码与计时键不带出）、`subs`（我方操作的子动作；本条 `cardID` 不是玩家看得到的牌时，`card*` 键里的 `card_…` 卡名与 `customName*` / `customJson` 清空） |
 
 ## 3. 卡牌数据（`.inc`，见 DATA_FORMATS.md 第 2 节）
 
@@ -209,6 +211,9 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 - 输出：`dir` 非空时写 `dir/<开始时间>.jsonl`；`capture` 非空时把每行追加到该 vector（自检用）。`enabled = false`（`--no-record`）不写。
 - 换局 / 去抖 / 调度 / 费用推算 / 反击推断的状态都是成员变量（`missing`、`votes`、`hq_*`、`attacked_*`、`inferred_turn` …），
   事件定义与排序规则见根目录 README“对局记录”。
+- 动作流：`act_out`（已输出的动作 idx → 签名，子动作补上后 revised 再输出）、`act_pre`（开始记录时已有的动作）、`act_gap`（已报过序号缺口的）、
+  `act_attack_seen`；攻击去重 `act_attacks` / `frame_attacks`：键 (回合, 攻击者)，值为一边记下、另一边还没认领的次数。
+  `action_attacks(v)` 在 `battle_events` 之前（动作流先认领攻击），`action_events(v)` 在牌区比对之后（卡名取最新的 `state`）。
 
 ## 6. 界面汇总（主窗口与悬浮窗共用）
 
