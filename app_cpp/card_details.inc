@@ -10494,3 +10494,4 @@ inline constexpr ImportId kImportIds[] = {
 {"card_unit_zero_a6m2_21", "nG"},
 };
 inline constexpr size_t kImportIdsCount = 1629;
+inline constexpr const char* kCardDataHash = "4222003b3f863759";

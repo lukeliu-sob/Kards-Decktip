@@ -316,6 +316,9 @@ inline bool map_card_zone(int side, int location, int& owner, int& zone) {
 struct Snapshot {
     std::string client;         // "official"/"steam"
     uint32_t    pid = 0;
+    std::string exe_digest;     // 游戏 EXE 的 SHA-256（游戏版本标识，对局记录 header 的 game_build）
+    std::string mode_raw;       // 对局模式候选字段的原值（每局读一次，MAINTENANCE.md“预备模式”）
+    int         game_mode = -1; // WBP_NUI_Playbar_C.SelectedGameMode（E_GameMode：1 训练 2 对战 3 竞技场 4 战役 6 战斗代码 8 锦标赛）；-1 未读到
     int         local_side = -1;   // 0=left 1=right -1=不在对局（ESideEnum 1/2/0）
     int         turn = -1;
     int         deck_left = -1, deck_right = -1;
@@ -371,6 +374,7 @@ public:
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
         fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
+        mode_key_ = 0; mode_raw_.clear();
         hist_ = 0; hist_cache_.clear(); card_first_.clear(); om_ = 0; act_cache_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
@@ -451,6 +455,13 @@ public:
         s.full_scan = (frame_ == last_logic_scan_);
         s.client = client_id_.empty() ? "?" : client_id_;
         s.pid = pid_;
+        s.exe_digest = digest_;
+        if (gs_ && gs_ != mode_key_) { mode_key_ = gs_; mode_raw_ = read_mode_raw(); }
+        if (gs_) {
+            s.mode_raw = mode_raw_;
+            const size_t mp = mode_raw_.find("SelectedGameMode=");
+            if (mp != std::string::npos && isdigit((unsigned char)mode_raw_[mp + 17])) s.game_mode = atoi(mode_raw_.c_str() + mp + 17);
+        }
         s.local_side = gs_ ? ((local_side_ == 1) ? 0 : (local_side_ == 2) ? 1 : -1) : -1;
         s.finished = finished_;
         s.turn = turn_; s.deck_left = deck_left_; s.deck_right = deck_right_;
@@ -1296,6 +1307,35 @@ public:
         } catch (...) { return "err"; }
         return t + "(" + std::to_string(size) + ")";
     }
+    // 对局模式候选字段（尚未确认取值，MAINTENANCE.md“预备模式”）：取各类第一个非默认实例的原值（dump_value 格式），
+    // 拼成“类.字段=值;…”。遍历全部对象，只在换局时调用一次
+    std::string read_mode_raw() {
+        static const char* const kCand[][2] = {{"KardsGameInstance2", "MatchType"}, {"WBP_NUI_Playbar_C", "SelectedGameMode"}};
+        std::string out;
+        for (const auto& c : kCand) {
+            std::string val;
+            try {
+                const uint64_t cls = find_class(c[0]);
+                const PropInfo p = cls ? find_property(cls, c[1]) : PropInfo{};
+                if (p.offset >= 0)
+                    for_each_object([&](int32_t, uint64_t ptr) {
+                        if (!val.empty()) return;
+                        UObjectHead u;
+                        if (!uobject(ptr, u) || !u.cls || !is_instance_of(ptr, cls, c[0])) return;
+                        std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                        if (on.rfind("Default__", 0) == 0) return;
+                        // 控件蓝图 WidgetTree 里的模板实例是从包加载的（RF_WasLoaded），值恒为默认；只取运行时创建的
+                        if (u.flags & 0x80000) return;
+                        val = dump_value(ptr + p.offset, p.field, 0);
+                        if (val.empty()) val = "\"\"";
+                    });
+            } catch (...) {}
+            if (val.size() > 120) val.resize(120);
+            if (!out.empty()) out += ";";
+            out += std::string(c[0]) + "." + c[1] + "=" + val;
+        }
+        return out;
+    }
     std::vector<std::string> diag_dump(const std::string& cls_name, const std::vector<std::string>& props) {
         std::vector<std::string> out;
         uint64_t cls = find_class(cls_name);
@@ -1329,7 +1369,17 @@ public:
             if (!uobject(ptr, u) || !u.cls || !is_instance_of(ptr, cls, cls_name.c_str())) return;
             std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
             if (on.rfind("Default__", 0) == 0) return;
-            out.push_back("#" + std::to_string(idx) + " " + on);
+            std::string head = "#" + std::to_string(idx) + " " + on;
+            {   // 对象标志与所属链（区分同类的多个实例，如菜单里残留的旧控件）
+                char fl[24]; snprintf(fl, sizeof fl, " flags=0x%x", u.flags); head += fl;
+                uint64_t o = u.outer;
+                for (int k = 0; o && k < 4; ++k) {
+                    UObjectHead uo; if (!uobject(o, uo)) break;
+                    try { head += (k ? " < " : " outer: ") + class_of(o) + " " + fname(uo.name_idx, uo.name_num); } catch (...) { break; }
+                    o = uo.outer;
+                }
+            }
+            out.push_back(head);
             for (const auto& [pn, p] : ps) out.push_back("  " + pn + " = " + dump_value(ptr + p.offset, p.field, 0));
         });
         return out;
@@ -2988,6 +3038,7 @@ private:
     }
 
     uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
+    uint64_t mode_key_ = 0; std::string mode_raw_;   // 对局模式原值（按局缓存，read_mode_raw）
     uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
     uint64_t om_ = 0;                            // 当前局的 BP_OnlineMatch_C（动作流）
     std::map<int32_t, HistEntry> hist_cache_;    // 条目序号 → 类型 / 受影响的牌

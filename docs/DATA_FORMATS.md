@@ -255,11 +255,21 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。对局记录页（`hist_parse`）读这些文件：列表信息取 `header` / `footer` / `action` 的 end_match，
 卡组取 `header` 与各事件里的卡牌（有 `opp_deck` 时对方卡组取它），详细记录按事件整理、按完整回合（`hist_round`：游戏回合 1、2 → 第 1 回合）分组；解析不了的行跳过，没有 `footer` 的也能打开。
 
-`header.schema`：1 = 没有 `action` 事件；2（现在）= 加了 `action` / `mulligan` 事件、`attack.by` 多了 `action`、`gap.kind`
+`header.schema`：1 = 没有 `action` 事件；2 = 加了 `action` / `mulligan` 事件、`attack.by` 多了 `action`、`gap.kind`
 （disconnect / action_index；schema 1 的 `gap` 没有 `kind`，都是断开）、`footer.actions`。
 之后（schema 不变）加了：`header.pid` / `header.match_key`（十六进制字符串，对局对象地址）——记牌器重启时 `MatchRecorder::try_resume`
-在最近 8 个文件里找同一进程、同一局、同一方的记录接着写（去掉非 finished 的 footer、截掉崩溃时写了一半的行，写 `gap` kind restart）；
+在最近 8 个文件里找同一进程、同一局、同一方的记录接着写（只接 footer 为 app_exit 或没有 footer、回合不超过当前回合的——
+游戏会复用对局对象地址（B-051）；截掉崩溃时写了一半的行，写 `gap` kind restart）；
 没有这两个字段的旧记录不会被接续。同一秒开始的两局文件名加 `-2`、`-3` 区分。
+重新同步（B-052）：`match_key` 不同时，只看最新一份同进程同一方的记录：`RESYNC_WINDOW_S` 秒内以 left_match / disconnected /
+next_match 结束、且记录里首次输出的 `action` 与新动作流同序号的（`act` / `side` / 卡牌 `id`）至少 `RESYNC_MIN_ACTIONS` 条全部一致，
+就接着写（`gap` kind resync）；`resync_tick` 在回放期每帧 `rebase` 重设比较基准、只补新动作，回合追上记录里的回合且回合与动作数
+连续 `RESYNC_QUIET` 帧不变（或满 `RESYNC_MAX` 帧）后照常记录。实测两份拆开的记录：战斗日志与动作流同序号的条目完全一致。
+重连后 `MatchTracker` / `DeckWatch` 按新对局重置，对局结束时的对方完整卡组取自重建后的局面（被转换掉的原卡可能缺）。
+3（现在）= 加了 `state` 事件（回合开始的可见局面快照，`MatchRecorder::state_event`，回合切换后至少 `STATE_SETTLE` 帧、且行动方费用估算已按界面值校正（最多等 `STATE_MAX` 帧）才写出）与
+`header.game_build`（`Snapshot.exe_digest` 前 16 位）/ `header.card_data`（`kCardDataHash`：`gen_data_inc.py` 对详情 / 改名 / 衍生 /
+转换 / reserved / 单位池几份 json 规范化后取 SHA-256 前 16 位，与换行符无关）/ `header.mode`（`selected` 取 `Snapshot.game_mode`，`name` 由 `MatchRecorder::game_mode_key` 按编号与 `reserve` 给出；`reserve` 取 `MatchTracker::reserve_mode`；
+`raw` 取 `Snapshot.mode_raw`：`Reader::read_mode_raw` 每局读一次候选字段的原值，格式“类.字段=值;…”，见 MAINTENANCE.md“预备模式”）。
 
 ### `arena/<方案名>.json`（竞技场评分方案，`arena_save` / `arena_open_set`；导入 / 导出同一格式）
 

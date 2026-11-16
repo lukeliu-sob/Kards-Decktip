@@ -436,7 +436,13 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 - 记牌器（`MatchTracker.reserve_mode`）：我方开局牌（id < 1000，含总部）里出现 reserved 的牌即判定为预备模式
   （标准模式的卡组不能带 reserved 牌），本局保持，换局重判；`g_reserve_mode` 为真时 `gen_cands` 并入 `rcands`
   （界面标注“预备”，`snapshot.json` 输出 `reserve_mode`）。我方卡组没有 reserved 牌时按规则池显示。
-- 模式字段候选（尚未确认取值）：`KardsGameInstance2.MatchType`（菜单里为空）、`WBP_NUI_Playbar_C.SelectedGameMode`。
+- 对局模式：`WBP_NUI_Playbar_C.SelectedGameMode`（ByteProperty，枚举 `E_GameMode`，UserDefinedEnum，0–8，打包后只剩
+  `NewEnumeratorN`，显示名是 FText）。2026-11-16 在主菜单逐个点选实测：1 训练（人机）、2 对战（天梯 / 经典在对战里切换，
+  经典 = 预备模式，按 `reserve_mode` 区分）、3 竞技场、4 战役、6 战斗代码（好友对战；点按钮只弹输入框，建房 / 进房后才变成 6）、8 锦标赛；0 / 5 / 7 未见。
+  **有两个实例**：控件蓝图 `WBP_NUI_BaseLayout_C` 的 WidgetTree 里的模板（从包加载，`RF_WasLoaded` 0x80000，值恒为 2）和
+  游戏实例下真正的界面（outer 链 `WidgetTree < WBP_NUI_BaseLayout_C_… < BP_KardsGameInstance_C_…`）；`Reader::read_mode_raw`
+  跳过带 `RF_WasLoaded` 的。`--diag-dump` 会打印每个实例的标志与 outer 链。`KardsGameInstance2.MatchType` 对局中也为空，没用。
+  对局记录 header：`mode.selected` / `mode.name`（`MatchRecorder::game_mode_key`）/ `mode.raw`。
 - `BP_Logic_C.LoadAllStaticCards` 有一套服务器开关的热修机制：配置 `use_bal_edits` 为真且存在 `<卡名>_bal` 类时，
   静态卡改用该类生成（再把 `Name` / `cardSet` 设回本体，玩家看不到区别）。2026-11 的客户端里没有任何 `_bal` 卡牌类
   （旧卡名表里的 166 个 `_bal` id 是早期版本的），这条分支不生效。将来若再出现 `_bal` 类，`--dump-card-data`

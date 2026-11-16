@@ -7,6 +7,7 @@
 运行时（KardsTip.exe）是纯 C++，仅依赖本目录 assets/。
 """
 
+import hashlib
 import json
 import os
 import re
@@ -237,6 +238,10 @@ def gen_details() -> None:
         L.append('{"", ""},')
     L.append("};")
     L.append("inline constexpr size_t kImportIdsCount = %d;" % len(imp))
+    # 卡牌数据版本（对局记录 header 的 card_data）：影响对局规则的数据（详情 / 改名 / 衍生 / 转换 / reserved / 单位池）
+    # 规范化 JSON 的 SHA-256 前 16 位；不依赖文件换行符，本地与 CI 一致
+    canon = json.dumps([details, aliases, gens, conv, reserved, pool], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    L.append('inline constexpr const char* kCardDataHash = "%s";' % hashlib.sha256(canon.encode("utf-8")).hexdigest()[:16])
     with open(DST_DETAILS, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     print("details:", len(details), "generators:", len(gens), "->", DST_DETAILS)

@@ -328,10 +328,18 @@ Kards-Decktip/
 - **对局记录**（默认开启，`--no-record` 关闭）：每局写一个 `live/matches/<开始时间>.jsonl`，
   每行一个 JSON 事件，逐帧 flush（程序或游戏崩溃也只丢最后一帧）。记牌器崩溃或被关掉后重开、游戏还在同一局时，
   接着写原来那一局的文件（按 `header` 里的游戏进程号 `pid` 与对局标识 `match_key` 认；“记牌器关闭”的 footer 会去掉，
-  写一条 `gap`（`kind: restart`）标出中断），不另起一个文件；同一局已正常结束的不再改动。游戏本身重启后无法认出是同一局。由 `MatchRecorder` 逐帧比较**已过滤**的视图生成，
+  写一条 `gap`（`kind: restart`）标出中断），不另起一个文件；同一局已正常结束的不再改动。游戏会复用对局标识，
+  所以已结束、离开过或换过局的记录不会被接续（同标识的新一局另起文件）。对局中游戏重连、重新同步时（游戏换一个新的对局对象，
+  从动作流快速回放重建局面），也接着写原文件：最新一份记录刚以离开 / 断开 / 换局结束（2 分钟内），且其中的动作与新动作流
+  同序号的至少 10 条完全一致，就去掉那条 footer、写 `gap`（`kind: resync`），回放追上原来的回合之前只补动作流里新出现的动作，
+  不记重建局面时的牌区变化。游戏本身重启后无法认出是同一局。由 `MatchRecorder` 逐帧比较**已过滤**的视图生成，
   信息范围与界面相同：
-  - `header`：`schema`（现为 2：加了 `action` 事件）、客户端、开始时间 `start` / `start_unix_ms`、游戏进程号 `pid` 与对局标识
-    `match_key`（记牌器重启后据此接着写同一局）、我方左 / 右、接入回合（中途接入 > 1）、先手方 `first`、双方国家 `me_faction` / `opp_faction`
+  - `header`：`schema`（现为 3：加了 `state` 事件与下面三个版本 / 模式字段）、客户端、开始时间 `start` / `start_unix_ms`、游戏进程号 `pid` 与对局标识
+    `match_key`（记牌器重启后据此接着写同一局）、游戏版本 `game_build`（游戏 EXE 的 SHA-256 前 16 位）、
+    卡牌数据版本 `card_data`（记牌器内置卡牌数据的哈希，数值 / 衍生规则变了就会变）、对局模式 `mode`
+    （`selected`：主菜单选中的模式编号；`name`：training 训练 / standard 对战·标准 / classic 对战·经典 / arena 竞技场 /
+    campaign 战役 / battle_code 战斗代码（好友对战）/ tournament 锦标赛，其他编号为 null；`reserve`：是否预备模式（经典）；
+    `raw`：模式字段原值）、我方左 / 右、接入回合（中途接入 > 1）、先手方 `first`、双方国家 `me_faction` / `opp_faction`
     （主国 + 盟国）、双方总部、我方手牌与牌库（按卡名汇总）、对方张数与公开区。
   - `turn`：回合变化，`active`（me / opp，取自 `IsLocalClientTurn`），附双方手牌 / 牌库张数。
     `turn` 按双方各自的回合计数（第 1 回合是先手方的）。回合号变化那一帧里的动作记到上一回合。
@@ -390,7 +398,7 @@ Kards-Decktip/
     断开期间的变化在之后作为普通事件补出；断开超过 60 秒或回来已是另一局才写 `footer`（`reason: disconnected`））/
     action_index（游戏收到的动作序号 `action_id` 与它在动作流里的位置 `idx` 对不上，说明中间缺了动作）/
     restart（记牌器重启后接着记同一局，`seconds` 为中断时长；中断期间的操作由动作流补出、带 `pre_attach`，
-    其余变化不补，回合变化照常补 `turn`）。
+    其余变化不补，回合变化照常补 `turn`）/ resync（游戏重连后重新同步，接着记同一局，`seconds` 为中断时长）。
   - `kredits`：费用变化（我方 / 对方各自），`est` 为剩余费用、`slots` 为估算的费用槽、`ui` 为游戏界面显示的值。
     界面值是真值（含加费效果），但回合开始时有 2~4 秒的补满动画（界面停在 0 或上回合剩下的费用上），
     所以 `est` 用规则推算补上这段延迟；界面值离开切换时的数值（或 10 秒后）且连续两帧不变，再用它校正 `est`。
@@ -403,6 +411,11 @@ Kards-Decktip/
   - `stats`：场上单位攻防变化（`maxAttack` / `maxDefense`，即卡面攻防上限，随增益 / 减益变化；受伤不会改变它）。
   - `reveal`：对方明牌（情报 / 揭示），`where` 为 hand / deck。
   - `opp_hidden`：对方手牌 / 牌库张数变化（对方抽牌、洗回只体现在这里）。
+  - `state`：回合开始的可见局面快照，每回合一条（回合切换 2～5 秒后、回合开始抽牌与费用补满动画之后写；中途接入 / 重启接续时当前回合也补一条；
+    还没写就又换了回合的那一回合没有）。`active`；`me`：`hand`（`id` / `card` / `zh` / `cost` 当前费用）、`hq` / `frontline`
+    （`id` / `card` / `zh` / `slot` / `atk` / `def` 卡面攻防上限 / `hp` 最近一次受伤或治疗后的血量，没受过伤为 null；`hq` 含总部卡本身）、
+    `deck_count`、`discard_count`、`hq_hp`、`kredits`（`est` / `slots` / `ui`，同 `kredits` 事件）；`opp`：同上，手牌只有
+    认得的 `hand_known` 与张数 `hand_count`。每条自成一体，分析时不必回放事件重建局面；信息范围与其他事件相同。
   - `opp_generated`：对方局内生成、进入隐藏区的牌及来源归因（与 snapshot.json 的 `opponent_generated` 同源），
     归因变化时以 `update: true` 再记一次。
   - `opp_deck`：对方完整开局卡组，`cards`（`[{card, zh, count}]`，不含总部与局内生成的牌）、`total`。只在游戏结算对局

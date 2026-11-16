@@ -2864,6 +2864,47 @@ struct MatchRecorder {
         return m;
     }
 
+    // 回合开始的可见局面快照（state 事件）：回合切换后至少 STATE_SETTLE 帧（约 2 秒，回合开始抽牌之后）、且行动方费用补满动画
+    // 结束（估算已按界面值校正；最多等 STATE_MAX 帧 ≈ 5 秒）时写一条，
+    // 每条自成一体，分析 / 训练时不必回放事件重建局面。信息范围同其他事件（对方只有公开区、认得的手牌与张数）
+    static const int STATE_SETTLE = 8, STATE_MAX = 20;
+    int state_pending = -1, state_wait = 0;    // 待写快照的回合（-1 无）/ 已等的帧数
+    void state_event(const TrackerView& v, int t) {
+        const Snapshot& s = v.s;
+        auto num = [](int x) { return x >= 0 ? std::to_string(x) : std::string("null"); };
+        auto list = [&](int side, int loc, bool unit) {
+            std::string r = "[";
+            for (const auto& [id, c] : state) {
+                if (c.side != side || c.loc != loc) continue;
+                if (side == 1 && loc == LOC_HAND && c.name.empty()) continue;
+                if (r.size() > 1) r += ",";
+                r += "{\"id\":" + std::to_string(id) + ",\"card\":" + qs(c.name) + ",\"zh\":" + qs(zh_of(c.name));
+                if (unit) {
+                    auto hp = hp_now.find(id);
+                    r += ",\"slot\":" + num(c.slot) + ",\"atk\":" + num(c.atk) + ",\"def\":" + num(c.def)
+                         + ",\"hp\":" + (hp != hp_now.end() ? std::to_string(hp->second) : std::string("null"));
+                } else if (side == 0) r += ",\"cost\":" + num(c.cost);
+                r += "}";
+            }
+            return r + "]";
+        };
+        auto count = [&](int side, int loc) { int n = 0; for (const auto& [id, c] : state) n += c.side == side && c.loc == loc; return n; };
+        auto kr = [&](int k, int ui) {
+            return "{\"est\":" + num(kr_est[k]) + ",\"slots\":" + num(kr_slots[k]) + ",\"ui\":" + num(ui) + "}";
+        };
+        std::string act = s.local_turn >= 0 ? (s.local_turn ? "me" : "opp") : active_of(t);
+        emit(head("state", t) + ",\"active\":" + qs(act)
+             + ",\"me\":{\"hand\":" + list(0, LOC_HAND, false) + ",\"hq\":" + list(0, LOC_HQ, true)
+             + ",\"frontline\":" + list(0, LOC_FRONT, true) + ",\"deck_count\":" + std::to_string(count(0, LOC_DECK))
+             + ",\"discard_count\":" + std::to_string(count(0, LOC_GRAVE)) + ",\"hq_hp\":" + hq_exact(mine_lr)
+             + ",\"kredits\":" + kr(0, s.ui_kredits_mine) + "}"
+             + ",\"opp\":{\"hand_known\":" + list(1, LOC_HAND, false) + ",\"hq\":" + list(1, LOC_HQ, true)
+             + ",\"frontline\":" + list(1, LOC_FRONT, true) + ",\"hand_count\":" + std::to_string(v.opp_hand_count)
+             + ",\"deck_count\":" + std::to_string(v.opp_deck_count)
+             + ",\"discard_count\":" + std::to_string(count(1, LOC_GRAVE)) + ",\"hq_hp\":" + hq_exact(1 - mine_lr)
+             + ",\"kredits\":" + kr(1, s.ui_kredits_enemy) + "}}");
+    }
+
     std::string origin_of(const MatchTracker& tr, int side, int32_t id) const {
         if (side == 1) return ORIGIN_NAMES[tr.origin_of(id)];
         return id_generated(id) ? "generated" : "deck";
@@ -2873,6 +2914,19 @@ struct MatchRecorder {
     // header 里记下游戏进程号与对局对象地址（match_key）；记牌器崩溃 / 关闭后重开、游戏还在同一局时，
     // 找到这一局的记录文件接着写，不另起一个文件。只认自己写的格式（一行一个紧凑 JSON 对象），所以按键名直接取值
     static constexpr const char* RESUMED = "\x01resumed";   // act_out / log_seen：重启前已写过的条目
+    // 对局模式名（header 的 mode.name）：E_GameMode 取值 2026-11-16 在主菜单逐个点选、开局实测；对战里的经典 / 标准按卡组是否带
+    // reserved 牌区分（经典 = 预备模式）。战斗代码（好友对战）点按钮只弹输入框，建房 / 进房后才是 6。0 / 5 / 7 未见，不给名字
+    static std::string game_mode_key(int m, bool reserve) {
+        switch (m) {
+        case 1: return "training";
+        case 2: return reserve ? "classic" : "standard";
+        case 3: return "arena";
+        case 4: return "campaign";
+        case 6: return "battle_code";
+        case 8: return "tournament";
+        default: return "";
+        }
+    }
     static std::string key_hex(uint64_t k) { char b[24]; snprintf(b, sizeof b, "%llx", (unsigned long long)k); return b; }
     static std::string jl_field(const std::string& ln, const char* key) {
         const std::string k = std::string("\"") + key + "\":";
@@ -2883,7 +2937,9 @@ struct MatchRecorder {
         size_t e = ln.find_first_of(",}]", p);
         return ln.substr(p, e == std::string::npos ? std::string::npos : e - p);
     }
-    // 0 = 没有可接续的记录；1 = 已打开原文件接着写（状态已恢复）；2 = 这一局已经记完（有对局结束的 footer）
+    // 0 = 没有可接续的记录；1 = 已打开原文件接着写（状态已恢复）。
+    // 游戏会复用对局对象的地址（实测连续几局 match_key 相同），所以只认记牌器关闭 / 崩溃时留下的记录（footer 为 app_exit 或没有
+    // footer），且记录里的回合不超过当前回合；对局结束 / 离开 / 换局 / 断开过的记录不可能是还在进行的这一局
     int try_resume(const TrackerView& v) {
         const Snapshot& s = v.s;
         if (dir.empty() || !s.match_key || !s.pid) return 0;
@@ -2896,8 +2952,8 @@ struct MatchRecorder {
         std::sort(names.rbegin(), names.rend());                     // 文件名是开局时间：新的在前
         if (names.size() > 8) names.resize(8);
         const std::string want_key = key_hex(s.match_key), want_side = v.mine == 0 ? "left" : "right";
-        for (const auto& nm : names) {
-            const std::wstring path = dir + L"\\" + nm;
+        for (size_t fi = 0; fi < names.size(); ++fi) {
+            const std::wstring path = dir + L"\\" + names[fi];
             std::string body;
             {
                 std::ifstream in(path, std::ios::binary);
@@ -2905,8 +2961,20 @@ struct MatchRecorder {
                 std::ostringstream ss; ss << in.rdbuf(); body = ss.str();
             }
             const std::string first = body.substr(0, body.find('\n'));
-            if (jl_field(first, "type") != "header" || jl_field(first, "match_key") != want_key
-                || jl_field(first, "pid") != std::to_string(s.pid) || jl_field(first, "local_side") != want_side) continue;
+            if (jl_field(first, "type") != "header" || jl_field(first, "pid") != std::to_string(s.pid)
+                || jl_field(first, "local_side") != want_side) continue;
+            // 重新同步（B-052）：游戏重连后换了新的对局对象（地址变了），从动作流快速回放重建局面。只看最新的一份记录：
+            // 刚以 离开 / 断开 / 换局 结束（RESYNC_WINDOW_S 秒内）、且记录里的动作与新动作流同序号的完全一致
+            bool resync = false;
+            if (jl_field(first, "match_key") != want_key) {
+                if (fi != 0) continue;
+                WIN32_FILE_ATTRIBUTE_DATA fa;
+                if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa)) continue;
+                FILETIME now; GetSystemTimeAsFileTime(&now);
+                const auto ft = [](const FILETIME& f) { return ((long long)f.dwHighDateTime << 32) | f.dwLowDateTime; };
+                if (ft(now) - ft(fa.ftLastWriteTime) > RESYNC_WINDOW_S * 10000000LL) continue;
+                resync = true;
+            }
             // 崩溃时可能写了半行：截到最后一个换行；最后一行是 footer 时去掉（对局结束的除外）
             if (!body.empty() && body.back() != '\n') body.resize(body.rfind('\n') == std::string::npos ? 0 : body.rfind('\n') + 1);
             std::vector<std::string> lines;
@@ -2918,9 +2986,38 @@ struct MatchRecorder {
                 if (!ln.empty()) lines.push_back(ln);
             }
             if (lines.empty()) continue;
-            if (jl_field(lines.back(), "type") == "footer") {
-                if (jl_field(lines.back(), "reason") == "finished") return 2;
+            int file_turn = -1;
+            if (resync) {
+                const std::string why = jl_field(lines.back(), "type") == "footer" ? jl_field(lines.back(), "reason") : "";
+                if (why != "left_match" && why != "disconnected" && why != "next_match") return 0;
                 lines.pop_back();
+                // 动作流前缀：记录里每条动作（首次输出的那条）的类型与行动方，要与新动作流同序号的一致
+                int compared = 0;
+                std::map<int, const ViewAction*> by_idx;
+                for (const auto& a : v.actions) by_idx[a.idx] = &a;
+                for (const auto& ln : lines) {
+                    if (jl_field(ln, "type") != "action" || ln.find("\"revised\":true") != std::string::npos) continue;
+                    auto it = by_idx.find(atoi(jl_field(ln, "idx").c_str()));
+                    if (it == by_idx.end()) continue;
+                    const ViewAction& a = *it->second;
+                    const char* sh = act_short(a.type);
+                    const std::string side = a.side == 0 ? "me" : a.side == 1 ? "opp" : "null";
+                    std::string card_id;
+                    for (const auto& [kk, x] : a.args) if (kk == "card" || kk == "attacker") { card_id = x; break; }
+                    if (jl_field(ln, "act") != (sh ? sh : a.type) || jl_field(ln, "side") != side
+                        || (all_digits(card_id) && atoi(card_id.c_str()) > 0 && jl_field(ln, "id") != card_id)) return 0;
+                    ++compared;
+                }
+                if (compared < RESYNC_MIN_ACTIONS) return 0;     // 新开的一局开头只有几条（开局 / 回合开始），不会误认
+                file_turn = atoi(jl_field(first, "joined_turn").c_str());
+                for (const auto& ln : lines) if (jl_field(ln, "type") == "turn") file_turn = std::max(file_turn, atoi(jl_field(ln, "turn").c_str()));
+            } else {
+                if (jl_field(lines.back(), "type") == "footer") {
+                    if (jl_field(lines.back(), "reason") != "app_exit") return 0;   // 最近一份同地址的记录已经结束：这是新的一局
+                    lines.pop_back();
+                }
+                for (const auto& ln : lines) if (jl_field(ln, "type") == "turn") file_turn = std::max(file_turn, atoi(jl_field(ln, "turn").c_str()));
+                if (s.turn >= 0 && file_turn > s.turn) return 0;           // 回合不会倒退
             }
             // 恢复：时间基准、已写过的动作 / 日志条目 / 调度 / 对方卡组、总部累计伤害、最后的回合
             const long long st0 = _atoi64(jl_field(first, "start_unix_ms").c_str());
@@ -2950,11 +3047,50 @@ struct MatchRecorder {
             file.open(path, std::ios::binary | std::ios::app);
             if (!file.is_open()) return 0;
             if (lt >= 0) last_turn = lt;                               // 中断期间换了回合：下一帧照常补 turn 事件
+            if (resync && file_turn >= 0) last_turn = file_turn;
             char b[32]; snprintf(b, sizeof b, "%.2f", std::max(0.0, (unix_ms() - start_ms) / 1000.0 - last_t));
-            emit(head("gap", s.turn) + ",\"kind\":\"restart\",\"seconds\":" + b + "}");
+            emit(head("gap", s.turn) + ",\"kind\":\"" + (resync ? "resync" : "restart") + "\",\"seconds\":" + b + "}");
+            if (resync) { resync_turn = std::max(file_turn, 0); resync_quiet = resync_frames = 0; resync_prev_turn = -1; resync_prev_acts = 0; }
             return 1;
         }
         return 0;
+    }
+    // 重新同步的回放期（B-052）：游戏从动作流快速回放、重建局面，期间牌区逐帧剧烈变化，不能当成真实事件记。
+    // 回放追上原来的回合、且回合与动作数连续 RESYNC_QUIET 帧不变（或等满 RESYNC_MAX 帧）之前，只补动作流里新出现的动作，
+    // 其余每帧重设比较基准；之后照常记录
+    static const int RESYNC_WINDOW_S = 120, RESYNC_QUIET = 4, RESYNC_MAX = 60, RESYNC_MIN_ACTIONS = 10;
+    int resync_turn = -1, resync_quiet = 0, resync_frames = 0, resync_prev_turn = -1;
+    size_t resync_prev_acts = 0;
+    void rebase(const TrackerView& v, const MatchTracker& tr) {
+        const Snapshot& s = v.s;
+        state = visible(v, tr); missing.clear();
+        opp_hand = (int)v.opp_hand_count; opp_deck = v.opp_deck_count;
+        for (int k = 0; k < 2; ++k) {
+            prev_hq[k] = s.hq_damaged_turn[k]; prev_fatigue[k] = s.fatigue[k];
+            destroyed_seen[k] = std::set<int32_t>(s.destroyed[k].begin(), s.destroyed[k].end());
+            kr_slots[k] = slots_for(k, s.turn, v); kr_est[k] = -1; kr_unc[k] = false;
+            ui_last[k] = -2; ui_stable[k] = 0; ui_at_edge[k] = -2;
+        }
+        for (const auto& e : s.damage) { int64_t tb; memcpy(&tb, &e.time, 8); dmg_seen.insert({e.id, tb}); }
+        for (const auto& kc : v.opp_hand_revealed) revealed_out.insert(kc.id);
+        for (const auto& kc : v.opp_deck_revealed) revealed_out.insert(kc.id);
+        for (const auto& [id, st2] : state) if (st2.side == 1 && !st2.name.empty()) opp_named_hidden.insert(id);
+        for (const auto& h : tr.gen_hints)
+            gen_out[h.id] = h.src + "|" + h.name + "|" + (h.exact ? "1" : "0") + "|" + std::to_string(h.wx);
+        prev_op = s.op_kredits_spent;
+        attacked_turn.clear(); inferred_turn.clear(); state_pending = -1;
+    }
+    bool resync_tick(const TrackerView& v, const MatchTracker& tr) {
+        if (resync_turn < 0) return false;
+        const Snapshot& s = v.s;
+        action_events(v);                          // 动作按序号去重：只有断开期间真正发生的新动作会输出
+        const bool same = s.turn == resync_prev_turn && v.actions.size() == resync_prev_acts;
+        resync_quiet = same ? resync_quiet + 1 : 0;
+        resync_prev_turn = s.turn; resync_prev_acts = v.actions.size();
+        rebase(v, tr);
+        if ((s.turn >= resync_turn && resync_quiet >= RESYNC_QUIET) || ++resync_frames >= RESYNC_MAX) resync_turn = -1;
+        if (file.is_open()) file.flush();
+        return true;
     }
 
     void begin(const TrackerView& v, const MatchTracker& tr) {
@@ -2974,6 +3110,8 @@ struct MatchRecorder {
         act_out.clear(); act_wait.clear(); act_pre.clear(); act_started = false; act_gap.clear(); act_attack_seen.clear();
         opp_deck_out = false;
         act_attacks.clear(); frame_attacks.clear();
+        state_pending = s.turn >= 1 && !s.finished ? s.turn : -1; state_wait = 0;   // 中途接入 / 重启接续：当前回合也补一条局面快照
+        resync_turn = -1;
         for (const auto& e : s.damage) { int64_t tb; memcpy(&tb, &e.time, 8); dmg_seen.insert({e.id, tb}); }   // 接入前的不补记
         if (s.turn >= 1) {
             for (int k = 0; k < 2; ++k) kr_slots[k] = slots_for(k, s.turn, v);
@@ -2984,9 +3122,7 @@ struct MatchRecorder {
             destroyed_seen[k] = std::set<int32_t>(s.destroyed[k].begin(), s.destroyed[k].end());
         }
         opp_hand = (int)v.opp_hand_count; opp_deck = v.opp_deck_count;
-        const int rs = try_resume(v);                 // 记牌器重启：同一局接着写原文件
-        if (rs == 2) { open = false; closed = true; return; }
-        const bool resumed = rs == 1;
+        const bool resumed = try_resume(v) == 1;      // 记牌器重启：同一局接着写原文件
         SYSTEMTIME st; GetLocalTime(&st);
         char stamp[32], iso[32];
         snprintf(stamp, sizeof stamp, "%04d%02d%02d-%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
@@ -3001,9 +3137,13 @@ struct MatchRecorder {
         state = visible(v, tr);
         if (!resumed) {
         std::ostringstream o;
-        o << "{\"type\":\"header\",\"schema\":2,\"client\":" << qs(s.client) << ",\"start\":\"" << iso
+        o << "{\"type\":\"header\",\"schema\":3,\"client\":" << qs(s.client) << ",\"start\":\"" << iso
           << "\",\"start_unix_ms\":" << start_ms << ",\"pid\":" << s.pid << ",\"match_key\":\"" << key_hex(s.match_key)
-          << "\",\"local_side\":\"" << (v.mine == 0 ? "left" : "right")
+          << "\",\"game_build\":" << qs(s.exe_digest.substr(0, 16)) << ",\"card_data\":" << qs(kCardDataHash)
+          << ",\"mode\":{\"selected\":" << (s.game_mode >= 0 ? std::to_string(s.game_mode) : "null")
+          << ",\"name\":" << qs(game_mode_key(s.game_mode, tr.reserve_mode))
+          << ",\"reserve\":" << (tr.reserve_mode ? "true" : "false") << ",\"raw\":" << qs(s.mode_raw) << "}"
+          << ",\"local_side\":\"" << (v.mine == 0 ? "left" : "right")
           << "\",\"joined_turn\":" << s.turn
           << ",\"first\":" << qs(s.starting_side == v.mine + 1 ? "me" : s.starting_side == v.opp + 1 ? "opp" : "")
           << ",\"me_faction\":{\"main\":" << qs(faction_key(s.main_faction[v.mine])) << ",\"ally\":"
@@ -3506,11 +3646,12 @@ struct MatchRecorder {
         if (!v.in_match) { finish("left_match", &tr); closed = false; key = 0; return; }
         if (!s.stable) return;                                     // 读数不一致的帧不记
         bool new_key = s.match_key && s.match_key != key;
-        bool turn_back = open && s.turn >= 0 && last_turn >= 0 && s.turn < last_turn;
+        bool turn_back = open && resync_turn < 0 && s.turn >= 0 && last_turn >= 0 && s.turn < last_turn;   // 重新同步的回放期回合会从小数起
         if (new_key || turn_back) { finish("next_match", &tr); closed = false; }
         if (closed) return;
         if (!open) { if (s.finished) { closed = true; key = s.match_key; return; } begin(v, tr); return; }
         ++frames;
+        if (resync_tick(v, tr)) return;
         // 回合交界（与 MatchTracker 同规则）：回合号变化那一帧里的事件多半是上一回合最后的动作，
         // 记到上一回合，turn 事件放在本帧所有事件之后；例外是 id 表明正是新回合生成的牌
         const int turn = s.turn;
@@ -3706,9 +3847,20 @@ struct MatchRecorder {
             frames_since_edge = 0;
             attacked_turn.clear();
             inferred_turn.clear();
+            state_pending = turn; state_wait = 0;
         }
         mulligan_tick(v);
         kredit_lines(v, turn);
+        if (state_pending >= 0) {      // 局面快照：再等行动方费用补满动画结束、估算已按界面值校正（最多 STATE_MAX 帧）
+            ++state_wait;
+            const int a = active_side(turn);
+            const int ui = a == 0 ? s.ui_kredits_mine : a == 1 ? s.ui_kredits_enemy : -1;
+            const bool kr_ready = a < 0 || ui < 0 || (ui_stable[a] >= 1 && ui != ui_at_edge[a]);
+            if (state_wait >= STATE_SETTLE && (kr_ready || state_wait >= STATE_MAX)) {
+                if (state_pending == turn && !s.finished) state_event(v, turn);
+                state_pending = -1;
+            }
+        }
         if (!opp_deck_out && !v.opp_decklist.empty()) {   // 对局结束后游戏公开的对方完整卡组（footer 之前）
             std::ostringstream o;
             int total = 0;
@@ -9750,6 +9902,8 @@ static HistMatch hist_parse(const std::string& content) {
             const double gs = num(r, "seconds", 0);
             push(HE_OTHER, "", (gs >= 1 ? L"记牌器中断了约 " + hist_duration(gs) : std::wstring(L"记牌器中断过"))
                                + L"，这段时间的记录可能不全", -1);
+        } else if (t == "gap" && str(r, "kind") == "resync") {
+            push(HE_OTHER, "", L"游戏重新连接，这段时间的记录可能不全", -1);
         } else if (t == "fatigue") {
             push(HE_HQ, "", L"疲劳伤害 " + std::to_wstring((int)num(r, "damage", 0)));
         } else if (t == "footer") {
@@ -11646,6 +11800,62 @@ int wmain(int argc, wchar_t** argv) {
                 size_t n = lines.size(); step();
                 check(lines.size() == n, "recorder: nothing after finish until next match");
             }
+            // ---- 对局记录：header 的版本 / 模式字段，每回合局面快照（state） ----
+            {
+                MatchTracker st; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+                Snapshot q; q.local_side = 0; q.match_key = 0x51; q.turn = 1;
+                q.exe_digest = "0123456789abcdef0123456789abcdef"; q.mode_raw = "KardsGameInstance2.MatchType=x"; q.game_mode = 2;
+                q.deck_ids_left = deck_of(100, 5);
+                q.deck_ids_right = {{30, "secret_deck", 0, false}};
+                q.zones[0][LOC_HQ] = {{90, "card_location_berlin", 0, true}};
+                q.zones[0][LOC_HAND] = {{110, "card_event_barrage", 0, false, false, -1, 0, -1, -1, -1, -1, 2}};
+                q.zones[0][LOC_FRONT] = {{111, "card_unit_x", 0, true, false, -1, 0, 3, 4}};
+                q.zones[1][LOC_HQ] = {{91, "card_location_london", 0, true}, {112, "card_unit_y", 1, true, false, -1, 0, 2, 5}};
+                q.zones[1][LOC_HAND] = {{20, "secret_opp", 0, false}};
+                auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
+                auto count_state = [&] { int k = 0; for (const auto& l : lines) k += l.find("\"type\":\"state\"") != std::string::npos; return k; };
+                step();
+                check(lines[0].find("\"game_build\":\"0123456789abcdef\",\"card_data\":\"" + std::string(kCardDataHash) + "\"") != std::string::npos
+                      && lines[0].find("\"mode\":{\"selected\":2,\"name\":\"classic\",\"reserve\":true,\"raw\":\"KardsGameInstance2.MatchType=x\"}") != std::string::npos
+                      && lines[0].find("\"schema\":3") != std::string::npos, "recorder: header has game build / card data / mode");
+                for (int k = 0; k < 4; ++k) step();
+                check(count_state() == 0, "state: waits for the turn start to settle");
+                for (int k = 0; k < 6; ++k) step();
+                check(count_state() == 1, "state: one snapshot for the turn joined in");
+                q.turn = 2;
+                for (int k = 0; k < 12; ++k) step();
+                check(count_state() == 2, "state: one snapshot per turn");
+                std::string sl;
+                for (const auto& l : lines) if (l.find("\"type\":\"state\"") != std::string::npos) sl = l;
+                check(sl.find("\"turn\":2,") != std::string::npos
+                      && sl.find("\"hand\":[{\"id\":110,\"card\":\"card_event_barrage\"") != std::string::npos
+                      && sl.find("\"cost\":2}") != std::string::npos
+                      && sl.find("{\"id\":111,\"card\":\"card_unit_x\",\"zh\":null,\"slot\":0,\"atk\":3,\"def\":4,\"hp\":null}") != std::string::npos
+                      && sl.find("{\"id\":112,\"card\":\"card_unit_y\",\"zh\":null,\"slot\":1,\"atk\":2,\"def\":5,\"hp\":null}") != std::string::npos
+                      && sl.find("\"hand_count\":1,\"deck_count\":1") != std::string::npos
+                      && sl.find("\"deck_count\":5,") != std::string::npos, "state: hand with cost, both boards, counts");
+                std::string all; for (const auto& l : lines) all += l;
+                check(all.find("secret_opp") == std::string::npos && all.find("secret_deck") == std::string::npos
+                      && sl.find("\"hand_known\":[]") != std::string::npos, "state: opp hidden hand / deck never named");
+                q.turn = 3; step(); q.turn = 4;                          // 快照还没写就又换回合：只写新回合的
+                for (int k = 0; k < 12; ++k) step();
+                check(count_state() == 3, "state: turn skipped before settling gets no stale snapshot");
+                // 费用补满动画：界面停在回合切换时的值期间不写，跳到满费后写，est 已按界面值校正
+                MatchTracker st2; MatchRecorder rec2; std::vector<std::string> l2; rec2.capture = &l2;
+                Snapshot w = q; w.match_key = 0x52; w.turn = 1; w.starting_side = 1; w.ui_kredits_mine = 1; w.ui_kredits_enemy = 0;
+                auto step2 = [&] { TrackerView rv = make_tracker_view(w, TOP_FRONT); st2.update(rv); rec2.update(rv, st2); };
+                auto last_state = [&] { std::string r; for (const auto& l : l2) if (l.find("\"type\":\"state\"") != std::string::npos) r = l; return r; };
+                for (int k = 0; k < 10; ++k) step2();
+                w.turn = 2; for (int k = 0; k < 10; ++k) step2();
+                w.turn = 3; w.ui_kredits_mine = 0;                       // 我方第 2 个回合：界面先停在上回合剩的 0
+                for (int k = 0; k < 12; ++k) step2();
+                check(last_state().find("\"turn\":3,") == std::string::npos, "state: waits while kredits refill animation runs");
+                w.ui_kredits_mine = 3;                                    // 跳到 3（含加费效果，比规则推算的 2 多）
+                for (int k = 0; k < 3; ++k) step2();
+                const std::string ls = last_state();
+                check(ls.find("\"turn\":3,") != std::string::npos && ls.find("\"kredits\":{\"est\":3,\"slots\":2,\"ui\":3}") != std::string::npos,
+                      "state: written after refill, est corrected from the UI value");
+            }
             // ---- 对局记录第二阶段：攻击 / 总部伤害 / 攻防 / 胜负 / 国家 / 行动方 ----
             {
                 MatchTracker bt; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
@@ -12178,7 +12388,8 @@ int wmain(int argc, wchar_t** argv) {
                 check(deck_code("soviet", "usa", dc_cards, &miss) == "%%45|rV;8N;;CN" && miss == 1, "deck code: card without a code counted as missing");
                 check(deck_code("soviet", "", dc_cards, &miss).empty(), "deck code: needs both nations");
             }
-            // ---- 记牌器重启后接着记同一局：崩溃（没有 footer）/ 正常关闭（app_exit footer）都接着写原文件；已结束的不再动 ----
+            // ---- 记牌器重启后接着记同一局：崩溃（没有 footer）/ 正常关闭（app_exit footer）都接着写原文件；
+            //      游戏复用对局对象地址：同地址但记录已结束 / 离开过 / 回合更大的，是新的一局 ----
             {
                 wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
                 const std::wstring rd = std::wstring(tmp) + L"kardstip_resume_test";
@@ -12210,8 +12421,10 @@ int wmain(int argc, wchar_t** argv) {
                 q.turn = 5; q.local_turn = 1;
                 { MatchRecorder r2; r2.dir = rd; run(r2); run(r2); r2.finish("app_exit", nullptr); }      // 重开接着记，然后正常关闭
                 { MatchRecorder r3; r3.dir = rd; run(r3); q.finished = true; q.winner_side = 1; run(r3); }   // 再重开，对局结束
-                q.finished = false;
-                { MatchRecorder r4; r4.dir = rd; run(r4); }                                              // 已记完的一局：不再动
+                q.finished = false; q.winner_side = 0; q.turn = 2;
+                { MatchRecorder r4; r4.dir = rd; run(r4); r4.finish("left_match", nullptr); }           // 同地址的新一局（上一局已结束）：新文件
+                { MatchRecorder r6; r6.dir = rd; run(r6); }                                              // 再同地址一局（上一局是离开的）：新文件
+                q.turn = 5;
                 Snapshot q2 = q; q2.match_key = 0xDEF0;                                                    // 另一局：新文件
                 std::swap(q, q2);
                 { MatchRecorder r5; r5.dir = rd; run(r5); }
@@ -12222,10 +12435,10 @@ int wmain(int argc, wchar_t** argv) {
                 for (const auto& f : fs) {
                     std::string b2;
                     read_file(rd + L"\\" + f, b2);
-                    if (b2.find("\"match_key\":\"abc0\"") != std::string::npos) { body = b2; first_file = f; }
+                    if (b2.find("\"match_key\":\"abc0\"") != std::string::npos && b2.find("\"reason\":\"finished\"") != std::string::npos) { body = b2; first_file = f; }
                 }
                 auto count = [&](const std::string& t) { size_t n = 0, at = 0; while ((at = body.find(t, at)) != std::string::npos) { ++n; ++at; } return n; };
-                check(fs.size() == 2 && !body.empty(), "resume: one file per match (restarts reuse it, another match gets its own)");
+                check(fs.size() == 4 && !body.empty(), "resume: one file per match (restarts reuse it; reused address after finished / left match gets its own)");
                 check(count("\"type\":\"header\"") == 1 && count("\"kind\":\"restart\"") == 2 && count("\"type\":\"mulligan\"") == 1
                       && count("\"type\":\"footer\"") == 1 && count("\"reason\":\"finished\"") == 1 && count("\"reason\":\"app_exit\"") == 0,
                       "resume: single header, restart gaps, app_exit footer dropped, finished footer kept");
@@ -12233,6 +12446,51 @@ int wmain(int argc, wchar_t** argv) {
                       "resume: turn reached while the tracker was closed is still logged");
                 HistMatch hr = hist_parse(body);
                 check(hr.has_footer && hr.result == "win" && hr.joined == 3, "resume: history reads the joined record as one match");
+                clear_dir();
+                // ---- 重新同步（B-052）：游戏重连后换了对局对象、快速回放重建局面，接着写原文件；回放期间的牌区变化不记 ----
+                auto kv = [](const char* n, const char* t, int32_t val = -1) { return ActionKV{n, val, t}; };
+                auto acts = [&](int n) {                                 // 开局 + 双方交替的回合开始 / 结束
+                    std::vector<MatchAction> o{MatchAction{0, 0, "XStartOfGame", 7, {kv("playerID", "", 7)}, {}}};
+                    for (int i = 1; i < n; ++i) {
+                        const int t = (i + 1) / 2;
+                        o.push_back(MatchAction{i, i, i % 2 ? "XActionStartOfTurn" : "XActionEndOfTurn", t % 2 ? 7 : 9,
+                                                {kv("side", t % 2 ? "left" : "right")}, {}});
+                    }
+                    return o;
+                };
+                Snapshot y; y.local_side = 0; y.match_key = 0xA1; y.pid = 555; y.turn = 6; y.pregame_state = 4; y.starting_side = 1;
+                y.actions_supported = true; y.actions = acts(13);
+                for (int k = 0; k < 10; ++k) { y.deck_ids_left.push_back({50 + k, "card_unit_mine", k, false}); y.deck_ids_right.push_back({150 + k, "", k, false}); }
+                y.zones[0][LOC_HQ] = {{98, "card_location_london", 0, true}};
+                y.zones[1][LOC_HQ] = {{41, "card_location_berlin", 0, true}};
+                MatchTracker yt; MatchRecorder ry; ry.dir = rd;
+                auto ystep = [&] { TrackerView rv = make_tracker_view(y, TOP_FRONT); yt.update(rv); ry.update(rv, yt); };
+                ystep(); ystep();
+                Snapshot gone = y; gone.local_side = -1; { TrackerView rv = make_tracker_view(gone, TOP_FRONT); yt.update(rv); ry.update(rv, yt); }
+                y.match_key = 0xB2; y.turn = 3; y.actions = acts(11);     // 新的对局对象：回放从小回合数起
+                ystep();
+                y.turn = 4; y.actions = acts(12);
+                y.deck_ids_left.erase(y.deck_ids_left.begin()); y.zones[0][LOC_GRAVE] = {{50, "card_unit_mine", 0, true}};   // 回放重建出来的牌区变化
+                ystep();
+                y.turn = 6; y.actions = acts(13); ystep();
+                y.turn = 7; y.actions = acts(15); ystep();                 // 断开期间真正发生的两条新动作（13、14）
+                for (int k = 0; k < 6; ++k) ystep();                       // 回放结束、读数稳定
+                y.deck_ids_left.erase(y.deck_ids_left.begin()); y.zones[0][LOC_HAND] = {{51, "card_unit_mine", 0, false}};   // 之后真实的抽牌
+                ystep(); ystep();
+                const auto yf = files();
+                std::string yb; if (!yf.empty()) read_file(rd + L"\\" + yf[0], yb);
+                auto ycount = [&](const std::string& t) { size_t n = 0, at = 0; while ((at = yb.find(t, at)) != std::string::npos) { ++n; ++at; } return n; };
+                check(yf.size() == 1 && ycount("\"type\":\"header\"") == 1 && ycount("\"kind\":\"resync\"") == 1 && ycount("\"type\":\"footer\"") == 0,
+                      "resync: same match continues in the same file (left_match footer dropped, resync gap)");
+                check(ycount("\"type\":\"action\"") == 15 && ycount("\"idx\":13,") == 1 && ycount("\"idx\":14,") == 1,
+                      "resync: actions not duplicated, new ones from the disconnect still logged");
+                check(ycount("\"id\":50,") == 0 && ycount("\"action\":\"draw\",\"id\":51,") == 1,
+                      "resync: board changes while the game replays are not logged, later ones are");
+                check(ycount("\"type\":\"turn\",\"t\":") == 1 && yb.find("\"turn\":7,\"active\"") != std::string::npos,
+                      "resync: one turn event for the turn reached after the replay");
+                { TrackerView rv = make_tracker_view(gone, TOP_FRONT); yt.update(rv); ry.update(rv, yt); }   // 离开
+                y.match_key = 0xC3; y.turn = 1; y.actions = acts(3); ystep();   // 马上开新的一局：动作太少，不认作重连
+                check(files().size() == 2, "resync: a new match right after leaving gets its own file");
                 clear_dir();
                 RemoveDirectoryW(rd.c_str());
             }
