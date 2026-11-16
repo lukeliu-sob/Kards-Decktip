@@ -17,6 +17,7 @@ KARDS（UE5 卡牌游戏）对局记牌器：Windows 单文件 C++ 程序，只�
 | `docs/DATA_FORMATS.md` | `data/*.json`、生成的 `.inc`、`--dump-card-data` 导出、`live/snapshot.json`（schema 3）、`overlay.ini`、对局记录 jsonl |
 | `docs/MAINTENANCE.md` | 读取层事实：门禁 / 特征码、非标准 FField 布局、偏移、枚举、对局字段语义、蓝图字节码候选池、预备模式 |
 | `README.md` | 用户视角的功能说明、命令行诊断参数表、对局记录事件定义；构建、需求与发版流程 |
+| `docs/SIMULATOR.md` | 离线对局模拟器（B-054）：边界、调研结论（卡牌 / 核心规则都在蓝图字节码里、对局确定性）、路线、用对局记录做重放校验、里程碑 |
 | `docs/BACKLOG.md` | 需求池（编号 `B-xxx`、优先级、状态、完成版本） |
 | `CHANGELOG.md` | 更新日志（按版本记录面向用户的变化，顶部“未发布”段） |
 
@@ -43,7 +44,8 @@ app_cpp\bin\KardsTip.exe --demo       合成数据预览界面，不需要游戏
 - CI：`.github/workflows/ci.yml`（windows-2022，带 VS 2022；windows-2025 已是 VS 2026）。push / PR 用镜像工具链跑 `build.cmd test` 并检查 `.inc` 已提交；`v*` tag
   （或手动“发版预演”）按 `toolchain.ini` 装锁定版本 Build Tools，严格模式 `build.cmd package`，tag 时建草稿 Release。
   推送前先在本地跑 `build.cmd test`。
-- 编译选项：`/MT /std:c++17 /utf-8 /W4 /WX /DUNICODE`，链接 `/subsystem:windows /entry:wmainCRTStartup`。`/WX`：新代码不能留警告。
+- 编译选项：`/MT /std:c++17 /utf-8 /W4 /WX /bigobj /DUNICODE`，链接 `/subsystem:windows /entry:wmainCRTStartup`。`/WX`：新代码不能留警告。
+  `/bigobj`：`main.cpp` 单翻译单元的节数超过 COFF 默认上限（C1128），Debug / Release 都要。
 - `.cmd` 用 CRLF（`.gitattributes` 固定）；cmd.exe 在 LF 下解析 `goto` 标签不可靠。
 
 ## 测试 / 诊断

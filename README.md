@@ -55,7 +55,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
 - 中间文件在 `build\<preset>\`，exe 仍输出到 `app_cpp\bin\`。
 - `card_titles.inc` / `card_details.inc` 已提交。装了 Python 3 时，`data/*.json` 或 `gen_data_inc.py` 一改，
   构建会自动重新生成；没有 Python 时直接用已提交的版本。
-- 编译选项：`/O2 /MT /std:c++17 /utf-8 /W4 /WX`，`UNICODE`；窗口子系统，入口 `wmainCRTStartup`。
+- 编译选项：`/O2 /MT /std:c++17 /utf-8 /W4 /WX /bigobj`，`UNICODE`；窗口子系统，入口 `wmainCRTStartup`。
 - 版本号唯一来源是 `CMakeLists.txt` 的 `project(... VERSION x.y)`（生成 `app_version.h`），
   配置时检查与本文件顶部“当前版本”一致。
 - 离线数据工具的 Python 依赖见 `requirements.txt`（只有 `tools/fill_card_art.py` 需要 Pillow）。

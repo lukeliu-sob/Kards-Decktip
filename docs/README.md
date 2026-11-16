@@ -9,6 +9,7 @@
 | [DATA_FORMATS.md](DATA_FORMATS.md) | 文件格式：`data/*.json`、生成的 `.inc`、`--dump-card-data` 导出、`live/snapshot.json`、`live/overlay.ini`、`live/matches/*.jsonl` | 改数据流水线、加输出字段、写外部工具读输出 |
 | [ARENA_RATINGS.md](ARENA_RATINGS.md) | 竞技场评分文件格式：字段、稀有度张数上限、不区分张数、导入 / 导出规则、从其他来源迁移 | 写工具生成 / 读取评分文件；改评分导入导出 |
 | [MAINTENANCE.md](MAINTENANCE.md) | 读取层事实：客户端门禁 / 特征码、非标准 FField 布局、偏移、枚举、对局字段语义、蓝图字节码候选池、预备模式 | 游戏更新后读数异常；要从游戏里读新字段 |
+| [SIMULATOR.md](SIMULATOR.md) | 离线对局模拟器：边界、调研结论、路线（解释执行游戏蓝图字节码）、重放校验、里程碑、版本更新 | 做模拟器 / 重放校验 / 强度评估；改对局记录格式前（模拟器依赖 `state` / `action`） |
 | [../README.md](../README.md) | 用户视角的功能说明、命令行诊断参数表、对局记录事件定义；构建、需求与发版流程 | 查功能行为、诊断命令、jsonl 事件含义；构建 / 发版 |
 | [BACKLOG.md](BACKLOG.md) | 需求池：编号、优先级、状态、完成版本 | 接新需求前登记；开工前看有没有相关条目 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 更新日志：每个版本面向用户的变化 | 做完一项后记录；发版写说明 |
@@ -23,4 +24,5 @@
 - 加卡牌数据 / 卡图 → DATA_FORMATS.md 第 1 节 + MAINTENANCE.md 第 5 节
 - 构建 / 打包 / 发版 → README“构建”“需求与发版”（`build.cmd`、`bump_version.py`）；发版后核对草稿 Release 的 exe 哈希与本地一致
 - 升级编译器 / VS 2022 → 仓库根 `toolchain.ini` 顶部注释 + README“构建”（本机 VS 2022 不要单独更新）
+- 模拟器 / 用对局记录做分析 → SIMULATOR.md + README“对局记录”（`state` / `action` 事件）+ MAINTENANCE.md 第 6 节（字节码）
 - 接到新需求 → BACKLOG.md 登记 → 做完填“未发布”并写 CHANGELOG“未发布”段
