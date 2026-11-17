@@ -549,6 +549,45 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                 return 1;
             }
         }
+        if (wcscmp(argv[i], L"--diag-poll") == 0) {
+            // 按记牌器的节奏（250ms）连续取快照 N 秒（默认 180）：打印每次读取出错 / 重连与耗时，每 10 秒一行状态（查周期性断开用）
+            const int secs = (i + 1 < argc && iswdigit(argv[i + 1][0])) ? _wtoi(argv[i + 1]) : 180;
+            Reader r;
+            bool attached = false;
+            int frames = 0, errors = 0, unstable = 0;
+            const ULONGLONG t0 = GetTickCount64();
+            ULONGLONG last_status = 0;
+            while (GetTickCount64() - t0 < (ULONGLONG)secs * 1000) {
+                const double t = (GetTickCount64() - t0) / 1000.0;
+                try {
+                    if (!attached) {
+                        const ULONGLONG a0 = GetTickCount64();
+                        r.attach(); attached = true;
+                        printf("%7.2f attach %.2fs\n", t, (GetTickCount64() - a0) / 1000.0);
+                    }
+                    const ULONGLONG f0 = GetTickCount64();
+                    TrackerView v = make_tracker_view(r.take_snapshot());
+                    ++frames;
+                    if (!v.s.stable) ++unstable;
+                    const ULONGLONG ms = GetTickCount64() - f0;
+                    if (ms > 1000) printf("%7.2f slow frame %llums\n", t, (unsigned long long)ms);
+                    if (GetTickCount64() - last_status >= 10000) {
+                        last_status = GetTickCount64();
+                        printf("%7.2f frames=%d errors=%d unstable=%d in_match=%d turn=%d read_err=%s\n", t, frames, errors, unstable,
+                               (int)v.in_match, v.s.turn, r.last_read_error().c_str());
+                    }
+                } catch (const ReaderError& e) {
+                    ++errors;
+                    const bool alive = attached && r.process_alive();
+                    printf("%7.2f ReaderError: %s%s\n", t, e.what(), alive ? " (process alive, kept attached)" : "");
+                    if (!alive) { attached = false; r.detach(); }
+                }
+                fflush(stdout);
+                Sleep(POLL_MS);
+            }
+            printf("done frames=%d errors=%d unstable=%d\n", frames, errors, unstable);
+            return 0;
+        }
     }
     return std::nullopt;
 }

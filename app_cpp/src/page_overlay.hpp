@@ -150,7 +150,7 @@ static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gd
             fill_round(gfx, q, 12, with_alpha(ui::SURFACE, 0x50));
             stroke_round(gfx, q, 12, ui::HAIR);
             text(gfx, L"牌库情报", Gdiplus::RectF(q.X + 14, q.Y + 4, q.Width - 90, 20), 12.5f, p.enabled ? ui::HEAD : ui::SMALL, true);
-            text(gfx, L"我方巨人计算机 / 直布罗陀巨岩看到的对方卡组里的牌，列在对方牌库窗末尾",
+            text(gfx, L"我方复制 / 开发对方卡组时看到的牌，列在对方牌库窗末尾",
                  Gdiplus::RectF(q.X + 14, q.Y + 25, q.Width - 90, 18), 10.5f, ui::SUB);
             draw_switch(gfx, Gdiplus::RectF(q.X + q.Width - 58, q.Y + SH / 2 - 12, 44, 24), g_opp_intel.load(), BTN_OPP_INTEL);
         }

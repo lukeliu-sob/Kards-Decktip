@@ -201,13 +201,24 @@ def main() -> None:
             if m:
                 all_ids.add(m.group(1))
                 ours.setdefault(stem_of(m.group(1)), m.group(1))
-    all_ids = sorted(all_ids)
-    db = sqlite3.connect(os.path.join(SRC, "cards.db"))
+    db = sqlite3.connect("file:" + os.path.join(SRC, "cards.db") + "?mode=ro", uri=True)
     tips, imp = {}, {}
     for s, i, zh, t in db.execute("select stem, import_id, zh, text_zh from v5_tooltips"):
         tips[s] = (zh or "", (t or "").strip())
         if i:
             imp[s] = i
+    # 编号变体（天气牌每档 3 种：card_event_rain2_deluge / deluge2 / deluge3）：卡名表和卡图里只有前几种时，
+    # 悬停表里同 stem 去掉末尾编号能对上本地 id 的，按同一前缀补进 id 全集
+    for s in sorted(tips):
+        if s in ours:
+            continue
+        m = re.fullmatch(r"(.+?)(\d+)", s)
+        base = ours.get(m.group(1)) if m else None
+        if base and m.group(1).rstrip("_") == m.group(1):
+            cid = base[: len(base) - len(m.group(1))] + s
+            all_ids.add(cid)
+            ours[s] = cid
+    all_ids = sorted(all_ids)
     site = json.load(open(os.path.join(SRC, "analysis", "kards_site_full_cards.json"), encoding="utf-8"))
     by_imp = {k: v["json"] for k, v in site.items()}
     # 网站数据按 importId 索引；与 v5 悬停表的 import_id 关联到 stem，id 拼写不一致也能对上
@@ -260,8 +271,12 @@ def main() -> None:
         "the_rock_of_gibraltar": "开发：出牌方对手卡组中的 1 张牌，然后出牌方卡组中的 1 张牌",
         "agency_africa": "随机：出牌方对手的明牌的复制",
         "colossus": "随机：出牌方对手卡组中 3 张指令的复制（洗入出牌方卡组）",
+        "night_raid": "随机：出牌方对手卡组中 1 张指令的复制（加入手牌），另将“第 10 突击队”加入支援阵线",
+        "orp_blyskawica": "随机：出牌方对手卡组中 1 张指令的复制（加入手牌）",
         "cobelligerents": "出牌方对手的 1 个单位（洗入出牌方卡组）",
     }
+
+    COPY_OPP_DECK = {"night_raid", "orp_blyskawica"}
 
     weather = sorted(ours[s] for s in ours if re.match(r"^(rain|storm|sunny)\d_", s) and not VARIANT.search(s))
     stage1 = [c for c in weather if re.search(r"_(rain|storm|sunny)1_", c)]
@@ -277,6 +292,8 @@ def main() -> None:
         if st in NOTES or base in NOTES:
             where = "deck" if ("加入卡组" in eff or "洗入" in eff) and "加入手牌" not in eff else "hand"
             fixed = [by_title[q][1] for q in re.findall(r"“([^”]+)”", eff) if q in by_title]
+            if st in COPY_OPP_DECK or base in COPY_OPP_DECK:
+                fixed = []                                     # 加入手牌的是对方卡组里随机一张的复制；卡面指名的牌直接上场、本来公开
             gens[cid] = {"kind": "note", "where": where, "label": NOTES.get(st) or NOTES.get(base), "cands": fixed}
             continue
         if "预报" in eff and re.search(r"(^|[：。，])预报|并预报|，预报", eff):

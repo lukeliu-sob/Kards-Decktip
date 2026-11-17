@@ -115,7 +115,7 @@ struct CounterInfo {
 // 反制提示的次级开关：按我方本回合操作排除（实验性功能，设置页“可能的反制”下方开关，存 overlay.ini 的 counter_exclude）。
 // 关掉时 MatchTracker 照常记录时机，只是不排除；重新打开立即生效
 static std::atomic<bool> g_cm_exclude{true};
-// 对方牌库窗的次级开关：列出“牌库情报”一段（巨人计算机 / 直布罗陀巨岩看到的对方卡组；存 overlay.ini 的 opp_intel）
+// 对方牌库窗的次级开关：列出“牌库情报”一段（复制 / 开发对方卡组时看到的牌；存 overlay.ini 的 opp_intel）
 static std::atomic<bool> g_opp_intel{true};
 static bool is_counter_card(const std::string& name) {
     const CardDetail* d = detail_of(name);

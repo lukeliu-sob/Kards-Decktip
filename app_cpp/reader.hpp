@@ -183,6 +183,17 @@ inline constexpr const char* MSG_FNAME_LEN     = "Invalid FName entry length";
 inline constexpr const char* MSG_CORE_CLASSES  = "Core game classes were not found";
 inline constexpr const char* MSG_READ_FAILED   = "Remote read failed";
 
+// 对局模式（E_GameMode）从 read_mode_raw 的原值取：主菜单 WBP_NUI_Playbar_C.SelectedGameMode 优先；没有（游戏启动后直接
+// 重连进对局、主菜单还没建）时用开战时传给对局关卡的 BP_LevelParameters_C.GameModeParameters.CurrentGameMode。-1 = 没读到
+inline int game_mode_from_raw(const std::string& raw) {
+    for (const char* key : {"SelectedGameMode=", "CurrentGameMode="}) {
+        const size_t p = raw.find(key);
+        const size_t q = p == std::string::npos ? p : p + strlen(key);
+        if (q != std::string::npos && q < raw.size() && isdigit((unsigned char)raw[q])) return atoi(raw.c_str() + q);
+    }
+    return -1;
+}
+
 // ---- 字段偏移（runtime-metadata.json 反射实测）-----------------------------
 inline constexpr uint32_t CARD_NAME_FIELD   = 80;    // NameProperty (FName)
 inline constexpr uint32_t CARD_CARD_ID      = 612;   // IntProperty
@@ -370,6 +381,8 @@ public:
     uint32_t name_pool_rva() const { return name_pool_rva_; }
     const std::string& exe_digest() const { return digest_; }
     uint32_t pid_of() const { return pid_; }
+    // 已连接的游戏进程是否还在运行（读取出错时区分“进程退出”与“一帧读到正在回收的对象”）
+    bool process_alive() const { DWORD c = 0; return handle_ && GetExitCodeProcess(handle_, &c) && c == STILL_ACTIVE; }
     bool force_scan = false;   // 诊断用：即使哈希已知也走特征码定位
 
     // 完整 attach 管线（复刻 0x1400295b0 顺序）
@@ -459,11 +472,13 @@ public:
         s.client = client_id_.empty() ? "?" : client_id_;
         s.pid = pid_;
         s.exe_digest = digest_;
-        if (gs_ && gs_ != mode_key_) { mode_key_ = gs_; mode_raw_ = read_mode_raw(); }
+        // 对局模式：换局时读一次；没读到就在对局进行中约每 5 秒重读（结束后不再读：那时的菜单可能已换了选择）
+        if (gs_ && (gs_ != mode_key_ || (!finished_ && game_mode_from_raw(mode_raw_) < 0 && frame_ - mode_try_ >= LOGIC_RESCAN_FRAMES))) {
+            mode_key_ = gs_; mode_raw_ = read_mode_raw(); mode_try_ = frame_;
+        }
         if (gs_) {
             s.mode_raw = mode_raw_;
-            const size_t mp = mode_raw_.find("SelectedGameMode=");
-            if (mp != std::string::npos && isdigit((unsigned char)mode_raw_[mp + 17])) s.game_mode = atoi(mode_raw_.c_str() + mp + 17);
+            s.game_mode = game_mode_from_raw(mode_raw_);
         }
         s.local_side = gs_ ? ((local_side_ == 1) ? 0 : (local_side_ == 2) ? 1 : -1) : -1;
         s.finished = finished_;
@@ -1315,7 +1330,8 @@ public:
     // 对局模式候选字段（尚未确认取值，MAINTENANCE.md“预备模式”）：取各类第一个非默认实例的原值（dump_value 格式），
     // 拼成“类.字段=值;…”。遍历全部对象，只在换局时调用一次
     std::string read_mode_raw() {
-        static const char* const kCand[][2] = {{"KardsGameInstance2", "MatchType"}, {"WBP_NUI_Playbar_C", "SelectedGameMode"}};
+        static const char* const kCand[][2] = {{"KardsGameInstance2", "MatchType"}, {"WBP_NUI_Playbar_C", "SelectedGameMode"},
+                                               {"BP_LevelParameters_C", "GameModeParameters"}};
         std::string out;
         for (const auto& c : kCand) {
             std::string val;
@@ -3048,6 +3064,7 @@ private:
 
     uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
     uint64_t mode_key_ = 0; std::string mode_raw_;   // 对局模式原值（按局缓存，read_mode_raw）
+    int mode_try_ = 0;                               // 上次读对局模式的帧号
     uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
     uint64_t om_ = 0;                            // 当前局的 BP_OnlineMatch_C（动作流）
     std::map<int32_t, HistEntry> hist_cache_;    // 条目序号 → 类型 / 受影响的牌

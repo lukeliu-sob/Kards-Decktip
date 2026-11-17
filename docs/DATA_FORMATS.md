@@ -9,6 +9,7 @@
 assets/db/cards.db + ../../kards-reverse（仓库外）
    └─ python app_cpp/tools/extract_card_details.py   （一次性，结果已提交）
         → data/card_details.json, data/generators.json（底稿：卡面指定 / 预报 / 规则说明）
+          id 全集 = cards.json 的键 + 卡图文件名 + 悬停表里去掉末尾编号能对上本地 id 的编号变体（如天气牌第 3 种 deluge3）
 游戏运行中：KardsTip.exe --dump-card-data app_cpp/live/card_data.json（卡牌类默认对象 + 蓝图字节码）
    └─ python app_cpp/tools/extract_generators.py     （一次性，结果已提交；在上一步之后运行）
         → data/generators.json（开发 / 随机 / 三选一候选池按游戏字节码规则生成，含预备模式额外候选 rcands，见 MAINTENANCE.md 第 6 节）

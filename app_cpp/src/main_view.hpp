@@ -15,7 +15,8 @@ static std::wstring intel_sub(const std::string& src, int turn, bool exact, int 
     return s;
 }
 static const wchar_t* INTEL_TIP =
-    L"我方打出巨人计算机 / 直布罗陀巨岩时，得到的复制来自对方当时的卡组。\n"
+    L"我方打出巨人计算机、夜袭、ORP 闪电号、直布罗陀巨岩时，得到的复制来自对方当时的卡组；\n"
+    L"直布罗陀巨岩第一次开发时看到的 3 个选项都来自对方卡组，没选的也算。\n"
     L"巨人计算机可能重复复制同一张牌，所以同名复制不论几张都只算至少 1 张。\n"
     L"对方之后公开打出 / 明牌了同名的牌，或当时在库的牌都已离开牌库时扣除；之后被抽走的看不到，可能已在对方手里";
 
@@ -523,7 +524,7 @@ static void draw(HDC hdc, RECT& rc) {
             sc.hover(r, card_tip(nm, 0, L"对方牌库 · 已知 " + std::to_wstring(n) + L" 张\n" + WHY_TIP[why]));
             sc.click(r, nm);
         }
-        if (!tr.intel.empty()) {                     // 巨人计算机 / 直布罗陀巨岩看到的对方卡组
+        if (!tr.intel.empty()) {                     // 复制 / 开发对方卡组时看到的牌
             int n_all = 0;
             for (const auto& intel : tr.intel) n_all += intel.n;
             sc.y += 4;

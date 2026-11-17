@@ -368,9 +368,11 @@ struct MatchTracker {
     std::map<int32_t, GvRec> gv_missing;         // 刚消失、等待确认
     std::map<int32_t, GvRec> gv_gone;            // 已移出对局（from = 消失前所在区）
     // 对方牌库情报（track_intel，情报窗 / 主窗口对方牌库页用）：我方打出巨人计算机（对方卡组里 3 张指令的复制洗入我方卡组）、
-    // 直布罗陀巨岩（第 1 段开发的是对方卡组里的牌）得到的牌，说明那时对方牌库里有同名的牌。
+    // 夜袭 / ORP 闪电号（对方卡组里 1 张指令的复制加入手牌）、直布罗陀巨岩（第 1 段开发的是对方卡组里的牌）得到的牌，
+    // 说明那时对方牌库里有同名的牌。
     // 一次出牌一条观察：记下当时对方牌库的 id（只有 id）；复制按我方衍生牌的来源（my_src）认，卡名本来可见
-    struct IntelObs { std::string src; int turn; std::vector<int32_t> deck; std::map<int32_t, std::string> copies; };
+    // seen：直布罗陀巨岩第 1 段开发的全部选项（动作流里我方的 SelectCardToDrawPending），不只是选中的那张
+    struct IntelObs { std::string src; int turn; std::vector<int32_t> deck; std::map<int32_t, std::string> copies; std::vector<std::string> seen; };
     std::map<std::tuple<std::string, int, int>, IntelObs> intel_obs;   // {来源, 回合, 本回合第几次} → 观察
     struct IntelRow { std::string name; std::string src; int turn; int n; bool exact; int copies = 1; };   // copies：仍有效的观察里一共复制到几张（可能是同一张）
     std::vector<IntelRow> intel;                 // 当前仍可能在对方牌库里的（每帧重算），最近的在前
@@ -523,20 +525,57 @@ struct MatchTracker {
         return false;
     }
 
-    // 对方牌库情报。复制：来源为巨人计算机的我方衍生牌（只认指令），来源为直布罗陀巨岩的按 id 顺序每次出牌的第 1 张。
+    // 对方牌库情报。复制：来源为随机复制对方卡组里指令的卡（巨人计算机洗入我方卡组 3 张；夜袭、ORP 闪电号加入手牌 1 张）
+    // 的我方衍生牌（只认指令：夜袭另外上场的“第 10 突击队”不算），来源为直布罗陀巨岩的按 id 顺序每次出牌的第 1 张。
+    // 从对方卡组直接抽走的牌（Bf 109 G FI）已不在对方牌库，不是情报。
+    // 直布罗陀巨岩第 1 段开发时画面上的 3 个选项都来自对方卡组：动作流里有这次出牌的选项（我方动作才带子动作）时，
+    // 改用全部选项，不再只认选中的那张。
     // 巨人计算机可以重复复制同一张牌，所以一次观察里卡名 X 不论有几张复制，只说明当时对方牌库里至少 1 张 X。
     // 之后扣掉：当时在库的 id 里已有玩家认出是 X 的（公开打出 / 明牌 / 置顶等，已在别处列出）就不再算——那张可能就是被复制的；
     // 当时在库、现在仍在库且卡名未知的 id 没有了也不算。同名牌跨多次观察也只算 1 张（可能是同一张牌被看到两次）
     void track_intel(const TrackerView& v) {
-        static const char* COLOSSUS = "card_event_colossus";
+        static const char* const ORDER_COPIERS[] = {"card_event_colossus", "card_event_night_raid", "card_event_orp_blyskawica"};
         static const char* GIBRALTAR = "card_event_the_rock_of_gibraltar";
+        auto is_src = [](const std::string& b) {
+            if (b == GIBRALTAR) return true;
+            for (const char* c : ORDER_COPIERS) if (b == c) return true;
+            return false;
+        };
         std::map<std::pair<std::string, int>, std::vector<int32_t>> by_play;   // {来源, 回合} → 复制 id（升序）
         for (const auto& [id, m] : my_src) {
             if (m.src.empty()) continue;
             const std::string b = strip_variant(m.src);
-            if (b == COLOSSUS || b == GIBRALTAR) by_play[{b, id_gen_turn(id)}].push_back(id);
+            if (is_src(b)) by_play[{b, id_gen_turn(id)}].push_back(id);
         }
-        for (auto& [o, ob] : intel_obs) ob.copies.clear();
+        // 直布罗陀巨岩的选项：{回合, 本回合第几次出牌} → 第 1 段的选项卡名。同一张牌每次出牌有两段，按出现顺序奇偶分段
+        std::map<std::pair<int, int>, std::vector<std::string>> gib_opts;
+        {
+            std::map<int32_t, int> stage_n;                       // 打出的牌 id → 已见几段
+            std::map<int, int> nth;                               // 回合 → 本回合第几次
+            for (const auto& a : v.actions) {
+                if (a.side != 0) continue;
+                for (const auto& sa : a.subs) {
+                    if (sa.name != "ZActionSelectCardToDrawPending" && sa.name != "SelectCardToDrawPending") continue;
+                    int32_t pid = -1; std::string sc;
+                    for (const auto& kv : sa.values) {
+                        if (kv.name == "cardBeingPlayed") pid = kv.value != -1 ? kv.value : atoi(kv.text.c_str());
+                        else if (kv.name == "spawnCards") sc = kv.text;
+                    }
+                    auto nm = seen_names.find(pid);
+                    if (pid <= 0 || nm == seen_names.end() || strip_variant(nm->second) != GIBRALTAR) continue;
+                    if (stage_n[pid]++ % 2) continue;             // 第 2 段：开发的是我方卡组里的牌
+                    std::vector<std::string> opts;
+                    for (size_t p = 0; p <= sc.size();) {
+                        size_t e = sc.find(';', p);
+                        if (e == std::string::npos) e = sc.size();
+                        if (e > p) opts.push_back(sc.substr(p, e - p));
+                        p = e + 1;
+                    }
+                    if (!opts.empty()) gib_opts[{a.turn, nth[a.turn]++}] = std::move(opts);
+                }
+            }
+        }
+        for (auto& [o, ob] : intel_obs) { ob.copies.clear(); ob.seen.clear(); }
         for (auto& [play_key, ids] : by_play) {
             bool mine = false;                                    // 得是我方在这一回合打出的（对方的巨人计算机洗入的是对方卡组）
             for (const auto& p : plays)
@@ -548,9 +587,10 @@ struct MatchTracker {
             for (size_t i = 0; i < ids.size(); ++i) {
                 const bool gib = play_key.first == GIBRALTAR;
                 if (gib && i % 2) continue;                       // 第 2 段：开发的是我方卡组里的牌
+                if (gib && gib_opts.count({play_key.second, (int)(i / per)})) continue;   // 有选项：下面按选项记
                 auto nm = seen_names.find(ids[i]);
                 if (nm == seen_names.end() || nm->second.empty()) continue;
-                if (!gib) {                                       // 巨人计算机只复制指令：不是指令 = 归因错了
+                if (!gib) {                                       // 只复制指令：不是指令 = 别的效果（夜袭的突击队）或归因错了
                     const CardDetail* d = detail_of(nm->second);
                     if (d && d->type[0] && strcmp(d->type, "指令")) continue;
                 }
@@ -559,6 +599,12 @@ struct MatchTracker {
                 if (ok.second) { ob.src = play_key.first; ob.turn = play_key.second; ob.deck = v.opp_deck_ids_top_first; }
                 ob.copies[ids[i]] = nm->second;
             }
+        }
+        for (auto& [k, opts] : gib_opts) {
+            auto ok = intel_obs.emplace(std::make_tuple(std::string(GIBRALTAR), k.first, k.second), IntelObs{});
+            IntelObs& ob = ok.first->second;
+            if (ok.second) { ob.src = GIBRALTAR; ob.turn = k.first; ob.deck = v.opp_deck_ids_top_first; }
+            ob.seen = opts;
         }
         // 玩家认得的对方牌：公开过的（seen_names）、明牌 / 置顶 / 曾公开（known_name）
         auto opp_name = [&](int32_t id) -> std::string {
@@ -573,6 +619,7 @@ struct MatchTracker {
         for (const auto& [obs_key, ob] : intel_obs) {
             std::map<std::string, int> want;
             for (const auto& [id, nm] : ob.copies) want[nm]++;
+            for (const auto& nm : ob.seen) want.emplace(nm, 0);  // 看到的选项（0 张复制）
             int unknown_left = 0;                                 // 当时在库、现在仍在库、卡名未知
             for (int32_t id : ob.deck) if (cur.count(id) && opp_name(id).empty()) ++unknown_left;
             for (const auto& [nm, c] : want) {

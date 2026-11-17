@@ -256,6 +256,7 @@ struct MatchRecorder {
     // header 里记下游戏进程号与对局对象地址（match_key）；记牌器崩溃 / 关闭后重开、游戏还在同一局时，
     // 找到这一局的记录文件接着写，不另起一个文件。只认自己写的格式（一行一个紧凑 JSON 对象），所以按键名直接取值
     static constexpr const char* RESUMED = "\x01resumed";   // act_out / log_seen：重启前已写过的条目
+    bool mode_out = false;                                   // 对局模式已写出（header 或后补的 mode 事件）
     // 对局模式名（header 的 mode.name）：E_GameMode 取值 2026-11-16 在主菜单逐个点选、开局实测；对战里的经典 / 标准按卡组是否带
     // reserved 牌区分（经典 = 预备模式）。战斗代码（好友对战）点按钮只弹输入框，建房 / 进房后才是 6。0 / 5 / 7 未见，不给名字
     static std::string game_mode_key(int m, bool reserve) {
@@ -362,6 +363,7 @@ struct MatchRecorder {
                 if (s.turn >= 0 && file_turn > s.turn) return 0;           // 回合不会倒退
             }
             // 恢复：时间基准、已写过的动作 / 日志条目 / 调度 / 对方卡组、总部累计伤害、最后的回合
+            mode_out = jl_field(first, "selected") != "null" && !jl_field(first, "selected").empty();
             const long long st0 = _atoi64(jl_field(first, "start_unix_ms").c_str());
             if (st0 > 0) start_ms = st0;
             double last_t = 0;
@@ -373,6 +375,7 @@ struct MatchRecorder {
                 else if (t == "log") log_seen[atoi(jl_field(ln, "idx").c_str())].out = RESUMED;
                 else if (t == "mulligan") mull_stage = 2;
                 else if (t == "opp_deck") opp_deck_out = true;
+                else if (t == "mode") mode_out = true;
                 else if (t == "turn") lt = std::max(lt, atoi(jl_field(ln, "turn").c_str()));
                 else if (t == "hq_damage") {
                     const int k = jl_field(ln, "side") == "me" ? mine_lr : 1 - mine_lr;
@@ -450,7 +453,7 @@ struct MatchRecorder {
         frames_since_edge = 0; hp_now.clear(); dmg_seen.clear(); inferred_turn.clear(); attacked_turn.clear();
         hq_pending[0] = hq_pending[1] = 0; log_seen.clear();
         act_out.clear(); act_pre.clear(); act_started = false; act_gap.clear(); act_attack_seen.clear();
-        opp_deck_out = false;
+        opp_deck_out = false; mode_out = s.game_mode >= 0;
         act_attacks.clear(); frame_attacks.clear();
         state_pending = s.turn >= 1 && !s.finished ? s.turn : -1; state_wait = 0;   // 中途接入 / 重启接续：当前回合也补一条局面快照
         resync_turn = -1;
@@ -757,11 +760,12 @@ struct MatchRecorder {
     // 读取层出错（连接断开 / 重连）：不立刻结束本局——实测一次短暂断开会把同一局拆成两个文件。
     // 断开超过 60 秒才写 footer；期间重连回到同一局（match_key 不变）就接着记，并写一条 gap
     long long disc_ms = 0;
+    std::string disc_err;                 // 断开时读取层的错误信息（写进 gap，查断开原因用）
     static const long long DISCONNECT_GRACE_MS = 60000;
-    void on_disconnect(const MatchTracker* tr) {
+    void on_disconnect(const MatchTracker* tr, const std::string& err = "") {
         if (!enabled || !open) return;
         long long now = unix_ms();
-        if (!disc_ms) disc_ms = now;
+        if (!disc_ms) { disc_ms = now; disc_err = err; }
         else if (now - disc_ms > DISCONNECT_GRACE_MS) { finish("disconnected", tr); closed = false; key = 0; }
     }
 
@@ -982,7 +986,8 @@ struct MatchRecorder {
             if (!v.in_match && unix_ms() - disc_ms < DISCONNECT_GRACE_MS) return;   // 重连后的过渡帧
             if (v.in_match && s.match_key == key) {
                 char b[32]; snprintf(b, sizeof b, "%.2f", (unix_ms() - disc_ms) / 1000.0);
-                emit(head("gap", s.turn) + ",\"kind\":\"disconnect\",\"seconds\":" + b + "}");   // 断开期间的变化会在下一帧作为普通事件补出
+                emit(head("gap", s.turn) + ",\"kind\":\"disconnect\",\"seconds\":" + b
+                     + (disc_err.empty() ? std::string() : ",\"error\":" + qs(disc_err)) + "}");   // 断开期间的变化会在下一帧作为普通事件补出
                 disc_ms = 0;
             } else { finish("disconnected", &tr); closed = false; key = 0; }
         }
@@ -995,6 +1000,12 @@ struct MatchRecorder {
         if (!open) { if (s.finished) { closed = true; key = s.match_key; return; } begin(v, tr); return; }
         ++frames;
         if (resync_tick(v, tr)) return;
+        if (!mode_out && s.game_mode >= 0) {           // 开局时没读到对局模式（主菜单还没建），之后读到了：补一条
+            mode_out = true;
+            emit(head("mode", s.turn) + ",\"selected\":" + std::to_string(s.game_mode) + ",\"name\":"
+                 + qs(game_mode_key(s.game_mode, tr.reserve_mode)) + ",\"reserve\":" + (tr.reserve_mode ? "true" : "false")
+                 + ",\"raw\":" + qs(s.mode_raw) + "}");
+        }
         // 回合交界（与 MatchTracker 同规则）：回合号变化那一帧里的事件多半是上一回合最后的动作，
         // 记到上一回合，turn 事件放在本帧所有事件之后；例外是 id 表明正是新回合生成的牌
         const int turn = s.turn;

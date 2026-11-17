@@ -148,7 +148,9 @@ app_cpp/
 
 - **轮询线程** `poll_loop`：每 250ms `take_snapshot` → `DeckWatch::observe` → `make_tracker_view`，然后**持 `g_app.mtx`**
   依次写 `g_app.view`、`g_app.tracker.update`、`g_rec.update`、状态文字；解锁后 `write_snapshot()`（内部再加锁）。
-  `ReaderError` 时清空视图、`g_rec.on_disconnect`；退出时 `g_rec.finish("app_exit")`。
+  已连接时 `take_snapshot` 抛 `ReaderError`、游戏进程还在（`Reader::process_alive`）：保留连接、上一帧视图与读取层缓存，
+  下一帧重读，连续 `READ_FAIL_GRACE` 帧才按断开处理（实测对局中约每分钟一次单帧出错，多半是游戏回收对象）。
+  断开 / 未连接时清空视图、`g_rec.on_disconnect(错误信息)`；退出时 `g_rec.finish("app_exit")`。
 - **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 都在 `g_app.mtx` 下读 `g_app.view` / `g_app.tracker`，所以绘制期间轮询线程会等。
   `ov_collect` 把需要的东西拷进 `OvData` 后立即解锁，之后的悬浮窗布局 / 绘制不持锁。
 - 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_detail`、`g_scroll`、`g_ov*`（UI 线程）；`g_rec`（轮询线程，持 `g_app.mtx` 时）。

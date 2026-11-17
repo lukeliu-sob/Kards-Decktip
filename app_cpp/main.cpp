@@ -53,6 +53,7 @@ using Gdiplus::REAL;
 
 static const wchar_t* WINDOW_TITLE = L"KARDS 对局助手 · 独立重写版（C++）";
 static const int POLL_MS = 250;     // 原版 refresh_interval_ms
+static const int READ_FAIL_GRACE = 20; // 已连接时一帧读取出错（游戏回收对象时偶发）：进程还在就保留连接与上一帧，连续这么多帧（约 5 秒）才断开重连
 static const int UNSTABLE_SHOW = 8; // 连续这么多帧读数不稳定才提示（8 × 250ms = 2 秒）
 static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 

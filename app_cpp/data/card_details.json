@@ -6148,6 +6148,17 @@
 "title": "暴雨",
 "type": "指令"
 },
+"card_event_rain2_deluge3": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "抑制 1 个单位，抽 1 张牌。",
+"title": "暴雨",
+"type": "指令"
+},
 "card_event_rain3_torrential_rain": {
 "atk": -1,
 "cost": 4,
@@ -6170,6 +6181,17 @@
 "title": "骤雨",
 "type": "指令"
 },
+"card_event_rain3_torrential_rain3": {
+"atk": -1,
+"cost": 4,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "抽 3 张牌，选择并弃 1 张牌。",
+"title": "骤雨",
+"type": "指令"
+},
 "card_event_rain4_monsoon_rain": {
 "atk": -1,
 "cost": 6,
@@ -6189,6 +6211,17 @@
 "op": -1,
 "rarity": "标准",
 "text": "使所有单位的攻击力、防御力和行动花费为 2。",
+"title": "季风雨",
+"type": "指令"
+},
+"card_event_rain4_monsoon_rain3": {
+"atk": -1,
+"cost": 6,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "使所有友方步兵获得 +2+2 并能再次行动。",
 "title": "季风雨",
 "type": "指令"
 },
@@ -7710,6 +7743,17 @@
 "title": "雷暴",
 "type": "指令"
 },
+"card_event_storm2_thunderstorm3": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "随机对 1 个敌方单位造成 5 点伤害。",
+"title": "雷暴",
+"type": "指令"
+},
 "card_event_storm3_tropical_storm": {
 "atk": -1,
 "cost": 4,
@@ -7732,6 +7776,17 @@
 "title": "热带风暴",
 "type": "指令"
 },
+"card_event_storm3_tropical_storm3": {
+"atk": -1,
+"cost": 4,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "对 1 个敌方目标造成 3 点伤害。随机对敌方单位重复 2 次，每次造成的伤害 -1。",
+"title": "热带风暴",
+"type": "指令"
+},
 "card_event_storm4_cyclone": {
 "atk": -1,
 "cost": 6,
@@ -7751,6 +7806,17 @@
 "op": -1,
 "rarity": "标准",
 "text": "对 1 个敌方单位造成 6 点伤害，对相邻目标造成 2 点伤害。",
+"title": "旋风",
+"type": "指令"
+},
+"card_event_storm4_cyclone3": {
+"atk": -1,
+"cost": 6,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "使所有单位撤退。",
 "title": "旋风",
 "type": "指令"
 },
@@ -7930,6 +7996,17 @@
 "title": "热浪",
 "type": "指令"
 },
+"card_event_sunny2_heatwave3": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "本回合，友方单位部署时，使其随机对 1 个敌方目标造成等同于其攻击力的伤害。",
+"title": "热浪",
+"type": "指令"
+},
 "card_event_sunny3_jungle_fever": {
 "atk": -1,
 "cost": 4,
@@ -7952,6 +8029,17 @@
 "title": "丛林热",
 "type": "指令"
 },
+"card_event_sunny3_jungle_fever3": {
+"atk": -1,
+"cost": 4,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "本回合，友方单位部署或加入时，使其获得 +2 攻击力和闪击。",
+"title": "丛林热",
+"type": "指令"
+},
 "card_event_sunny4_scorching_sun": {
 "atk": -1,
 "cost": 6,
@@ -7971,6 +8059,17 @@
 "op": -1,
 "rarity": "标准",
 "text": "使所有友方单位获得 +3+2。",
+"title": "骄阳",
+"type": "指令"
+},
+"card_event_sunny4_scorching_sun3": {
+"atk": -1,
+"cost": 6,
+"def": -1,
+"nation": "中立",
+"op": -1,
+"rarity": "标准",
+"text": "本回合，友方空军行动花费为 0，攻击时也对敌方总部造成伤害。",
 "title": "骄阳",
 "type": "指令"
 },
@@ -13261,7 +13360,7 @@
 "nation": "日本",
 "op": 0,
 "rarity": "限定",
-"text": "若指挥点槽数不大于 3，造成双倍伤害。",
+"text": "若指挥点槽数不大于 3，造成双倍伤害。\n\n闪击：此单位可以在加入战场的同一回合中行动（移动/攻击）。",
 "title": "步兵第二百三十八联队",
 "type": "步兵"
 },
@@ -15461,7 +15560,7 @@
 "nation": "波兰",
 "op": 3,
 "rarity": "特殊",
-"text": "部署：本回合行动花费为 0。",
+"text": "部署：本回合行动花费为 0。\n\n闪击：此单位可以在加入战场的同一回合中行动（移动/攻击）。\n守护：相邻单位无法被轰炸机和炮兵之外的单位攻击。",
 "title": "第 6 步兵旅",
 "type": "步兵"
 },
@@ -23095,7 +23194,7 @@
 "nation": "英国",
 "op": 1,
 "rarity": "标准",
-"text": "友方使用构筑之外的牌时，获得 +1+1。",
+"text": "友方使用构筑之外的牌时，获得 +1+1。\n\n守护：相邻单位无法被轰炸机和炮兵之外的单位攻击。",
 "title": "老虎团",
 "type": "步兵"
 },
@@ -23766,7 +23865,7 @@
 "nation": "芬兰",
 "op": 1,
 "rarity": "限定",
-"text": "消灭受到本单位对战伤害的单位。",
+"text": "消灭受到本单位对战伤害的单位。\n\n闪击：此单位可以在加入战场的同一回合中行动（移动/攻击）。\n守护：相邻单位无法被轰炸机和炮兵之外的单位攻击。",
 "title": "白卫队",
 "type": "步兵"
 },

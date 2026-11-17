@@ -7,12 +7,14 @@ static void poll_loop() {
     Reader reader;
     DeckWatch orient;                 // 牌库顶方向（引擎常量，跨局保留）+ 置顶记录
     bool attached = false;
+    int read_fails = 0;               // 已连接后连续读取出错的帧数（READ_FAIL_GRACE）
     while (!g_app.stop.load()) {
         Snapshot s;
-        if (g_app.reconnect.exchange(false)) { reader.detach(); attached = false; }
+        if (g_app.reconnect.exchange(false)) { reader.detach(); attached = false; read_fails = 0; }
         try {
             if (!attached) { reader.attach(); attached = true; }
             s = reader.take_snapshot();
+            read_fails = 0;
             orient.observe(s);            // 只用原始快照判定方向 / 置顶，不向下游泄露牌序
             TrackerView v = make_tracker_view(s, orient.top, &orient);
             {
@@ -32,10 +34,18 @@ static void poll_loop() {
             }
             write_snapshot();
         } catch (const ReaderError& e) {
-            attached = false;
             std::string msg = e.what();
+            // 已连接、游戏进程还在：多半是这一帧读到了正在回收的对象（实测对局中约每分钟一次）。保留连接、上一帧画面与
+            // 读取层的缓存，下一帧重读；以前这里直接断开重连，界面清空 2～3 秒、读取层缓存重建，对局记录跟着出错
+            if (attached && reader.process_alive() && ++read_fails < READ_FAIL_GRACE) {
+                InvalidateRect(g_hwnd, nullptr, FALSE);
+                for (int i = 0; i < POLL_MS / 50 && !g_app.stop.load(); ++i) Sleep(50);
+                continue;
+            }
+            if (attached) reader.detach();
+            attached = false; read_fails = 0;
             std::lock_guard<std::mutex> lk(g_app.mtx);
-            g_rec.on_disconnect(&g_app.tracker);
+            g_rec.on_disconnect(&g_app.tracker, msg);
             g_app.unstable_run = 0;
             g_app.view = TrackerView();
             g_app.view.s.error = msg;

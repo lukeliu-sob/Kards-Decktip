@@ -272,7 +272,7 @@ static OvData ov_collect() {
                 rows.push_back(r);
             }
         }
-        // 牌库情报（巨人计算机 / 直布罗陀巨岩看到的对方卡组）：对方牌库窗里的一段，次级开关 g_opp_intel
+        // 牌库情报（复制 / 开发对方卡组时看到的牌：巨人计算机、夜袭、ORP 闪电号、直布罗陀巨岩）：对方牌库窗里的一段，次级开关 g_opp_intel
         if (g_opp_intel.load() && !tr.intel.empty()) {
             int n_all = 0;
             for (const auto& in : tr.intel) n_all += in.n;

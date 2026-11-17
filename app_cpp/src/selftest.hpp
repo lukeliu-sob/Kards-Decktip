@@ -728,6 +728,58 @@ static int run_filter_selftest() {
         step(); step();
         check(row("card_unit_ju_87_stuka") && !row("card_unit_panzer_ii_c"),
               "intel: rock of gibraltar -> first develop is from opp deck, second (own deck) is not");
+        // 动作流里有选项时：第 1 段画面上的 3 个选项都计入（不只是选中的那张），第 2 段的选项不计
+        {
+            auto kv = [](const char* n, const char* t, int32_t val = -1) { return ActionKV{n, val, t}; };
+            auto pending = [&](int32_t pid, const char* cards) {
+                return MatchSubAction{"ZActionSelectCardToDrawPending", {kv("cardBeingPlayed", "", pid), kv("spawnCards", cards)}};
+            };
+            q.actions_supported = true;
+            q.actions.clear();
+            q.actions.push_back(MatchAction{0, -1, "XStartOfGame", 7, {kv("playerID", "", 7)}, {}});
+            for (int t = 1; t <= 8; ++t)
+                q.actions.push_back(MatchAction{t, -1, "XActionStartOfTurn", 7, {kv("side", t % 2 ? "left" : "right")}, {}});
+            q.turn = 8;
+            step();
+            q.zones[0][LOC_GRAVE].push_back({22, "card_event_the_rock_of_gibraltar", 2, true});
+            q.actions.push_back(MatchAction{9, -1, "XActionPlayCardFromHand", 7, {kv("0", "", 22)},
+                                            {pending(22, "card_unit_opt_a;card_unit_opt_b;card_unit_opt_c")}});
+            step();
+            q.zones[0][LOC_HAND].push_back({8001, "card_unit_opt_b", 2, true});
+            q.actions.push_back(MatchAction{10, -1, "XActionCardToDrawSelected", 7, {kv("0", "", 22), kv("1", "", 1)},
+                                            {pending(22, "card_unit_own_x;card_unit_own_y;card_unit_own_z")}});
+            step();
+            q.zones[0][LOC_HAND].push_back({8002, "card_unit_own_y", 3, true});
+            q.actions.push_back(MatchAction{11, -1, "XActionCardToDrawSelected", 7, {kv("0", "", 22), kv("1", "", 1)}, {}});
+            step(); step();
+            const auto* oa = row("card_unit_opt_a");
+            check(oa && oa->n == 1 && oa->turn == 8 && oa->src == "card_event_the_rock_of_gibraltar"
+                  && row("card_unit_opt_b") && row("card_unit_opt_c"),
+                  "intel: rock of gibraltar -> all 3 first-stage options seen count, not only the chosen one");
+            check(!row("card_unit_own_x") && !row("card_unit_own_y") && !row("card_unit_own_z"),
+                  "intel: rock of gibraltar -> second-stage options (own deck) are not intel");
+            check(row("card_unit_ju_87_stuka") != nullptr, "intel: earlier gibraltar without options keeps the chosen copy");
+        }
+        // 夜袭：对方卡组 1 张指令的复制加入手牌（另上场的“第 10 突击队”不算）；ORP 闪电号：同样 1 张指令
+        q.turn = 10;
+        step();
+        q.zones[0][LOC_GRAVE].push_back({23, "card_event_night_raid", 3, true});
+        step();
+        q.zones[0][LOC_HAND].push_back({10001, "card_event_raid", 4, true});
+        q.zones[0][LOC_HQ].push_back({10002, "card_unit_commandos", 0, true});
+        step(); step();
+        q.turn = 12;
+        step();
+        q.zones[0][LOC_GRAVE].push_back({24, "card_event_orp_blyskawica", 4, true});
+        step();
+        q.zones[0][LOC_HAND].push_back({12001, "card_event_fog_of_war", 5, true});
+        step(); step();
+        const auto* nr = row("card_event_raid");
+        const auto* orp = row("card_event_fog_of_war");
+        check(nr && nr->src == "card_event_night_raid" && nr->turn == 10 && !row("card_unit_commandos"),
+              "intel: night raid -> the order copy is from opp deck, the commando it deploys is not");
+        check(orp && orp->src == "card_event_orp_blyskawica" && orp->turn == 12 && orp->n == 1,
+              "intel: ORP Blyskawica -> the copied order was in opp deck");
         // 当时在库的牌都已离开牌库 → 全部扣除
         q.deck_ids_right.clear();
         step();
@@ -888,6 +940,14 @@ static int run_filter_selftest() {
         bool fixed = false;
         for (const auto& h : mt.gen_hints) if (h.id == 505 && h.name == "card_event_retribution1") fixed = true;
         check(fixed, "generated: single fixed candidate -> name known");
+        // 对方夜袭：加入其手牌的是我方卡组里随机一张指令的复制，不是卡面指名、直接上场的“第 10 突击队”
+        q.zones[1][LOC_GRAVE].push_back({506, "card_event_night_raid", 3, true});
+        q.zones[1][LOC_HAND].push_back({507, "card_event_hidden_copy", 2, false});
+        upd();
+        bool nr_src = false, nr_named = false;
+        for (const auto& h : mt.gen_hints)
+            if (h.id == 507) { nr_src = h.src == "card_event_night_raid"; nr_named = !h.name.empty(); }
+        check(nr_src && !nr_named, "generated: opp night raid's hand copy attributed, not named as the commando it deploys");
         q.zones[1][LOC_HAND].erase(q.zones[1][LOC_HAND].begin());   // 天气牌打出
         q.zones[1][LOC_GRAVE].push_back({501, "card_event_rain1_mist", 3, true});
         upd();
@@ -1177,6 +1237,16 @@ static int run_filter_selftest() {
         check(s1 && s2 && std::string(s1->title) == "出动" && std::string(s2->title) == "Ki-21 九七重爆",
               "card data: same-stem unit / order kept apart");
         check(!detail_of("card_unit_no_such_card_xyz"), "card data: unknown name stays unknown");
+        {   // 天气牌每档 3 种（2 费暴雨：deluge / deluge2 / deluge3），预报的选项里会出现第 3 种
+            bool all3 = true;
+            for (const char* w : {"card_event_rain2_deluge3", "card_event_storm2_thunderstorm3", "card_event_sunny2_heatwave3",
+                                  "card_event_rain4_monsoon_rain3", "card_event_storm4_cyclone3", "card_event_sunny4_scorching_sun3"})
+                if (zh_of(w).empty() || !detail_of(w) || !detail_of(w)->text[0]) all3 = false;
+            const CardGen* fg = gen_of("card_event_us_weather_bureau");
+            const bool in_pool = fg && (std::string("|") + fg->cands + "|").find("|card_event_rain2_deluge3|") != std::string::npos;
+            check(all3 && zh_of("card_event_rain2_deluge3") == "暴雨" && in_pool,
+                  "card data: third weather variant of each tier has name / text and is in the forecast pool");
+        }
         {   // 候选池来自游戏字节码（tools/extract_generators.py）：闪击战法 = 德国坦克且总花费 ≤3，竞争战法 ≥4
             auto all_cost = [](const char* src, bool le3) {
                 const CardGen* gn = gen_of(src);
@@ -1319,6 +1389,29 @@ static int run_filter_selftest() {
               && has("\"odd_turns\":\"me\",\"even_turns\":\"opp\""), "recorder: active side from play parity");
         size_t n = lines.size(); step();
         check(lines.size() == n, "recorder: nothing after finish until next match");
+    }
+    // ---- 对局模式：主菜单没建时用对局关卡参数；开局没读到、之后读到时补一条 mode 事件 ----
+    {
+        check(game_mode_from_raw("KardsGameInstance2.MatchType=\"\";WBP_NUI_Playbar_C.SelectedGameMode=;"
+                                 "BP_LevelParameters_C.GameModeParameters={CurrentGameMode=2, ChosenDeck=<text>, inLobby=false}") == 2
+              && game_mode_from_raw("WBP_NUI_Playbar_C.SelectedGameMode=6;BP_LevelParameters_C.GameModeParameters={CurrentGameMode=2}") == 6
+              && game_mode_from_raw("WBP_NUI_Playbar_C.SelectedGameMode=") == -1,
+              "mode: playbar first, level parameters when the main menu does not exist yet");
+        MatchTracker st; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+        Snapshot q; q.local_side = 0; q.match_key = 0x58; q.turn = 1; q.game_mode = -1;
+        q.deck_ids_left = deck_of(100, 5); q.deck_ids_right = deck_of(200, 5);
+        q.zones[0][LOC_HQ] = {{90, "card_location_berlin", 0, true}};
+        auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
+        step(); step();
+        q.game_mode = 2; q.mode_raw = "BP_LevelParameters_C.GameModeParameters={CurrentGameMode=2}";
+        step(); step();
+        int n_mode = 0;
+        for (const auto& l : lines) n_mode += l.find("\"type\":\"mode\"") != std::string::npos;
+        std::string all; for (const auto& l : lines) all += l + "\n";
+        check(lines[0].find("\"selected\":null") != std::string::npos && n_mode == 1
+              && all.find("\"type\":\"mode\"") != std::string::npos && all.find("\"selected\":2,\"name\":\"standard\"") != std::string::npos,
+              "mode: unknown at match start -> one mode event once it is read");
+        check(hist_parse(all).mode == "standard", "history: mode event fills the mode missing from the header");
     }
     // ---- 对局记录：header 的版本 / 模式字段，每回合局面快照（state） ----
     {
@@ -1966,6 +2059,41 @@ static int run_filter_selftest() {
         check(hist_shown(hm) && !hist_shown(other), "history: mode filter shows only the chosen mode");
         g_hist_mode = -1;
         check(hist_shown(other), "history: 'all' shows every mode");
+    }
+    // ---- 对局记录页：对方抽到已知的牌只写“抽取 A”，不写是谁放进牌库的 ----
+    {
+        auto L = [](const char* s) { return std::string(s) + "\n"; };
+        const std::string rec =
+            L("{\"type\":\"header\",\"schema\":3,\"start\":\"2026-11-17T10:05:55\",\"local_side\":\"right\",\"joined_turn\":1,\"first\":\"me\","
+              "\"me\":{\"hand\":[{\"id\":62,\"card\":\"card_event_fog_of_war\"}],\"hq\":[],\"frontline\":[],\"discard\":[],\"deck\":[]},"
+              "\"opp\":{\"hand_count\":4,\"deck_count\":35,\"hq\":[],\"frontline\":[],\"discard\":[]}}")
+            // 我方战争迷雾：移除对方单位，2 张复制放到对方牌库顶
+            + L("{\"type\":\"action\",\"t\":1,\"turn\":25,\"idx\":117,\"act\":\"play\",\"side\":\"me\",\"id\":62,\"card\":\"card_event_fog_of_war\","
+                "\"subs\":[{\"name\":\"CreateNonVisualCard\",\"cardID\":25002,\"location\":\"Deck_Left\",\"card_type\":\"card_unit_18_infantry_regiment\"},"
+                "{\"name\":\"CreateNonVisualCard\",\"cardID\":25003,\"location\":\"Deck_Left\",\"card_type\":\"card_unit_18_infantry_regiment\"}]}")
+            // 对方抽到其中一张（记录器按衍生牌加入手牌记下；常在回合交界那一帧，回合号还是我方的 25）
+            + L("{\"type\":\"opp_generated\",\"t\":2,\"turn\":25,\"update\":false,\"id\":25003,\"gen_turn\":25,\"where\":\"hand\","
+                "\"source\":\"card_event_fog_of_war\",\"source_exact\":true,\"card\":\"card_unit_18_infantry_regiment\"}")
+            + L("{\"type\":\"action\",\"t\":3,\"turn\":26,\"idx\":122,\"act\":\"play\",\"side\":\"opp\",\"id\":25003,\"card\":\"card_unit_18_infantry_regiment\"}")
+            // 被我方送回对方牌库，之后对方又抽到
+            + L("{\"type\":\"move\",\"t\":4,\"turn\":27,\"side\":\"opp\",\"action\":\"to_deck\",\"id\":25003,\"card\":\"card_unit_18_infantry_regiment\",\"from\":\"frontline\",\"to\":\"deck\"}")
+            + L("{\"type\":\"move\",\"t\":5,\"turn\":28,\"side\":\"opp\",\"action\":\"draw\",\"id\":25003,\"card\":\"card_unit_18_infantry_regiment\",\"from\":\"deck\",\"to\":\"hand\"}")
+            // 对方抽到未知的牌：不写
+            + L("{\"type\":\"move\",\"t\":6,\"turn\":28,\"side\":\"opp\",\"action\":\"draw\",\"id\":30,\"card\":null,\"from\":\"deck\",\"to\":\"hand\"}");
+        HistMatch hm = hist_parse(rec);
+        int draws = 0, unknown_draws = 0, via_src = 0, first_draw = -1, opp_play = -1, first_draw_turn = -1;
+        for (size_t i = 0; i < hm.events.size(); ++i) {
+            const auto& e = hm.events[i];
+            if (e.side == 1 && e.line == L"抽取 第 18 步兵团" && first_draw < 0) { first_draw = (int)i; first_draw_turn = e.turn; }
+            if (e.side == 1 && e.kind == HE_PLAY && opp_play < 0) opp_play = (int)i;
+            if (e.side == 1 && e.line == L"抽取 第 18 步兵团") ++draws;
+            if (e.side == 1 && e.kind == HE_DRAW && e.card.empty()) ++unknown_draws;
+            if (e.line.find(L"加入 敌方手牌") != std::wstring::npos) ++via_src;
+        }
+        check(draws == 2 && via_src == 0 && unknown_draws == 0,
+              "history: opponent draws a known card -> 'draw A' without the card that put it there; unknown draws not listed");
+        check(first_draw_turn == 26 && first_draw >= 0 && first_draw < opp_play,
+              "history: opponent's draw logged at the turn edge goes to the opponent's turn, before its play");
     }
     // ---- 卡组代码：%%主国盟国|1 张;2 张;3 张;4 张（2 字符 import_id 拼接，澳新写 a，不含总部）----
     {

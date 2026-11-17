@@ -449,6 +449,13 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   **有两个实例**：控件蓝图 `WBP_NUI_BaseLayout_C` 的 WidgetTree 里的模板（从包加载，`RF_WasLoaded` 0x80000，值恒为 2）和
   游戏实例下真正的界面（outer 链 `WidgetTree < WBP_NUI_BaseLayout_C_… < BP_KardsGameInstance_C_…`）；`Reader::read_mode_raw`
   跳过带 `RF_WasLoaded` 的。`--diag-dump` 会打印每个实例的标志与 outer 链。`KardsGameInstance2.MatchType` 对局中也为空，没用。
+  **主菜单还没建时没有运行时实例**（2026-11-17 实测：游戏启动约 30 秒就直接重连进天梯对局，`SelectedGameMode=` 为空）。
+  这时退而用 `BP_LevelParameters_C.GameModeParameters`（`PlayParameters` 结构体，`CurrentGameMode` 同为 `E_GameMode`；
+  实例在 `/Game/Maps/StartingLevel` 的 PersistentLevel，菜单里实测与 `SelectedGameMode` 一致 = 2）。对局中该实例是否还在、
+  重连进对局时是否已赋值尚未实测：记录 `mode.raw` 里会带上它的原值，下次遇到时核对。解析见 `game_mode_from_raw`
+  （`SelectedGameMode` 优先）。开局没读到时 `take_snapshot` 在对局进行中约每 5 秒重读，读到后记录补一条 `mode` 事件。
+  `BP_MatchData_C`（同在 StartingLevel）另有 `unranked` / `isSinglePlayerMatch` / `TournamentID` / `isChallenge` / `inMatch`，
+  菜单里都是默认值，暂不用。
   对局记录 header：`mode.selected` / `mode.name`（`MatchRecorder::game_mode_key`）/ `mode.raw`。
 - `BP_Logic_C.LoadAllStaticCards` 有一套服务器开关的热修机制：配置 `use_bal_edits` 为真且存在 `<卡名>_bal` 类时，
   静态卡改用该类生成（再把 `Name` / `cardSet` 设回本体，玩家看不到区别）。2026-11 的客户端里没有任何 `_bal` 卡牌类
