@@ -35,6 +35,11 @@ struct HistMatch {
     std::wstring end_note;               // 总部被摧毁 / 对方投降 / 未完成（离开对局）……
     std::string first;                   // me / opp
     std::string mode;                    // 对局模式（header.mode.name：standard / classic / arena / tournament …；空 = 未知）
+    bool vs_ai = false;                  // 对手是 AI（header.mode.vs_ai：对战匹配转人机等）
+    int arena_w0 = -1, arena_l0 = -1;    // 竞技场：开局时本轮战绩（header.arena）；-1 = 没有
+    int arena_w1 = -1, arena_l1 = -1;    // 竞技场：这局结算后的战绩（arena_result）
+    std::string ko0, ko1;                // 淘汰赛（钢铁赛等）：开局时 / 结算后的进度（header.knockout.status / knockout_result）
+    std::string ko_kind;                 // 淘汰赛种类（header.knockout.kind：iron / blitz / classic / boot_camp / brawl）
     std::string me_main, me_ally, opp_main, opp_ally, my_hq, opp_hq;
     std::vector<HistCard> my_deck, opp_deck;   // 只有开局套牌，局内衍生的牌不列
     int my_total = 0, opp_total = 0;
@@ -67,17 +72,40 @@ static std::wstring hist_side_text(int side) { return side == 0 ? L"我方" : si
 static int hist_round(int turn) { return turn_round(turn); }
 
 // 对局模式（B-058）：筛选按钮的顺序与名字。键同 MatchRecorder::game_mode_key；"" = 未知（旧记录 / 没读到）
-static const char* const kHistModes[] = {"standard", "classic", "tournament", "arena", "battle_code", "training", "campaign", ""};
+// 淘汰赛按赛事分开（B-073）：tour_ + MatchRecorder::knockout_kind；认不出赛事的仍归“锦标赛”
+static const char* const kHistModes[] = {"standard", "classic", "tour_iron", "tour_blitz", "tour_classic", "tour_boot_camp", "tour_brawl",
+                                         "tournament", "arena", "battle_code", "training", "campaign", ""};
 static const int HIST_MODE_N = (int)(sizeof(kHistModes) / sizeof(kHistModes[0]));
 static std::wstring hist_mode_zh(const std::string& k) {
     if (k == "standard") return L"标准";
     if (k == "classic") return L"经典";
     if (k == "tournament") return L"锦标赛";
+    if (k == "tour_iron") return L"钢铁赛";
+    if (k == "tour_blitz") return L"闪击赛";
+    if (k == "tour_classic") return L"经典赛";
+    if (k == "tour_boot_camp") return L"练兵赛";
+    if (k == "tour_brawl") return L"乱斗赛";
     if (k == "arena") return L"竞技场";
     if (k == "battle_code") return L"好友对战";
     if (k == "training") return L"训练";
     if (k == "campaign") return L"战役";
-    return L"未知模式";
+    return L"未归类";
+}
+// 列表 / 概要里的模式文字：竞技场带上本轮第几局与结算后的战绩
+static std::wstring hist_mode_label(const HistMatch& m) {
+    std::wstring s = hist_mode_zh(m.mode);
+    if (m.vs_ai && m.mode != "training" && m.mode != "campaign") s += L"（人机）";
+    if (m.arena_w0 >= 0) s += L" 第 " + std::to_wstring(m.arena_w0 + m.arena_l0 + 1) + L" 局";
+    if (m.arena_w1 >= 0) s += L"（" + std::to_wstring(m.arena_w1) + L" 胜 " + std::to_wstring(m.arena_l1) + L" 负）";
+    // 淘汰赛：round_one / two / three = 第 1–3 轮；结算后 loss_N = 出局，champion = 夺冠，进到下一轮 = 晋级
+    auto round_of = [](const std::string& st) {
+        return st == "round_one" ? 1 : st == "round_two" ? 2 : st == "round_three" ? 3 : 0;
+    };
+    if (const int r = round_of(m.ko0)) s += L" 第 " + std::to_wstring(r) + L" 轮";
+    if (m.ko1 == "champion") s += L"（夺冠）";
+    else if (m.ko1.rfind("loss_", 0) == 0) s += L"（出局）";
+    else if (round_of(m.ko1) > round_of(m.ko0)) s += L"（晋级）";
+    return s;
 }
 
 // 一局记录（jsonl 全文）→ HistMatch。解析不了的行跳过；没有 footer（崩溃 / 断开）也照样整理
@@ -191,6 +219,16 @@ static HistMatch hist_parse(const std::string& content) {
         for (auto it = deferred.begin(); it != deferred.end();)
             if (it->turn <= upto) { m.events.push_back(std::move(*it)); it = deferred.erase(it); } else ++it;
     };
+    // 总部的伤害条目（hp 事件，hq = true）：结算后的精确血量，给 hq_damage 行配对用
+    struct HqHp { int side; int amount; int hp; double t; bool used; };
+    std::vector<HqHp> hq_hp_ev;
+    for (const JVal& r : rows) {
+        if (str(r, "type") != "hp" || !boolean(r, "hq") || str(r, "kind") != "damage") continue;
+        const int amount = (int)num(r, "amount", -1), hp = (int)num(r, "hp", -1);
+        const std::string sd = str(r, "side");
+        if (amount <= 0 || amount > 999 || hp < 0 || hp > 999 || (sd != "me" && sd != "opp")) continue;
+        hq_hp_ev.push_back({sd == "me" ? 0 : 1, amount, hp, num(r, "t", 0), false});
+    }
     for (const JVal& r : rows) {
         const std::string t = str(r, "type");
         const int turn = (int)num(r, "turn", 0);
@@ -214,9 +252,19 @@ static HistMatch hist_parse(const std::string& content) {
             m.first = str(r, "first");
             if (const JVal* md = r.get("mode")) {        // 对局模式：有 name 用 name；旧记录按 selected / raw + 是否预备模式推出
                 m.mode = str(*md, "name");
+                m.vs_ai = boolean(*md, "vs_ai");
                 int sel = md->get("selected") && md->get("selected")->t == JVal::NUM ? (int)num(*md, "selected") : -1;
                 if (sel < 0) sel = game_mode_from_raw(str(*md, "raw"));
                 if (m.mode.empty() && sel >= 0) m.mode = MatchRecorder::game_mode_key(sel, boolean(*md, "reserve"));
+            }
+            if (const JVal* a = r.get("arena"); a && a->t == JVal::OBJ && num(*a, "wins") >= 0) {
+                m.arena_w0 = (int)num(*a, "wins"); m.arena_l0 = (int)num(*a, "losses", 0);
+                if (m.mode.empty()) m.mode = "arena";
+            }
+            if (const JVal* k = r.get("knockout"); k && k->t == JVal::OBJ) {
+                m.ko0 = str(*k, "status");
+                m.ko_kind = str(*k, "kind");
+                if (m.ko_kind.empty()) m.ko_kind = MatchRecorder::knockout_kind(str(*k, "name"));
             }
             if (const JVal* f = r.get("me_faction")) { m.me_main = str(*f, "main"); m.me_ally = str(*f, "ally"); }
             if (const JVal* f = r.get("opp_faction")) { m.opp_main = str(*f, "main"); m.opp_ally = str(*f, "ally"); }
@@ -243,9 +291,14 @@ static HistMatch hist_parse(const std::string& content) {
         } else if (t == "mode") {                         // 开局时没读到、对局中后补的对局模式
             if (m.mode.empty()) {
                 m.mode = str(r, "name");
+                m.vs_ai = boolean(r, "vs_ai");
                 if (m.mode.empty() && r.get("selected") && r.get("selected")->t == JVal::NUM)
                     m.mode = MatchRecorder::game_mode_key((int)num(r, "selected"), boolean(r, "reserve"));
             }
+        } else if (t == "knockout_result") {              // footer 之后补的淘汰赛进度
+            m.ko1 = str(r, "status");
+        } else if (t == "arena_result") {                 // footer 之后补的竞技场战绩
+            if (num(r, "wins") >= 0) { m.arena_w1 = (int)num(r, "wins"); m.arena_l1 = (int)num(r, "losses", 0); }
         } else if (t == "opp_deck") {
             opp_full.clear();
             if (const JVal* lst = r.get("cards"))
@@ -469,9 +522,18 @@ static HistMatch hist_parse(const std::string& content) {
         } else if (t == "reveal" && boolean(r, "covert")) {
             push(HE_OTHER, str(r, "card"), L"隐蔽单位被揭示：" + label(str(r, "card")), 1);
         } else if (t == "hq_damage") {
-            std::wstring line = L"总部受到 " + std::to_wstring((int)num(r, "amount", 0)) + L" 点伤害";
-            const double left = num(r, "hq_left_est", -1);
-            if (left >= 0) line += L"（剩余约 " + std::to_wstring((int)left) + L"）";
+            const int amount = (int)num(r, "amount", 0);
+            std::wstring line = L"总部受到 " + std::to_wstring(amount) + L" 点伤害";
+            // 剩余血量只写精确值：取同一方、同样伤害、时间相近（5 秒内）的伤害条目（hp 事件）的结算后血量；
+            // 对不上就不写（hq_left_est 只是满血减累计伤害，不算总部回血 / 加防，不准）
+            const double ht = num(r, "t", 0);
+            for (size_t i = 0; i < hq_hp_ev.size(); ++i) {
+                HqHp& h = hq_hp_ev[i];
+                if (h.used || h.side != side || h.amount != amount || std::fabs(h.t - ht) > 5) continue;
+                h.used = true;
+                line += L"（剩余 " + std::to_wstring(h.hp) + L"）";
+                break;
+            }
             push(HE_HQ, side == 0 ? m.my_hq : m.opp_hq, line);
         } else if (t == "gap" && str(r, "kind") == "restart") {
             const double gs = num(r, "seconds", 0);
@@ -503,6 +565,7 @@ static HistMatch hist_parse(const std::string& content) {
         }
     }
     flush_deferred(INT_MAX);
+    if (m.mode == "tournament" && !m.ko_kind.empty()) m.mode = "tour_" + m.ko_kind;   // 淘汰赛按赛事分开筛选
     if (!m.has_footer) { m.dur = last_t; if (m.end_note.empty()) m.end_note = L"未完成（记录中断）"; }
     m.events.insert(m.events.begin(), mull.begin(), mull.end());
     for (const HistEvent& e : m.events) m.turns = std::max(m.turns, e.turn);
@@ -724,7 +787,7 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
             if (m.turns > 0) l1 += L" · " + std::to_wstring(hist_round(m.turns)) + L" 回合";
             if (m.dur > 0) l1 += L" · " + hist_duration(m.dur);
             text(gfx, l1, Gdiplus::RectF(r.X + 60, r.Y + 7, r.Width - 70, 24), 13, ui::NAME, true);
-            std::wstring l2 = hist_mode_zh(m.mode) + L" · " + hist_factions(m.me_main, m.me_ally) + L"  vs  "
+            std::wstring l2 = hist_mode_label(m) + L" · " + hist_factions(m.me_main, m.me_ally) + L"  vs  "
                             + hist_factions(m.opp_main, m.opp_ally);
             if (!m.end_note.empty()) l2 += L" · " + m.end_note;
             text(gfx, l2, Gdiplus::RectF(r.X + 60, r.Y + 31, r.Width - 70, 22), 11, ui::SMALL);
@@ -745,7 +808,7 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
                 std::wstring l1 = sel->result == "win" ? L"胜利" : sel->result == "loss" ? L"失败" : L"未分胜负";
                 if (!sel->end_note.empty()) l1 += L" · " + sel->end_note;
                 text(gfx, l1, Gdiplus::RectF(sr.X + 56, sr.Y + 2, sr.Width - 60, 24), 14, ui::HEAD, true);
-                std::wstring l2 = hist_time(sel->start) + L" · " + hist_mode_zh(sel->mode);
+                std::wstring l2 = hist_time(sel->start) + L" · " + hist_mode_label(*sel);
                 if (sel->dur > 0) l2 += L" · 用时 " + hist_duration(sel->dur);
                 if (sel->turns > 0) l2 += L" · " + std::to_wstring(hist_round(sel->turns)) + L" 回合";
                 l2 += sel->first == "me" ? L" · 我方先手" : sel->first == "opp" ? L" · 对方先手" : L"";

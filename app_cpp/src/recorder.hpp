@@ -257,6 +257,33 @@ struct MatchRecorder {
     // 找到这一局的记录文件接着写，不另起一个文件。只认自己写的格式（一行一个紧凑 JSON 对象），所以按键名直接取值
     static constexpr const char* RESUMED = "\x01resumed";   // act_out / log_seen：重启前已写过的条目
     bool mode_out = false;                                   // 对局模式已写出（header 或后补的 mode 事件）
+    // 竞技场战绩（B-070）：开局时的本轮战绩写进 header；结算后服务器约 8 秒才更新战绩，那时 footer 已写完，
+    // 所以 footer 之后继续看最多 ARENA_WAIT_MS，战绩变化时在同一文件末尾补一行 arena_result
+    static constexpr long long ARENA_WAIT_MS = 60000;
+    std::wstring path_;                                      // 当前（或刚结束的）记录文件
+    int arena_w0 = -1, arena_l0 = -1;                        // 开局时的战绩（-1 = 不是竞技场 / 没读到）
+    std::string ko0;                                         // 淘汰赛（钢铁赛等）开局时的进度 KnockoutStatus.status（空 = 不是淘汰赛）
+    long long arena_wait_until = 0;                          // > 0：footer 已写，等战绩 / 淘汰赛进度更新
+    bool post_arena = false, post_ko = false;                // 还在等的两项
+    void post_line(const std::string& ln) {
+        if (capture) capture->push_back(ln);
+        if (!path_.empty()) { std::ofstream f(path_, std::ios::binary | std::ios::app); if (f) f << ln << '\n'; }
+    }
+    void arena_post(const Snapshot& s) {
+        if (!arena_wait_until) return;
+        if (unix_ms() > arena_wait_until) { arena_wait_until = 0; return; }
+        if (post_arena && s.arena_wins >= 0 && (s.arena_wins != arena_w0 || s.arena_losses != arena_l0)) {
+            post_arena = false;
+            post_line("{\"type\":\"arena_result\",\"t\":" + t_now() + ",\"wins\":" + std::to_string(s.arena_wins)
+                      + ",\"losses\":" + std::to_string(s.arena_losses) + "}");
+        }
+        // 淘汰赛：进度变成下一轮 / 冠军 / 出局（loss_N）时补一行；in_lobby 等中间值不算
+        if (post_ko && !s.knockout_status.empty() && s.knockout_status != ko0 && s.knockout_status != "in_lobby") {
+            post_ko = false;
+            post_line("{\"type\":\"knockout_result\",\"t\":" + t_now() + ",\"status\":" + qs(s.knockout_status) + "}");
+        }
+        if (!post_arena && !post_ko) arena_wait_until = 0;
+    }
     // 对局模式名（header 的 mode.name）：E_GameMode 取值 2026-11-16 在主菜单逐个点选、开局实测；对战里的经典 / 标准按卡组是否带
     // reserved 牌区分（经典 = 预备模式）。战斗代码（好友对战）点按钮只弹输入框，建房 / 进房后才是 6。0 / 5 / 7 未见，不给名字
     static std::string game_mode_key(int m, bool reserve) {
@@ -269,6 +296,59 @@ struct MatchRecorder {
         case 8: return "tournament";
         default: return "";
         }
+    }
+    // 本局的模式（B-072）：依次看 ①对局控制器的大厅类型（这一局实际进的大厅：EPVPMatchType / EAIMatchType，原生字段，最准）
+    // ②服务器下发的 match.match_type（字符串；新一局开始前保留上一局的值，所以排第二）③主菜单选中的模式（game_mode_key）。
+    // src 写出用的是哪一种；vs_ai = 对手是 AI（大厅类型是 AI 大厅，含对战匹配转人机）
+    static std::string mode_key(const Snapshot& s, bool reserve, const char** src = nullptr, bool* vs_ai = nullptr) {
+        auto out = [&](const char* sc, bool ai, std::string k) { if (src) *src = sc; if (vs_ai) *vs_ai = ai; return k; };
+        const std::string battle = reserve ? "classic" : "standard";
+        switch (s.pvp_type) {
+        case 1: return out("lobby", false, battle);
+        case 2: return out("lobby", false, "arena");
+        case 3: return out("lobby", false, "battle_code");
+        case 4: case 5: return out("lobby", false, "tournament");
+        default: break;
+        }
+        switch (s.ai_type) {
+        case 1: case 2: return out("lobby", true, "training");
+        case 3: return out("lobby", true, battle);          // 对战匹配不到人、转成人机（battleAIinstead）
+        case 4: return out("lobby", true, "arena");
+        case 5: case 6: return out("lobby", true, "campaign");
+        default: break;
+        }
+        const std::string& t = s.match_type;
+        if (t == "battle") return out("match_type", false, battle);
+        if (t == "draft") return out("match_type", false, "arena");
+        if (t == "challenge") return out("match_type", false, "battle_code");
+        if (t == "tournament" || t == "minisitngo" || t == "mini_sit_n_go" || t.rfind("knockout", 0) == 0)   // 钢铁赛实测 knockout_8
+            return out("match_type", false, "tournament");
+        if (t == "training" || t == "tutorial" || t.rfind("npe_battle", 0) == 0) return out("match_type", true, "training");
+        if (t == "campaign" || t.rfind("unlocking", 0) == 0) return out("match_type", true, "campaign");
+        const std::string k = game_mode_key(s.game_mode, reserve);
+        return out(k.empty() ? "" : "menu", false, k);
+    }
+    // 淘汰赛的种类（B-073）：按服务器给的英文赛事名（"Iron Tournament - November 2026"）。2026-11 开放的是 Iron / Blitz / Boot Camp /
+    // Classic；乱斗赛这期没开，按惯例是 Brawl（推测）。认不出的返回空
+    static std::string knockout_kind(const std::string& name) {
+        std::string n = name;
+        for (char& c : n) c = (char)tolower((unsigned char)c);
+        if (n.find("iron") != std::string::npos) return "iron";
+        if (n.find("blitz") != std::string::npos) return "blitz";
+        if (n.find("boot camp") != std::string::npos || n.find("bootcamp") != std::string::npos) return "boot_camp";
+        if (n.find("brawl") != std::string::npos) return "brawl";
+        if (n.find("classic") != std::string::npos) return "classic";
+        return "";
+    }
+    // header / mode 事件里 mode 对象的内容（不含花括号）
+    static std::string mode_fields(const Snapshot& s, bool reserve) {
+        const char* src = ""; bool ai = false;
+        const std::string k = mode_key(s, reserve, &src, &ai);
+        auto n = [](int x) { return x >= 0 ? std::to_string(x) : std::string("null"); };
+        return "\"selected\":" + n(s.game_mode) + ",\"name\":" + qs(k) + ",\"source\":" + qs(src)
+               + ",\"vs_ai\":" + (ai ? "true" : "false") + ",\"pvp_type\":" + n(s.pvp_type) + ",\"ai_type\":" + n(s.ai_type)
+               + ",\"unranked\":" + (s.unranked < 0 ? "null" : s.unranked ? "true" : "false")
+               + ",\"reserve\":" + (reserve ? "true" : "false") + ",\"raw\":" + qs(s.mode_raw);
     }
     static std::string key_hex(uint64_t k) { char b[24]; snprintf(b, sizeof b, "%llx", (unsigned long long)k); return b; }
     static std::string jl_field(const std::string& ln, const char* key) {
@@ -363,7 +443,8 @@ struct MatchRecorder {
                 if (s.turn >= 0 && file_turn > s.turn) return 0;           // 回合不会倒退
             }
             // 恢复：时间基准、已写过的动作 / 日志条目 / 调度 / 对方卡组、总部累计伤害、最后的回合
-            mode_out = jl_field(first, "selected") != "null" && !jl_field(first, "selected").empty();
+            mode_out = (jl_field(first, "name") != "null" && !jl_field(first, "name").empty())
+                       || (jl_field(first, "selected") != "null" && !jl_field(first, "selected").empty());
             const long long st0 = _atoi64(jl_field(first, "start_unix_ms").c_str());
             if (st0 > 0) start_ms = st0;
             double last_t = 0;
@@ -389,7 +470,7 @@ struct MatchRecorder {
                 if (!rw) return 0;
                 rw << out;
             }
-            file.open(path, std::ios::binary | std::ios::app);
+            file.open(path, std::ios::binary | std::ios::app); path_ = path;
             if (!file.is_open()) return 0;
             if (lt >= 0) last_turn = lt;                               // 中断期间换了回合：下一帧照常补 turn 事件
             if (resync && file_turn >= 0) last_turn = file_turn;
@@ -453,7 +534,13 @@ struct MatchRecorder {
         frames_since_edge = 0; hp_now.clear(); dmg_seen.clear(); inferred_turn.clear(); attacked_turn.clear();
         hq_pending[0] = hq_pending[1] = 0; log_seen.clear();
         act_out.clear(); act_pre.clear(); act_started = false; act_gap.clear(); act_attack_seen.clear();
-        opp_deck_out = false; mode_out = s.game_mode >= 0;
+        opp_deck_out = false; mode_out = !mode_key(s, tr.reserve_mode).empty();
+        arena_wait_until = 0; path_.clear();
+        const bool arena = mode_key(s, tr.reserve_mode) == "arena";
+        arena_w0 = arena ? s.arena_wins : -1; arena_l0 = arena ? s.arena_losses : -1;
+        const bool knockout = s.match_type.rfind("knockout", 0) == 0;
+        ko0 = knockout ? s.knockout_status : std::string();
+        post_arena = post_ko = false;
         act_attacks.clear(); frame_attacks.clear();
         state_pending = s.turn >= 1 && !s.finished ? s.turn : -1; state_wait = 0;   // 中途接入 / 重启接续：当前回合也补一条局面快照
         resync_turn = -1;
@@ -477,7 +564,7 @@ struct MatchRecorder {
             std::wstring path = dir + L"\\" + widen(stamp) + L".jsonl";   // 同一秒里开了两局：加序号，不写进别的局
             for (int k = 2; GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && k < 100; ++k)
                 path = dir + L"\\" + widen(stamp) + L"-" + std::to_wstring(k) + L".jsonl";
-            file.open(path, std::ios::binary | std::ios::app);
+            file.open(path, std::ios::binary | std::ios::app); path_ = path;
         }
         state = visible(v, tr);
         if (!resumed) {
@@ -485,9 +572,15 @@ struct MatchRecorder {
         o << "{\"type\":\"header\",\"schema\":3,\"client\":" << qs(s.client) << ",\"start\":\"" << iso
           << "\",\"start_unix_ms\":" << start_ms << ",\"pid\":" << s.pid << ",\"match_key\":\"" << key_hex(s.match_key)
           << "\",\"game_build\":" << qs(s.exe_digest.substr(0, 16)) << ",\"card_data\":" << qs(kCardDataHash)
-          << ",\"mode\":{\"selected\":" << (s.game_mode >= 0 ? std::to_string(s.game_mode) : "null")
-          << ",\"name\":" << qs(game_mode_key(s.game_mode, tr.reserve_mode))
-          << ",\"reserve\":" << (tr.reserve_mode ? "true" : "false") << ",\"raw\":" << qs(s.mode_raw) << "}"
+          << ",\"mode\":{" << mode_fields(s, tr.reserve_mode) << "}"
+          << ",\"match_type\":" << qs(s.match_type)
+          << ",\"match_id\":" << (s.match_id >= 0 ? std::to_string(s.match_id) : "null");
+        if (s.tournament_id > 0) o << ",\"tournament_id\":" << s.tournament_id;
+        if (arena_w0 >= 0) o << ",\"arena\":{\"wins\":" << arena_w0 << ",\"losses\":" << arena_l0 << "}";
+        if (!ko0.empty()) o << ",\"knockout\":{\"status\":" << qs(ko0) << ",\"tourney_id\":"
+                            << (s.knockout_tourney > 0 ? std::to_string(s.knockout_tourney) : "null")
+                            << ",\"name\":" << qs(s.knockout_name) << ",\"kind\":" << qs(knockout_kind(s.knockout_name)) << "}";
+        o
           << ",\"local_side\":\"" << (v.mine == 0 ? "left" : "right")
           << "\",\"joined_turn\":" << s.turn
           << ",\"first\":" << qs(s.starting_side == v.mine + 1 ? "me" : s.starting_side == v.opp + 1 ? "opp" : "")
@@ -580,6 +673,9 @@ struct MatchRecorder {
         emit(o.str());
         if (file.is_open()) file.close();
         open = false; closed = true; disc_ms = 0;
+        if ((arena_w0 >= 0 || !ko0.empty()) && strcmp(reason, "app_exit") != 0) {
+            arena_wait_until = unix_ms() + ARENA_WAIT_MS; post_arena = arena_w0 >= 0; post_ko = !ko0.empty();
+        }
     }
 
     // 攻击 / 总部伤害 / 攻防变化。只看玩家看得到的：双方公开区（总部区 / 前线 / 弃牌）与我方的牌。
@@ -690,7 +786,8 @@ struct MatchRecorder {
         for (const auto& e : s.damage) {
             int64_t tb; memcpy(&tb, &e.time, 8);
             if (!dmg_seen.insert({e.id, tb}).second) continue;
-            if (e.kind.empty() && e.amount == 0) continue;          // 读到正在写入的队列元素（全 0），丢弃
+            // 读到正在写入的队列元素（全 0 或未初始化的垃圾值，实测 amount = 1717986918），丢弃
+            if ((e.kind.empty() && e.amount == 0) || e.amount < 0 || e.amount > 999) continue;   // 血量可以是负数（溢出伤害），不限
             const St* ts = st_of(e.id);
             if (!ts) continue;
             const bool hqc = is_hq_card(ts->name);
@@ -982,6 +1079,7 @@ struct MatchRecorder {
         if (!enabled) return;
         const Snapshot& s = v.s;
         if (!s.error.empty()) return;
+        arena_post(s);
         if (disc_ms && open) {
             if (!v.in_match && unix_ms() - disc_ms < DISCONNECT_GRACE_MS) return;   // 重连后的过渡帧
             if (v.in_match && s.match_key == key) {
@@ -1000,11 +1098,9 @@ struct MatchRecorder {
         if (!open) { if (s.finished) { closed = true; key = s.match_key; return; } begin(v, tr); return; }
         ++frames;
         if (resync_tick(v, tr)) return;
-        if (!mode_out && s.game_mode >= 0) {           // 开局时没读到对局模式（主菜单还没建），之后读到了：补一条
+        if (!mode_out && !mode_key(s, tr.reserve_mode).empty()) {   // 开局时没读到对局模式（主菜单还没建），之后读到了：补一条
             mode_out = true;
-            emit(head("mode", s.turn) + ",\"selected\":" + std::to_string(s.game_mode) + ",\"name\":"
-                 + qs(game_mode_key(s.game_mode, tr.reserve_mode)) + ",\"reserve\":" + (tr.reserve_mode ? "true" : "false")
-                 + ",\"raw\":" + qs(s.mode_raw) + "}");
+            emit(head("mode", s.turn) + "," + mode_fields(s, tr.reserve_mode) + "}");
         }
         // 回合交界（与 MatchTracker 同规则）：回合号变化那一帧里的事件多半是上一回合最后的动作，
         // 记到上一回合，turn 事件放在本帧所有事件之后；例外是 id 表明正是新回合生成的牌

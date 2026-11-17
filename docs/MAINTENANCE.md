@@ -526,3 +526,80 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 - 选牌场景 `/Game/Maps/DraftDeck`：`BP_DraftDeckCreation_C`（`CurrentCards` / `PreviousCards` / `PickedCards` / `TotalCardCount` / `CanPick`），
   每张候选牌是 `BP_DraftingCard_C`（`cardName`、`CardIndex`、`bHasBeenPicked`）。
 - 竞技场对局：原生符号 `isDraftMatch`（kards-reverse `analysis/02-native-symbols.md`）。
+
+### 竞技场对局（对局记录的战绩，B-070，2026-11-17 打两局实测）
+
+读取在 `reader.hpp` 的 `// ---- match info` 分节（`find_match_ctrl` / `read_match_info`），结果进 `Snapshot.match_type` / `match_id` /
+`arena_wins` / `arena_losses`。菜单里也读（每秒一次）：结算后的战绩要等离开对局之后才到。
+
+- **对局控制器** `MatchControllerV2`（蓝图子类 `MatchController_C`，常驻 `/Game/Maps/StartingLevel`，一个运行时实例）：
+  - `match`（结构体，服务器下发的对局信息）：`match_type` 竞技场为 `"draft"`；`match_id`；`Status` 依次为 `pending` → `running` → `finished`；
+    `winner_id` / `winner_side` 结束后仍是 0 / 空，不能用来判胜负。另有双方 `player_id_*` / `deck_id_*`、`match_url` 等，不读。
+    下一局开始前保留上一局的值。
+  - `DraftStatus`（`MatchDraftStatus {wins, losses}`）：本轮竞技场战绩。实测结束（`Status = finished`）约 7.7 秒后从 0/0 变 1/0，
+    第二局后变 2/0；对局进行中保持开局时的值。
+  - `DraftStatus_0`（`DraftStatus {Status, wins, losses, Cards}`）与 `EndDetails`（`EndOfMatchDetails`：段位 / 星 / 经验等结算）
+    两局都没变过（`EndDetails` 全是 -1），竞技场不用。
+- **竞技场开始界面** `W_DraftStartScreen_C.wins` / `losses`（游戏实例下的运行时控件；`W_MatchDeckSelectionLayout_C` 的 WidgetTree
+  里另有一个从包加载的模板，值恒为 0，跳过 `RF_WasLoaded`）：与 `DraftStatus` 同一时刻更新。读取时优先用它（界面上显示的战绩），
+  没有时用 `DraftStatus`。
+- 未核对：游戏刚启动、还没打过竞技场时 `DraftStatus` 是否已是服务器上的战绩（实测那次本轮本来就是 0/0）；输掉一局时 `losses` 的变化；
+  打满一轮（结算奖励）后的值。
+- `BP_MatchData_C`（`unranked` / `isSinglePlayerMatch` / `TournamentID` / `isChallenge` / `inMatch`）竞技场对局里一直是默认值，没用。
+- 主菜单 `WBP_NUI_Playbar_C` 有两个运行时实例时（实测一个 2、一个 3），`read_mode_raw` 取的是游戏实例下的那个（3），对。
+
+### 对局模式的原生字段（B-072，2026-11-17 反汇编 + 菜单实测）
+
+主菜单的 `SelectedGameMode` 只是“选中了哪个页签”，不一定是这一局。游戏自己判断对局类型用的是原生 `MatchControllerV2` 上
+**两个没有反射信息的字节**：
+
+| 偏移（本版本） | 类型 | 谁写 | 谁读 |
+| --- | --- | --- | --- |
+| `0xC28` | `EAIMatchType`：0 NotAvailable 1 Training 2 Tutorial 3 Battle 4 Draft 5 Campaign 6 Unlocking | `EnterAILobby(MatchType, deckID, extraData, battleAIinstead)`；对战匹配超时转人机时（标志 `0xC0D`）原生代码直接写 3 | `isAIMatch`：`!= 0` |
+| `0xC29` | `EPVPMatchType`：0 NotAvailable 1 Battle 2 Draft 3 Challenge 4 Tournament 5 MiniSitNGo | `EnterPVPLobby(MatchType, deckID, opponentID, extraData)` | `isDraftMatch`：`== 2`；另一个导出函数 `== 1` |
+| `0xC2C` | int `deckID` | 上面两个入口 | — |
+
+另有 `0xC09`（对局阶段，`inMatch` = `>= 2`）、`0xC0B`（`isFindMatchInProgress` 一起看）。某处原生代码用一条 16 位写把 `0xC28` / `0xC29` 一起清零
+（离开大厅 / 对局后菜单里实测都是 0）；**对局进行中两个字节是否保持、重连进对局时是否有值，待各模式实测**（`--attach-test` 打印）。
+
+- 函数名 ↔ 原生实现：exe 里有一张 `FNameNativePtrPair` 表（函数名字符串指针 + exec 函数指针，MatchControllerV2 的在 `0x147e25xxx`）；
+  kards-reverse `native_symbols.json` / `02-native-symbols.md` 的 impl / exec 配对**错位一项**（`isDraftMatch` 列出的 exec 实为 `isAIMatch` 的），以注册表为准。
+- 读取（`Reader::native_cmp_offset`）：不写死偏移。在 GObjects 里找 outer 为 `MatchControllerV2` 的 UFunction `isAIMatch` / `isDraftMatch`，
+  在它 `+0x80..+0x180` 里找指向模块代码、以 `48 8B 42 20`（`mov rax,[rdx+20h]`，exec 函数开头）开始的指针，解析其中的
+  `80 B9 disp32 imm8`（`cmp byte ptr [rcx+disp32], imm8`），并校验常数（`isAIMatch` 为 0、`isDraftMatch` 为 2）。每次连接解析一次。
+- UFunction 参数可用 `--diag-props` 列出的前提是 `find_class` 接受 `Function`（研究时临时改过，现在不接受）。
+- 服务器对局类型字符串（`match.match_type`）：exe 里与 `EAIMatchType` 同序的 `training` / `tutorial` / `battle` / `campaign`，另有 `minisitngo`；
+  竞技场实测 `draft`。新一局开始前保留上一局的值，所以排在大厅类型之后。
+- 模式判定（`MatchRecorder::mode_key`）：大厅类型 → `match_type` → 主菜单。PVP 1 → 标准 / 经典（按预备模式），2 → 竞技场，3 → 好友对战，
+  4 / 5 → 锦标赛；AI 1 / 2 → 训练，3 → 标准 / 经典且 `vs_ai`，4 → 竞技场（人机），5 / 6 → 战役（6 Unlocking 是国家解锁关卡，归战役是推测）。
+
+### 锦标赛相关字段（2026-11-17 菜单里读到的值）
+
+- `BP_MatchData_C`（StartingLevel）：`TournamentID`（记录 header 的 `tournament_id`，> 0 才写）、`wasTournamentMatch`、`onlyTournamentDecks`、
+  `tournamentRoundMatchup`（`player1/2_id`、`player1/2_name`、`player1/2_score`、`last_match_end`）、`tournamentForfeitTime`；菜单里都是默认值。
+- `KardsSession.current_knockout_tourney`：当前开放的淘汰赛，实测 `{ID=255068, Name="Iron Tournament - November 2026", start_date, end_date, Rules, hasWon}`；
+  `all_knockout_tourneys` 为列表。
+- 淘汰赛（8 人对阵表，蓝图里 `Knockout8`）走 `MatchControllerV2.EnterKnockoutTournamentLobby(deckCode, extraData)`，不经 `EnterPVPLobby`；
+  `MatchController_C` 的 `S_KnockoutStatus`（`currentTournamentID` 等）、`knockoutID` / `knockoutRound` 是蓝图局部 / 结构体字段，不是成员。
+  断线重连回调 `MatchReconnected(unranked, knockoutRound, current_tourney_id)` 带锦标赛编号与轮次。
+- **钢铁赛（Iron Tournament，8 人淘汰赛，3 胜夺冠 / 输 1 局出局）实测（2026-11-17，1 胜 1 负出局）**：
+  - 两个大厅类型字节全程都是 0（不经 `EnterPVPLobby`）；`0xC09`（对局阶段）进大厅后 3、对局中 4、结束回到 0；`0xC08` 结束前短暂为 1。
+  - `match.match_type` = **`knockout_8`**（进对局前约 18 秒就已更新），`match_id` 每局不同；`Status` running → finished。
+  - `BP_KardsSession_C.KnockoutStatus`（`S_KnockoutStatus`）：**`status`** 是进度，`currentTournamentID` 出局后为 -1，`matchRewards`
+    （出局后为本次奖励，`Reason = "knockout_8_reward"`）、`players`、`waitingForKnockout`、`paymentCurrency`、`reconnectingToLobby`。
+    `status` 的取值来自蓝图字节码里的字符串常量（`W_KnockoutBracket_C` / `MatchController_C.SetKnockoutStatus`）：`in_lobby`、
+    `round_one` / `round_two` / `round_three`、`champion`、`loss_1` / `loss_2` / `loss_3`。实测出局后为 `loss_2`。
+  - 对阵表在 `W_KnockoutBracketPlayer_C."Knockout Player"`（`playerID` / `name`(FText) / `slot`；slot 0–7 首轮、8–11 半决赛、12–13 决赛、冠军另一个），
+    含其他玩家 id，不读。
+  - `BP_MatchData_C.TournamentID` / `wasTournamentMatch` / `tournamentRoundMatchup` 全程默认值（另一种锦标赛用的），`EndDetails` / `DraftStatus` 不变。
+  - 主菜单 `SelectedGameMode` = 8，关卡参数 `CurrentGameMode` = 8。
+- 蓝图里出现的其他 `match_type` 字符串（字节码常量）：`battle`、`draft`、`knockout_8`、`mini_sit_n_go`（另有 `minisitngo`）、`campaign`、`tutorial`、
+  `unlocking`、`npe_battle_*`（新手引导对战）。对战另有休闲开关（`W_MatchDeckSelectionLayout_C.CheckCasual` → `ToggleIsRankedMatch`，
+  `BP_MatchData_C.unranked`），记录在 `mode.unranked`，休闲局实测前不用于显示。
+- **区分赛事（B-073）**：`KardsSession.all_knockout_tourneys`（`{ID, Name, start_date, end_date, Rules, hasWon}`）是当前开放的淘汰赛，
+  2026-11 实测 4 个：255068 `Iron Tournament - November 2026`（钢铁赛）、255072 `Blitz …`（闪击赛）、255070 `Boot Camp …`（练兵赛）、
+  255071 `Classic …`（经典赛）；乱斗赛这期没开（按惯例应为 `Brawl …`，未见）。`Name` 是服务器给的英文，不随游戏语言变；`Rules` 为空映射。
+  `current_knockout_tourney` 是界面上当前选中 / 进入的那个。读取：对局中按 `KnockoutStatus.currentTournamentID` 在列表里找，找不到（出局后为 -1）
+  用 `current_knockout_tourney`；种类按名字关键词（`MatchRecorder::knockout_kind`），认不出的归“锦标赛”。
+- 主菜单页签名（`WBP_NUI_Playbar_C` 字节码）：Training、Battle、Draft、Campaign、Battle Code、World Championship、Tournament——E_GameMode 7 多半是 World Championship（未实测）。
+- 字节码里的字符串常量：`--diag-script <类> 96 hex` 导出各函数的字节码，`EX_StringConst`（`0x1F` + ASCII + `\0`）即字符串常量。

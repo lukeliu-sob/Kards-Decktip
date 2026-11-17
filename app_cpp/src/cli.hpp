@@ -530,6 +530,15 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                 printf("in_match=%d local_side=%d turn=%d opp_hand=%zu opp_deck=%d stable=%d err=%s\n",
                        (int)v.in_match, s.local_side, s.turn, v.opp_hand_count, v.opp_deck_count,
                        (int)s.stable, r.last_read_error().c_str());
+                {   // 对局模式的各个来源（MatchRecorder::mode_key 的依据）
+                    const char* src = ""; bool ai = false;
+                    const std::string mk = MatchRecorder::mode_key(s, false, &src, &ai);
+                    printf("mode=%s source=%s vs_ai=%d pvp_type=%d ai_type=%d match_type=%s match_id=%lld menu=%d "
+                           "tournament_id=%d unranked=%d knockout=%s/%d arena=%d/%d\n", mk.c_str(), src, (int)ai, s.pvp_type,
+                           s.ai_type, s.match_type.c_str(), s.match_id, s.game_mode, s.tournament_id, s.unranked,
+                           s.knockout_status.c_str(), s.knockout_tourney, s.arena_wins, s.arena_losses);
+                    printf("knockout_name=%s kind=%s\n", s.knockout_name.c_str(), MatchRecorder::knockout_kind(s.knockout_name).c_str());
+                }
                 for (int k = 0; k < 2; ++k)
                     for (int loc = 0; loc < 5; ++loc) {
                         int side = k == 0 ? v.mine : v.opp;

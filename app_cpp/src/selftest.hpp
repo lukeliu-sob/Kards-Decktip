@@ -1412,6 +1412,100 @@ static int run_filter_selftest() {
               && all.find("\"type\":\"mode\"") != std::string::npos && all.find("\"selected\":2,\"name\":\"standard\"") != std::string::npos,
               "mode: unknown at match start -> one mode event once it is read");
         check(hist_parse(all).mode == "standard", "history: mode event fills the mode missing from the header");
+        check(hist_mode_zh("") == L"未归类", "history: unknown mode shown as unclassified");
+        {   // 模式来源优先级（B-072）：大厅类型 > match_type > 主菜单
+            Snapshot m; m.game_mode = 2; m.match_type = "battle";
+            const char* src = ""; bool ai = true;
+            const bool menu_ok = MatchRecorder::mode_key(m, false, &src, &ai) == "standard" && std::string(src) == "match_type" && !ai;
+            m.pvp_type = 2;                                          // 竞技场大厅，菜单 / match_type 都过时
+            const bool pvp_ok = MatchRecorder::mode_key(m, false, &src, &ai) == "arena" && std::string(src) == "lobby";
+            m.pvp_type = 0; m.ai_type = 3;                           // 对战匹配转人机
+            const bool ai_ok = MatchRecorder::mode_key(m, true, &src, &ai) == "classic" && ai;
+            m.ai_type = 0; m.pvp_type = 4;
+            const bool tour_ok = MatchRecorder::mode_key(m, false) == "tournament";
+            m.pvp_type = 3;
+            const bool code_ok = MatchRecorder::mode_key(m, false) == "battle_code";
+            m.pvp_type = -1; m.ai_type = -1; m.match_type.clear(); m.game_mode = 8;
+            const bool fall_ok = MatchRecorder::mode_key(m, false, &src) == "tournament" && std::string(src) == "menu";
+            check(menu_ok && pvp_ok && ai_ok && tour_ok && code_ok && fall_ok,
+                  "mode: lobby type first, then server match_type, then the main menu; matchmaking-to-AI marked vs_ai");
+            HistMatch hm; hm.mode = "standard"; hm.vs_ai = true;
+            check(hist_mode_label(hm) == L"标准（人机）", "history: vs-AI standard match labeled");
+        }
+    }
+    // ---- 竞技场战绩（B-070）：header 带开局战绩；结算后战绩更新（footer 之后、离开对局也算）补一行 arena_result ----
+    {
+        MatchTracker st; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+        Snapshot q; q.local_side = 0; q.match_key = 0x59; q.turn = 1; q.game_mode = 3;
+        q.match_type = "draft"; q.match_id = 1344341355; q.arena_wins = 1; q.arena_losses = 0;
+        q.deck_ids_left = deck_of(100, 5); q.deck_ids_right = deck_of(200, 5);
+        q.zones[0][LOC_HQ] = {{90, "card_location_berlin", 0, true}};
+        auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
+        step(); step();
+        q.finished = true; step(); step();
+        const size_t n_footer = lines.size();
+        q.local_side = -1; q.match_key = 0; step();                  // 离开对局，战绩还没更新
+        const size_t n_wait = lines.size();
+        q.arena_wins = 2; step(); step();
+        std::string all; for (const auto& l : lines) all += l + "\n";
+        int n_res = 0; for (const auto& l : lines) n_res += l.find("\"type\":\"arena_result\"") != std::string::npos;
+        check(lines[0].find("\"match_type\":\"draft\",\"match_id\":1344341355,\"arena\":{\"wins\":1,\"losses\":0}") != std::string::npos,
+              "arena: header has match type / id and the run record before the match");
+        check(n_footer > 0 && lines[n_footer - 1].find("\"type\":\"footer\"") != std::string::npos && n_wait == n_footer
+              && n_res == 1 && lines.back().find("\"type\":\"arena_result\"") != std::string::npos
+              && lines.back().find("\"wins\":2,\"losses\":0") != std::string::npos,
+              "arena: run record updated after the footer -> one arena_result line");
+        const HistMatch hm = hist_parse(all);
+        check(hm.mode == "arena" && hist_mode_label(hm) == L"竞技场 第 2 局（2 胜 0 负）", "history: arena label with game number and record");
+    }
+    // ---- 淘汰赛（钢铁赛，B-072）：match_type knockout_8 → 锦标赛；header 带开局进度，结算后进度变化补 knockout_result ----
+    {
+        MatchTracker st; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+        Snapshot q; q.local_side = 1; q.match_key = 0x5a; q.turn = 1; q.game_mode = 8; q.pvp_type = 0; q.ai_type = 0;
+        q.match_type = "knockout_8"; q.match_id = 1344393495; q.knockout_status = "round_two"; q.knockout_tourney = 255068;
+        q.knockout_name = "Iron Tournament - November 2026";
+        q.deck_ids_left = deck_of(100, 5); q.deck_ids_right = deck_of(200, 5);
+        q.zones[1][LOC_HQ] = {{90, "card_location_berlin", 0, true}};
+        auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
+        step(); step();
+        q.finished = true; step(); step();
+        q.local_side = -1; q.match_key = 0; q.knockout_status = "in_lobby"; step();   // 中间值不写
+        q.knockout_status = "loss_2"; step(); step();
+        std::string all; for (const auto& l : lines) all += l + "\n";
+        int n_ko = 0; for (const auto& l : lines) n_ko += l.find("\"type\":\"knockout_result\"") != std::string::npos;
+        check(lines[0].find("\"name\":\"tournament\",\"source\":\"match_type\"") != std::string::npos
+              && lines[0].find("\"knockout\":{\"status\":\"round_two\",\"tourney_id\":255068,"
+                               "\"name\":\"Iron Tournament - November 2026\",\"kind\":\"iron\"}") != std::string::npos
+              && n_ko == 1 && lines.back().find("\"status\":\"loss_2\"") != std::string::npos,
+              "knockout: header has the round; elimination after the footer -> one knockout_result line");
+        const HistMatch hm = hist_parse(all);
+        check(hm.mode == "tour_iron" && hist_mode_label(hm) == L"钢铁赛 第 2 轮（出局）", "history: knockout label with event, round and outcome");
+        check(MatchRecorder::knockout_kind("Blitz Tournament - November 2026") == "blitz"
+              && MatchRecorder::knockout_kind("Boot Camp Tournament - November 2026") == "boot_camp"
+              && MatchRecorder::knockout_kind("Classic Tournament - November 2026") == "classic"
+              && MatchRecorder::knockout_kind("Brawl Tournament - December 2026") == "brawl"
+              && MatchRecorder::knockout_kind("Some New Cup") == "",
+              "knockout: event kind from the server's tournament name (unknown -> plain tournament)");
+        q.knockout_name = "Some New Cup";
+        HistMatch hm2 = hist_parse("{\"type\":\"header\",\"schema\":3,\"mode\":{\"name\":\"tournament\"},\"knockout\":{\"status\":\"round_one\",\"name\":\"Some New Cup\"}}\n");
+        check(hm2.mode == "tournament" && hist_mode_label(hm2) == L"锦标赛 第 1 轮", "history: unknown knockout event stays under tournament");
+    }
+    // ---- 对局记录页：总部剩余血量只写精确值（伤害条目配对），对不上不写 ----
+    {
+        const std::string rec =
+            "{\"type\":\"header\",\"schema\":3,\"start\":\"2026-11-17T16:06:31\",\"local_side\":\"left\",\"joined_turn\":1}\n"
+            "{\"type\":\"hq_damage\",\"t\":723.7,\"turn\":31,\"side\":\"opp\",\"amount\":4,\"hq_left_est\":18}\n"
+            "{\"type\":\"hp\",\"t\":724.0,\"turn\":31,\"side\":\"opp\",\"id\":1,\"card\":\"card_location_stalingrad\",\"hq\":true,\"kind\":\"gain\",\"amount\":4,\"hp\":24}\n"
+            "{\"type\":\"hp\",\"t\":724.6,\"turn\":31,\"side\":\"opp\",\"id\":1,\"card\":\"card_location_stalingrad\",\"hq\":true,\"kind\":\"damage\",\"amount\":4,\"hp\":24}\n"
+            "{\"type\":\"hq_damage\",\"t\":906.1,\"turn\":35,\"side\":\"opp\",\"amount\":3,\"hq_left_est\":9}\n";
+        const HistMatch hm = hist_parse(rec);
+        int n_exact = 0, n_bare = 0, n_est = 0;
+        for (const auto& e : hm.events) {
+            if (e.line == L"总部受到 4 点伤害（剩余 24）") ++n_exact;
+            if (e.line == L"总部受到 3 点伤害") ++n_bare;
+            if (e.line.find(L"约") != std::wstring::npos) ++n_est;
+        }
+        check(n_exact == 1 && n_bare == 1 && n_est == 0, "history: HQ left only from a matching damage entry (exact), never estimated");
     }
     // ---- 对局记录：header 的版本 / 模式字段，每回合局面快照（state） ----
     {
@@ -1429,7 +1523,7 @@ static int run_filter_selftest() {
         auto count_state = [&] { int k = 0; for (const auto& l : lines) k += l.find("\"type\":\"state\"") != std::string::npos; return k; };
         step();
         check(lines[0].find("\"game_build\":\"0123456789abcdef\",\"card_data\":\"" + std::string(kCardDataHash) + "\"") != std::string::npos
-              && lines[0].find("\"mode\":{\"selected\":2,\"name\":\"classic\",\"reserve\":true,\"raw\":\"KardsGameInstance2.MatchType=x\"}") != std::string::npos
+              && lines[0].find("\"mode\":{\"selected\":2,\"name\":\"classic\",\"source\":\"menu\",\"vs_ai\":false,\"pvp_type\":null,\"ai_type\":null,\"unranked\":null,\"reserve\":true,\"raw\":\"KardsGameInstance2.MatchType=x\"}") != std::string::npos
               && lines[0].find("\"schema\":3") != std::string::npos, "recorder: header has game build / card data / mode");
         for (int k = 0; k < 4; ++k) step();
         check(count_state() == 0, "state: waits for the turn start to settle");

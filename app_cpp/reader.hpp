@@ -331,6 +331,16 @@ struct Snapshot {
     uint32_t    pid = 0;
     std::string exe_digest;     // 游戏 EXE 的 SHA-256（游戏版本标识，对局记录 header 的 game_build）
     std::string mode_raw;       // 对局模式候选字段的原值（每局读一次，MAINTENANCE.md“预备模式”）
+    std::string match_type;     // 服务器对局类型（MatchController.match.match_type：竞技场 "draft"）；空 = 没读到
+    long long   match_id = -1;  // 服务器对局编号
+    int ai_type = -1;           // 大厅类型 EAIMatchType（0 无 1 训练 2 教程 3 对战（匹配转人机）4 竞技场 5 战役 6 解锁）；-1 = 没读到
+    int pvp_type = -1;          // 大厅类型 EPVPMatchType（0 无 1 对战 2 竞技场 3 挑战（好友）4 锦标赛 5 MiniSitNGo）；-1 = 没读到
+    int tournament_id = -1;     // BP_MatchData_C.TournamentID（钢铁赛等淘汰赛里也是 0，用途未知）
+    int unranked = -1;          // BP_MatchData_C.unranked（对战的休闲模式开关）；-1 = 没读到
+    std::string knockout_status;   // 淘汰赛进度 KnockoutStatus.status：in_lobby / round_one / round_two / round_three / champion / loss_1..3
+    int knockout_tourney = -1;     // 淘汰赛编号：KnockoutStatus.currentTournamentID（出局后为 -1），没有时取 current_knockout_tourney.ID
+    std::string knockout_name;     // 淘汰赛英文名（"Iron Tournament - November 2026"；钢铁赛 Iron / 闪击赛 Blitz / 练兵赛 Boot Camp / 经典赛 Classic / 乱斗赛 Brawl）
+    int arena_wins = -1, arena_losses = -1;   // 本轮竞技场战绩（结算后约 8 秒更新；菜单里也读）；-1 = 没读到
     int         game_mode = -1; // WBP_NUI_Playbar_C.SelectedGameMode（E_GameMode：1 训练 2 对战 3 竞技场 4 战役 6 战斗代码 8 锦标赛）；-1 未读到
     int         local_side = -1;   // 0=left 1=right -1=不在对局（ESideEnum 1/2/0）
     int         turn = -1;
@@ -390,7 +400,8 @@ public:
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
         fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
-        mode_key_ = 0; mode_raw_.clear();
+        mode_key_ = 0; mode_raw_.clear(); mc_ = ds_ = md_ = ks_ = 0; mc_found_ = false; mc_scan_ = mi_frame_ = -1000;
+        ai_off_ = pvp_off_ = -1; lobby_tried_ = false;
         hist_ = 0; hist_cache_.clear(); card_first_.clear(); om_ = 0; act_cache_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
@@ -480,6 +491,7 @@ public:
             s.mode_raw = mode_raw_;
             s.game_mode = game_mode_from_raw(mode_raw_);
         }
+        read_match_info(s);
         s.local_side = gs_ ? ((local_side_ == 1) ? 0 : (local_side_ == 2) ? 1 : -1) : -1;
         s.finished = finished_;
         s.turn = turn_; s.deck_left = deck_left_; s.deck_right = deck_right_;
@@ -1356,6 +1368,163 @@ public:
             out += std::string(c[0]) + "." + c[1] + "=" + val;
         }
         return out;
+    }
+    // ---- match info ----
+    // 对局控制器（MatchControllerV2，蓝图子类 MatchController_C，在 StartingLevel 常驻）与竞技场开始界面
+    // （W_DraftStartScreen_C，游戏实例下的运行时控件）上的对局 / 竞技场字段，2026-11-17 打两局竞技场实测（MAINTENANCE.md 第 7 节
+    // “竞技场对局”）：match.match_type（竞技场 "draft"）/ match_id；DraftStatus {wins, losses} 与开始界面的 wins / losses
+    // 是本轮竞技场的战绩，对局结束约 8 秒后（服务器回包）才更新。对象按需找一次（菜单里也读：结算后的战绩在离开对局后才到），
+    // 之后每秒读一次标量
+    // 对局控制器的大厅类型（B-072，MAINTENANCE.md 第 7 节“对局模式的原生字段”）：原生 MatchControllerV2 上两个没有反射的字节，
+    // EAIMatchType（EnterAILobby 写）与 EPVPMatchType（EnterPVPLobby 写）。偏移不写死：找到 UFunction isAIMatch / isDraftMatch，
+    // 取它的原生实现（UFunction 里指向模块代码、以 mov rax,[rdx+20h] 开头的指针），解析其中的 cmp byte ptr [rcx+disp32], imm8。
+    // 实测 isAIMatch = [0xC28] != 0、isDraftMatch = [0xC29] == 2。want_imm 校验比较的常数；-1 = 没找到
+    int32_t native_cmp_offset(uint64_t owner_cls, const char* fn, int want_imm) {
+        int32_t found = -1;
+        if (!owner_cls || !base_ || !size_of_image_) return -1;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            if (found >= 0) return;
+            UObjectHead u;
+            if (!uobject(ptr, u) || u.outer != owner_cls) return;
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on != fn) return;
+            try { if (class_name_cached(u.cls) != "Function") return; } catch (...) { return; }
+            uint8_t blk[0x100] = {};
+            if (!read(ptr + 0x80, blk, sizeof blk)) return;
+            for (size_t k = 0; k + 8 <= sizeof blk && found < 0; k += 8) {
+                uint64_t q; memcpy(&q, blk + k, 8);
+                if (q < base_ || q >= base_ + size_of_image_) continue;
+                uint8_t code[48] = {};
+                if (!read(q, code, sizeof code)) continue;
+                if (!(code[0] == 0x48 && code[1] == 0x8B && code[2] == 0x42 && code[3] == 0x20)) continue;   // DECLARE_FUNCTION 的开头
+                for (size_t j = 4; j + 7 <= sizeof code; ++j)
+                    if (code[j] == 0x80 && code[j + 1] == 0xB9) {                                     // cmp byte ptr [rcx+disp32], imm8
+                        int32_t disp; memcpy(&disp, code + j + 2, 4);
+                        if (code[j + 6] == (uint8_t)want_imm && disp > 0 && disp < 0x10000) found = disp;
+                        break;
+                    }
+            }
+        });
+        return found;
+    }
+    void find_match_ctrl() {
+        mc_ = ds_ = md_ = ks_ = 0; mc_draft_ = mc_match_ = PropInfo{}; mt_type_ = mt_id_ = PropInfo{}; ds_w_ = ds_l_ = PropInfo{};
+        auto runtime = [&](const char* cn, uint64_t& obj, uint64_t& cls_out) {
+            const uint64_t cls = find_class(cn);
+            if (!cls) return;
+            for_each_object([&](int32_t, uint64_t ptr) {
+                if (obj) return;
+                UObjectHead u;
+                if (!uobject(ptr, u) || !u.cls || !is_instance_of(ptr, cls, cn)) return;
+                std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+                if (on.rfind("Default__", 0) == 0 || (u.flags & 0x80000)) return;   // 跳过类默认对象与从包加载的控件模板
+                obj = ptr; cls_out = u.cls;
+            });
+        };
+        try {
+            uint64_t mcls = 0, dcls = 0;
+            runtime("MatchControllerV2", mc_, mcls);
+            if (mc_ && ai_off_ < 0 && pvp_off_ < 0 && !lobby_tried_) {   // 每次连接解析一次（同一 EXE 偏移不变）
+                lobby_tried_ = true;
+                const uint64_t base_cls = find_class("MatchControllerV2");
+                ai_off_ = native_cmp_offset(base_cls, "isAIMatch", 0);
+                pvp_off_ = native_cmp_offset(base_cls, "isDraftMatch", 2);
+            }
+            if (mc_) {
+                mc_draft_ = find_property(mcls, "DraftStatus");
+                mc_match_ = find_property(mcls, "match");
+                if (mc_match_.offset >= 0)
+                    if (const uint64_t st = probe_struct_of(mc_match_.field)) {
+                        mt_type_ = find_property(st, "match_type");
+                        mt_id_ = find_property(st, "match_id");
+                    }
+                if (mc_draft_.offset >= 0)
+                    if (const uint64_t st = probe_struct_of(mc_draft_.field)) {
+                        md_w_ = find_property(st, "wins");
+                        md_l_ = find_property(st, "losses");
+                    }
+            }
+            runtime("W_DraftStartScreen_C", ds_, dcls);
+            if (ds_) { ds_w_ = find_property(dcls, "wins"); ds_l_ = find_property(dcls, "losses"); }
+            uint64_t mdcls = 0;
+            runtime("BP_MatchData_C", md_, mdcls);                    // 锦标赛编号（BP_MatchData_C.TournamentID）
+            if (md_) { md_tid_ = find_property(mdcls, "TournamentID"); md_unr_ = find_property(mdcls, "unranked"); }
+            uint64_t kscls = 0;                                       // 淘汰赛进度（BP_KardsSession_C.KnockoutStatus：S_KnockoutStatus）
+            runtime("BP_KardsSession_C", ks_, kscls);
+            ko_status_ = ko_tid_ = PropInfo{}; ks_ko_ = PropInfo{};
+            if (ks_) {
+                ks_ko_ = find_property(kscls, "KnockoutStatus");
+                if (const uint64_t st = ks_ko_.offset >= 0 ? probe_struct_of(ks_ko_.field) : 0)
+                    for_each_property(st, [&](const std::string& nm, const PropInfo& q) {   // 蓝图结构体字段名带 _数字_GUID 后缀
+                        const std::string sn = short_name(nm);
+                        if (sn == "status") ko_status_ = q;
+                        else if (sn == "currentTournamentID") ko_tid_ = q;
+                        return false;
+                    });
+                // 淘汰赛列表（KardsSession.all_knockout_tourneys：{ID, Name, start_date, end_date, Rules, hasWon}）与当前选中的那个；
+                // Name 是服务器给的英文名（"Iron Tournament - November 2026"），用来区分钢铁赛 / 闪击赛 / 练兵赛 / 经典赛 / 乱斗赛
+                ks_all_ = find_property(kscls, "all_knockout_tourneys");
+                ks_cur_ = find_property(kscls, "current_knockout_tourney");
+                kt_size_ = 0; kt_id_ = kt_name_ = PropInfo{};
+                uint64_t st = 0;
+                if (ks_all_.offset >= 0) {
+                    const auto in = probe_inner_fields(ks_all_.field, 1);
+                    if (!in.empty()) { st = probe_struct_of(in[0]); kt_size_ = i32(in[0] + 0x34); }
+                }
+                if (!st && ks_cur_.offset >= 0) st = probe_struct_of(ks_cur_.field);
+                if (st) { kt_id_ = find_property(st, "ID"); kt_name_ = find_property(st, "Name"); }
+            }
+        } catch (...) { mc_ = ds_ = 0; }
+        mc_found_ = true;
+    }
+    void read_match_info(Snapshot& s) {
+        if (!mc_found_ || frame_ - mc_scan_ >= 240) { mc_scan_ = frame_; if (!mc_ || !ds_) find_match_ctrl(); }   // 没找到：约每分钟再找
+        if (frame_ - mi_frame_ >= 4) {   // 约每秒读一次
+            mi_frame_ = frame_;
+            mi_type_.clear(); mi_id_ = -1; mi_w_ = mi_l_ = -1; mi_ai_ = mi_pvp_ = mi_tid_ = mi_unr_ = mi_ko_tid_ = -1; mi_ko_.clear();
+            try {
+                if (mc_ && mc_match_.offset >= 0) {
+                    if (mt_type_.offset >= 0) mi_type_ = fstring_raw(mc_ + mc_match_.offset + mt_type_.offset);
+                    if (mt_id_.offset >= 0) mi_id_ = mt_id_.size == 8 ? (long long)u64(mc_ + mc_match_.offset + mt_id_.offset)
+                                                                     : (long long)i32(mc_ + mc_match_.offset + mt_id_.offset);
+                }
+                if (mc_ && ai_off_ > 0) { const int v = u8(mc_ + ai_off_); mi_ai_ = v <= 6 ? v : -1; }      // EAIMatchType 0–6
+                if (mc_ && pvp_off_ > 0) { const int v = u8(mc_ + pvp_off_); mi_pvp_ = v <= 5 ? v : -1; }  // EPVPMatchType 0–5
+                if (md_ && md_tid_.offset >= 0) mi_tid_ = i32(md_ + md_tid_.offset);
+                if (md_ && md_unr_.offset >= 0) mi_unr_ = dump_value(md_ + md_unr_.offset, md_unr_.field, 0) == "true" ? 1 : 0;
+                if (ks_ && ks_ko_.offset >= 0) {
+                    if (ko_status_.offset >= 0) mi_ko_ = fstring_raw(ks_ + ks_ko_.offset + ko_status_.offset);
+                    if (ko_tid_.offset >= 0) mi_ko_tid_ = i32(ks_ + ks_ko_.offset + ko_tid_.offset);
+                    if (mi_ko_.size() > 32) mi_ko_.clear();
+                    // 赛事名：对局中按 currentTournamentID 在列表里找；找不到（出局后为 -1 等）用 current_knockout_tourney
+                    mi_ko_name_.clear();
+                    if (kt_id_.offset >= 0 && kt_name_.offset >= 0) {
+                        if (mi_ko_tid_ > 0 && ks_all_.offset >= 0 && kt_size_ > 0) {
+                            const uint64_t data = u64(ks_ + ks_all_.offset); const int32_t n = i32(ks_ + ks_all_.offset + 8);
+                            for (int32_t k = 0; data && k < n && k < 32; ++k) {
+                                const uint64_t e = data + (uint64_t)k * kt_size_;
+                                if (i32(e + kt_id_.offset) == mi_ko_tid_) { mi_ko_name_ = fstring_raw(e + kt_name_.offset); break; }
+                            }
+                        }
+                        if (mi_ko_name_.empty() && ks_cur_.offset >= 0) {
+                            const uint64_t e = ks_ + ks_cur_.offset;
+                            if (mi_ko_tid_ <= 0) mi_ko_tid_ = i32(e + kt_id_.offset);
+                            mi_ko_name_ = fstring_raw(e + kt_name_.offset);
+                        }
+                        if (mi_ko_name_.size() > 120) mi_ko_name_.clear();
+                    }
+                }
+                if (ds_ && ds_w_.offset >= 0 && ds_l_.offset >= 0) {   // 界面上显示的战绩优先
+                    mi_w_ = i32(ds_ + ds_w_.offset); mi_l_ = i32(ds_ + ds_l_.offset);
+                } else if (mc_ && mc_draft_.offset >= 0 && md_w_.offset >= 0 && md_l_.offset >= 0) {
+                    mi_w_ = i32(mc_ + mc_draft_.offset + md_w_.offset); mi_l_ = i32(mc_ + mc_draft_.offset + md_l_.offset);
+                }
+            } catch (...) { mc_ = ds_ = 0; mc_found_ = false; }   // 对象失效：下一帧重新找
+            if (mi_w_ < 0 || mi_w_ > 99 || mi_l_ < 0 || mi_l_ > 99) mi_w_ = mi_l_ = -1;
+        }
+        s.match_type = mi_type_; s.match_id = mi_id_; s.arena_wins = mi_w_; s.arena_losses = mi_l_;
+        s.ai_type = mi_ai_; s.pvp_type = mi_pvp_; s.tournament_id = mi_tid_;
+        s.unranked = mi_unr_; s.knockout_status = mi_ko_; s.knockout_tourney = mi_ko_tid_; s.knockout_name = mi_ko_name_;
     }
     std::vector<std::string> diag_dump(const std::string& cls_name, const std::vector<std::string>& props) {
         std::vector<std::string> out;
@@ -3065,6 +3234,14 @@ private:
     uint64_t gs_ = 0, logic_ = 0, card_cls_ = 0, gs_scan_fallback_ = 0;
     uint64_t mode_key_ = 0; std::string mode_raw_;   // 对局模式原值（按局缓存，read_mode_raw）
     int mode_try_ = 0;                               // 上次读对局模式的帧号
+    uint64_t mc_ = 0, ds_ = 0, md_ = 0, ks_ = 0;     // 对局控制器 / 竞技场开始界面 / BP_MatchData_C / BP_KardsSession_C（find_match_ctrl）
+    PropInfo md_unr_, ks_ko_, ko_status_, ko_tid_, ks_all_, ks_cur_, kt_id_, kt_name_; int32_t kt_size_ = 0;
+    std::string mi_ko_, mi_ko_name_; int mi_unr_ = -1, mi_ko_tid_ = -1;
+    int32_t ai_off_ = -1, pvp_off_ = -1; bool lobby_tried_ = false;   // 大厅类型两个字节的偏移（native_cmp_offset）
+    PropInfo md_tid_; int mi_ai_ = -1, mi_pvp_ = -1, mi_tid_ = -1;
+    bool mc_found_ = false; int mc_scan_ = -1000;
+    PropInfo mc_draft_, mc_match_, mt_type_, mt_id_, md_w_, md_l_, ds_w_, ds_l_;
+    std::string mi_type_; long long mi_id_ = -1; int mi_w_ = -1, mi_l_ = -1, mi_frame_ = -1000;   // read_match_info 的结果
     uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
     uint64_t om_ = 0;                            // 当前局的 BP_OnlineMatch_C（动作流）
     std::map<int32_t, HistEntry> hist_cache_;    // 条目序号 → 类型 / 受影响的牌
