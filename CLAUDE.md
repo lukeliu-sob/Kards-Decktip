@@ -10,8 +10,14 @@ KARDS（UE5 卡牌游戏）对局记牌器：Windows 单文件 C++ 程序，只�
 索引与“改动 → 先读”速查见 `docs/README.md`。文档里给的是符号名和代码分节注释（如 `// ---- tracker filter`），不是行号——用 Grep 定位。
 改了结构体、文件格式或分节后同步更新对应文档（ctest `doc_anchors` 会检查文档引用的分节注释是否存在）。
 
+**定位代码先用索引**：`python app_cpp/tools/codemap.py <符号片段或中文功能名>` 给出 `file:line`、行数与说明；
+`--file <文件>` 看提纲（大文件先看提纲再按行读），`--long [N]` 列长函数。新功能起了新英文名就在 GLOSSARY.md 加一行；
+`docs/CODEMAP.md` 随构建自动重新生成，和源码一起提交（CI 检查）。
+
 | 文档 | 内容 |
 | --- | --- |
+| `docs/GLOSSARY.md` | 中文功能名 ↔ 标识符（需求是中文、代码是英文缩写，先查这里） |
+| `docs/CODEMAP.md` | 生成的代码索引：各文件分节与全部符号 + 说明（不含行号） |
 | `docs/ARCHITECTURE.md` | 代码地图：分节与关键符号、线程 / 锁 / 定时器、每帧数据流、主窗口与悬浮窗（各 `OVP_*` 窗清单、新增悬浮窗步骤）、常见改动落点、自检 |
 | `docs/DATA_STRUCTURES.md` | `Snapshot` → `TrackerView` → `MatchTracker` / `MatchRecorder` → 界面汇总；**四套 side 下标约定**、牌区编码、卡牌 id 与卡名规则 |
 | `docs/DATA_FORMATS.md` | **数据生成流水线**（第 0 节）、`data/*.json`、生成的 `.inc`、`--dump-card-data`、`live/snapshot.json`、`overlay.ini`、对局记录 jsonl |
@@ -41,7 +47,7 @@ app_cpp\bin\KardsTip.exe --demo           合成数据预览界面，不需要�
 
 ## 测试 / 诊断
 
-没有单元测试框架。`build.cmd test` 跑 ctest：`filter_selftest`（信息隔离自检，`--filter-selftest`）、`arena_test`、`doc_anchors`。
+没有单元测试框架。`build.cmd test` 跑 ctest：`filter_selftest`（信息隔离自检，`--filter-selftest`）、`arena_test`、`doc_anchors`、`codemap`。
 
 ```powershell
 .\app_cpp\bin\KardsTip.exe --filter-selftest | Out-String

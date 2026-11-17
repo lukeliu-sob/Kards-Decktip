@@ -2,8 +2,13 @@
 
 按“要做什么”找文档。行号会随提交漂移，文档里统一给**符号名 / 代码里的分节注释**，用 Grep 定位。
 
+**找代码**：`python app_cpp/tools/codemap.py <关键词>` 直接给出 `file:line`（中文功能名如“坟场”“乌拉尔类”会按 GLOSSARY.md 展开成标识符）；
+`--file <文件>` 看一个文件的提纲，`--long` 列出长函数。
+
 | 文档 | 内容 | 什么时候读 |
 | --- | --- | --- |
+| [GLOSSARY.md](GLOSSARY.md) | 中文功能名 ↔ 代码标识符（乌拉尔类 = `upgrade`、七十三联队 = `d73` …） | 需求用中文描述、不知道代码里叫什么 |
+| [CODEMAP.md](CODEMAP.md) | **生成文件**：按文件 → 分节列出全部函数 / 结构体 / 全局及说明（`codemap.py --write`，随构建更新） | 浏览某个文件有什么；查行号用 `codemap.py` 命令 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 代码地图：`main.cpp` 与 `src/*.hpp` 各文件 / 分节与关键函数、线程与锁、每帧数据流、常见改动的落点 | 第一次改代码前；不知道某个功能写在哪 |
 | [DATA_STRUCTURES.md](DATA_STRUCTURES.md) | 核心结构体字段与不变量：`Snapshot` → `TrackerView` → `MatchTracker` / `MatchRecorder` → 界面汇总；side 下标约定、卡牌 id 规则 | 读 / 改记牌逻辑、信息隔离、对局记录 |
 | [DATA_FORMATS.md](DATA_FORMATS.md) | 数据生成流水线（第 0 节）；文件格式：`data/*.json`、生成的 `.inc`、`--dump-card-data` 导出、`live/snapshot.json`、`live/overlay.ini`、`live/matches/*.jsonl` | 改数据流水线、加输出字段、写外部工具读输出 |
@@ -16,6 +21,7 @@
 
 ## 速查：改动 → 先读
 
+- 不知道功能在哪 → GLOSSARY.md 找标识符 → `codemap.py <标识符>` 定位
 - 从游戏读一个新字段 → MAINTENANCE.md 第 2 / 4 节 → ARCHITECTURE.md“加一个游戏字段”
 - 改“对方能看到什么” → DATA_STRUCTURES.md 第 2 节（`TrackerView`）→ ARCHITECTURE.md“信息隔离”
 - 改衍生牌归因 / 候选池 → DATA_STRUCTURES.md 第 4 节（`GenHint`）+ MAINTENANCE.md 第 6 节 + DATA_FORMATS.md 第 1 节

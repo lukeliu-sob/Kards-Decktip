@@ -5,6 +5,8 @@
 结构体字段见 [DATA_STRUCTURES.md](DATA_STRUCTURES.md)；文件格式见 [DATA_FORMATS.md](DATA_FORMATS.md)。
 
 > 行号会漂移。下文给的是**符号名**和代码里的**分节注释**（形如 `// ---- tracker filter`），用 Grep 定位。
+> 要 `file:line`：`python app_cpp/tools/codemap.py <符号或中文功能名>`；全部符号的生成清单见 [CODEMAP.md](CODEMAP.md)，
+> 中文功能名 ↔ 标识符见 [GLOSSARY.md](GLOSSARY.md)。
 
 ## 1. 文件一览
 
@@ -32,6 +34,7 @@ app_cpp/
     sim_api_survey.py         模拟器调研（B-054）：卡牌蓝图调用的游戏接口统计
     构建 / 测试 / 发版：
     check_doc_anchors.py      ctest doc_anchors：文档引用的分节注释在源码里存在
+    codemap.py                代码索引：查询符号的 file:line / 文件提纲 / 长函数；构建时生成 docs/CODEMAP.md（ctest codemap）
     bump_version.py           推进版本号；release_notes.py（CI 取 CHANGELOG 段落）；cpack_post.cmake + zip_add_guide.py（打包后处理）
     gen_test_ratings.py       测试用竞技场评分方案
   data/                 输入数据（见 DATA_FORMATS.md 第 1 节）
@@ -115,6 +118,8 @@ app_cpp/
 `Layout` 里每个字段 `-1` 表示“未反射到且没有常量”。新字段一律先用 `-1` 默认，读的时候判 `>= 0`。
 
 ## 4. 分节与关键符号（按 include 顺序，跨 `src/*.hpp`）
+
+下表是人工挑出的关键符号和要点；完整清单（含每个符号的说明）见生成的 [CODEMAP.md](CODEMAP.md)。
 
 | 分节注释 / 位置 | 关键符号 | 作用 |
 | --- | --- | --- |

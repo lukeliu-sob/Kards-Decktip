@@ -82,7 +82,7 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
 `.github/workflows/ci.yml`（GitHub Actions，`windows-2022` 托管机：带 VS 2022 17.14；`windows-2025` / `windows-latest` 已迁到 VS 2026，没有 VS 2022）：
 
 - **push 到 main / PR**（build 任务，约 2 分钟）：用镜像自带的 VS 2022 17.14 跑 `build.cmd test`（编译 `/W4 /WX` +
-  `--filter-selftest` + `--arena-test` + 文档锚点检查 `tools/check_doc_anchors.py`）；检查已提交的 `.inc` 与 `data/*.json` 一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
+  `--filter-selftest` + `--arena-test` + 文档锚点检查 `tools/check_doc_anchors.py` + 代码索引检查 `tools/codemap.py --check`）；检查已提交的 `.inc` 与 `data/*.json`、`docs/CODEMAP.md` 与源码一致；摘要列出 cl 版本是否等于锁定版本和 exe 的 SHA-256
   （镜像版本常滞后或超前，不等时哈希不可比对，不算失败），exe 作为产物保留 7 天。
 - **推送 `v*` tag / 手动“发版预演”**（release 任务，约 10–15 分钟）：下载 `toolchain.ini` 的固定版本安装程序（校验微软签名
   与版本号）装到 `C:\vs-pinned`，以 `KARDS_STRICT_TOOLCHAIN=1`（cl 补丁号不符即失败）跑 `build.cmd package`；
@@ -130,6 +130,7 @@ Kards-Decktip/
     tools/extract_hq_nations.py    --dump-card-data 之后：总部卡 → 国家（data/hq_nations.json，选牌提示的国家评分用）
     tools/extract_import_ids.py    仓库外 ../kards/data/cards.db → 卡组代码标识（data/import_ids.json，“复制代码”用；新扩展后重跑）
     tools/check_doc_anchors.py     ctest doc_anchors：文档引用的代码分节注释（// ---- …）在源码里都存在
+    tools/codemap.py               代码索引：查符号的 file:line（中文关键词按 docs/GLOSSARY.md 展开）；构建时生成 docs/CODEMAP.md，ctest codemap 检查
     tools/sim_api_survey.py        模拟器调研（B-054）：统计卡牌蓝图调用的游戏接口
     tools/gen_test_ratings.py      测试用：按卡名哈希生成一套竞技场评分 → live/arena/测试评分.json（调试选牌提示）
     build.cmd               构建入口：定位 MSVC 后调用 CMake 预设（release / debug / test / package）

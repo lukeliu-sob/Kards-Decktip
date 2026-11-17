@@ -9,6 +9,9 @@
 
 ## 未发布
 
+### 开发
+- 代码索引 `tools/codemap.py`：按符号片段或中文功能名查 `file:line`、看文件提纲、列长函数；构建时生成 `docs/CODEMAP.md`，新增中文术语表 `docs/GLOSSARY.md`；ctest `codemap` 与 CI 检查二者与源码一致（B-074）。
+
 ## V2.22（2026-11-17）
 
 ### 新增

@@ -1,5 +1,5 @@
 # CI
-#   build   每次 push / PR：用镜像自带的 VS 2022 17.14 构建 + --filter-selftest，检查 .inc 已提交；
+#   build   每次 push / PR：用镜像自带的 VS 2022 17.14 构建 + --filter-selftest，检查 .inc 与 docs/CODEMAP.md 已提交；
 #           摘要列出 cl 版本是否等于 toolchain.ini 锁定的 CL_VERSION（不等时哈希不可与本地比对，不算失败）。
 #   release 推送 v* tag，或手动运行并勾选“发版预演”：按 toolchain.ini 安装锁定版本的 VS Build Tools，
 #           严格模式（KARDS_STRICT_TOOLCHAIN=1）构建 + 自检 + 打包，exe 与本地同版本工具链编出的逐字节相同；
@@ -39,6 +39,12 @@ jobs:
         run: |
           git diff --exit-code -- app_cpp/card_titles.inc app_cpp/card_details.inc
           if ($LASTEXITCODE) { Write-Error "data/*.json 改了但没提交重新生成的 .inc：本地运行 build.cmd 后一起提交"; exit 1 }
+
+      - name: 检查已提交的 docs/CODEMAP.md 与源码一致
+        shell: pwsh
+        run: |
+          git diff --exit-code -- docs/CODEMAP.md
+          if ($LASTEXITCODE) { Write-Error "源码改了但没提交重新生成的 docs/CODEMAP.md：本地运行 build.cmd 后一起提交"; exit 1 }
 
       - name: 记录工具链与 exe 哈希
         shell: pwsh

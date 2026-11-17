@@ -117,6 +117,17 @@ target_link_options(KardsTip PRIVATE $<$<CONFIG:Release>:/Brepro>)
 target_link_libraries(KardsTip PRIVATE
     user32 gdi32 gdiplus comctl32 comdlg32 shell32 bcrypt dwmapi)
 
+# ---- 代码索引：源码 → docs/CODEMAP.md（tools/codemap.py；与 .inc 一样入库，源码一改就随构建重新生成）
+if(Python3_FOUND)
+    add_custom_command(
+        OUTPUT ${CMAKE_SOURCE_DIR}/docs/CODEMAP.md
+        COMMAND Python3::Interpreter ${APP_DIR}/tools/codemap.py --write
+        DEPENDS ${APP_DIR}/tools/codemap.py ${APP_DIR}/main.cpp ${APP_DIR}/reader.hpp ${APP_SRC_PARTS}
+        COMMENT "codemap.py: 源码 -> docs/CODEMAP.md"
+        VERBATIM)
+    add_custom_target(codemap ALL DEPENDS ${CMAKE_SOURCE_DIR}/docs/CODEMAP.md)
+endif()
+
 # ---- 测试：信息隔离自检（不需要游戏）
 enable_testing()
 add_test(NAME filter_selftest COMMAND KardsTip --filter-selftest)
@@ -127,6 +138,8 @@ set_tests_properties(arena_test PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL ")
 # 文档里引用的代码分节注释（`// ---- xxx`）在源码里都存在（B-055）
 if(Python3_FOUND)
     add_test(NAME doc_anchors COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/app_cpp/tools/check_doc_anchors.py)
+    # docs/CODEMAP.md 是最新的、docs/GLOSSARY.md 里的标识符都能在源码里找到
+    add_test(NAME codemap COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/app_cpp/tools/codemap.py --check)
 endif()
 
 # ---- 发布包：Kards-Decktip-V<版本>.zip，含 exe、使用说明.txt 与 assets/cards
