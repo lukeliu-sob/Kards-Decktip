@@ -739,9 +739,7 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
     // ---- 左：对局列表
     {
         int wins = 0, losses = 0, shown = 0;
-        bool has_mode[HIST_MODE_N] = {};
         for (const auto& x : g_hist) {
-            for (int i = 0; i < HIST_MODE_N; ++i) has_mode[i] |= x.mode == kHistModes[i];
             if (!hist_shown(x)) continue;
             ++shown; wins += x.result == "win"; losses += x.result == "loss";
         }
@@ -752,8 +750,8 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
         add_button(gfx, Gdiplus::RectF(in.X, y, 80, 30), L"刷新", BTN_HI_REFRESH, false);
         add_button(gfx, Gdiplus::RectF(in.X + 88, y, 104, 30), L"打开文件夹", BTN_HI_OPEN_DIR, false);
         y += 40;
-        // 模式筛选：全部 + 记录里出现过的模式，放不下就换行
-        if (!g_hist.empty()) {
+        // 模式筛选：全部 + 所有模式（没有记录的也列出），放不下就换行
+        {
             float x = in.X;
             auto chip = [&](const std::wstring& t, int id, bool on) {
                 const float w = text_width(gfx, t, 11.5f) + 26;
@@ -763,7 +761,7 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
             };
             chip(L"全部", BTN_HI_MODE0, g_hist_mode < 0);
             for (int i = 0; i < HIST_MODE_N; ++i)
-                if (has_mode[i] || g_hist_mode == i) chip(hist_mode_zh(kHistModes[i]), BTN_HI_MODE0 + 1 + i, g_hist_mode == i);
+                chip(hist_mode_zh(kHistModes[i]), BTN_HI_MODE0 + 1 + i, g_hist_mode == i);
             y += 38;
         }
         Gdiplus::RectF view(in.X, y, in.Width, in.Y + in.Height - y);
