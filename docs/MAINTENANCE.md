@@ -601,6 +601,15 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   255071 `Classic …`（经典赛）；乱斗赛这期没开（按惯例应为 `Brawl …`，未见）。`Name` 是服务器给的英文，不随游戏语言变；`Rules` 为空映射。
   `current_knockout_tourney` 是界面上当前选中 / 进入的那个。读取：对局中按 `KnockoutStatus.currentTournamentID` 在列表里找，找不到（出局后为 -1）
   用 `current_knockout_tourney`；种类按名字关键词（`MatchRecorder::knockout_kind`），认不出的归“锦标赛”。
+- **我方套牌名（B-078）**：出战选卡组界面 `W_MatchDeckSelectionLayout_C` 的侧栏 `W_DeckSelectedSideBar_C.userDeck` 是一个
+  `W_UserDeckSelection_C`，其 `DeckHeader` 实测 `{ID=253783113, Name="Propaganda", main_faction="germany", ally_faction="france", card_back, deck_invalid,
+  skirmish_invalid, knockout_invalid, …, last_played, favorite, contains_reserved, deck_code}`（另有同值的 `deckID` / `deckName` 成员）。控件挂在 GameInstance 下，
+  离开界面后仍在。编辑卡组界面（`W_EditDeckSelectionLayout_C`）也有同类控件，读取（`Reader::find_user_deck`）按外层链只取出战界面那个；
+  `Snapshot.my_deck_*` 保留最后一次读到的值。对局控制器的 `deckID`（`0xC2C`，无反射）没用来核对；淘汰赛走 `deckCode`，界面上留的可能是别的套牌，
+  所以这只是退路：对局记录先按开局卡组的内容在卡组本里认（见下条）。
+- **全部套牌（B-078）**：出战选卡组界面每套卡组一个 `W_MatchDeckSelectionDeckButton_C`（2026-11-18 实测 23 个，其中一个空位 `ID=-1`），
+  各带同一个 `DeckHeader`（含 `deck_code` 与 `last_played`）；控件挂在 GameInstance 下，离开界面后仍在。`KardsGameInstance2.DeckHeaders`
+  看着像全部卡组但实测为空数组，不用。读取（`Reader::read_user_decks`）只在不在对局时、约每 10 秒扫一次对象。
 - 主菜单页签名（`WBP_NUI_Playbar_C` 字节码）：Training、Battle、Draft、Campaign、Battle Code、World Championship、Tournament——E_GameMode 7 多半是 World Championship（未实测）。
 - 字节码里的字符串常量：`--diag-script <类> 96 hex` 导出各函数的字节码，`EX_StringConst`（`0x1F` + ASCII + `\0`）即字符串常量。
 

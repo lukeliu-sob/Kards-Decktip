@@ -353,6 +353,16 @@ struct MatchRecorder {
         if (n.find("classic") != std::string::npos) return "classic";
         return "";
     }
+    // 我方套牌（B-078）：开局卡组（cards：import_id → 张数）按卡牌内容在卡组本 g_decks 里找（锦标赛等另选的卡组也认得出）；
+    // 卡组本里找不到时退回出战选卡组界面当前选中的套牌，国家与本局我方一致才算（界面上留着的可能是别的套牌）。竞技场没有套牌名
+    static bool my_deck_of(const Snapshot& s, const TrackerView& v, bool reserve, const std::map<std::string, int>& cards, UserDeck& out) {
+        if (mode_key(s, reserve) == "arena") return false;
+        const std::string mm = faction_key(s.main_faction[v.mine]), ma = faction_key(s.ally_faction[v.mine]);
+        if (g_decks.match(cards, mm, ma, s.my_deck_id, out)) return true;
+        if (s.my_deck_id <= 0 || s.my_deck_name.empty() || s.my_deck_main.empty() || s.my_deck_main != mm || s.my_deck_ally != ma) return false;
+        out.id = s.my_deck_id; out.name = s.my_deck_name;
+        return true;
+    }
     // header / mode 事件里 mode 对象的内容（不含花括号）
     static std::string mode_fields(const Snapshot& s, bool reserve) {
         const char* src = ""; bool ai = false;
@@ -594,6 +604,14 @@ struct MatchRecorder {
         if (!ko0.empty()) o << ",\"knockout\":{\"status\":" << qs(ko0) << ",\"tourney_id\":"
                             << (s.knockout_tourney > 0 ? std::to_string(s.knockout_tourney) : "null")
                             << ",\"name\":" << qs(s.knockout_name) << ",\"kind\":" << qs(knockout_kind(s.knockout_name)) << "}";
+        {   // 我方开局套牌（不含总部与局内生成的牌）→ 套牌名
+            std::map<std::string, int> cards;
+            for (const auto& [id, st2] : state)
+                if (st2.side == 0 && id < 1000 && st2.loc != LOC_HQ && !st2.name.empty()) deck_add_card(cards, st2.name, 1);
+            UserDeck d;
+            if (my_deck_of(s, v, tr.reserve_mode, cards, d))
+                o << ",\"my_deck\":{\"id\":" << d.id << ",\"name\":" << qs(d.name) << "}";
+        }
         o
           << ",\"local_side\":\"" << (v.mine == 0 ? "left" : "right")
           << "\",\"joined_turn\":" << s.turn

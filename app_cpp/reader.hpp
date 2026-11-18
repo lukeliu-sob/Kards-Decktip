@@ -357,6 +357,10 @@ inline bool map_card_zone(int side, int location, int& owner, int& zone) {
     return owner >= 0;
 }
 
+// 我方的一套卡组（B-078，游戏的 DeckHeader）：id 改卡组后不变；code 是游戏的卡组代码（含预备牌，见 deck_code_cards）；
+// last_played 是 FDateTime 的 Ticks（0 = 没读到）
+struct UserDeck { long long id = -1; std::string name, main, ally, code; long long last_played = 0; };
+
 struct Snapshot {
     std::string client;         // "official"/"steam"
     uint32_t    pid = 0;
@@ -370,6 +374,13 @@ struct Snapshot {
     int unranked = -1;          // BP_MatchData_C.unranked（对战的休闲模式开关）；-1 = 没读到
     std::string knockout_status;   // 淘汰赛进度 KnockoutStatus.status：in_lobby / round_one / round_two / round_three / champion / loss_1..3
     int knockout_tourney = -1;     // 淘汰赛编号：KnockoutStatus.currentTournamentID（出局后为 -1），没有时取 current_knockout_tourney.ID
+    // 我方全部套牌（B-078）：出战选卡组界面的卡组按钮（W_MatchDeckSelectionDeckButton_C.DeckHeader），不在对局时约每 10 秒读一次；
+    // 只在读到的那一帧非空（由 g_decks 合并缓存）
+    std::vector<UserDeck> decks;
+    // 出战选卡组界面当前选中的我方套牌（B-078，W_UserDeckSelection_C.DeckHeader）：玩家自己的套牌名，菜单里读到后一直保留到换选；
+    // id ≤ 0 = 没读到。开局时由对局记录核对国家后写进 header（对局中游戏可能已换了界面，所以不清空）
+    long long my_deck_id = -1;
+    std::string my_deck_name, my_deck_main, my_deck_ally;
     std::string knockout_name;     // 淘汰赛英文名（"Iron Tournament - November 2026"；钢铁赛 Iron / 闪击赛 Blitz / 练兵赛 Boot Camp / 经典赛 Classic / 乱斗赛 Brawl）
     int arena_wins = -1, arena_losses = -1;   // 本轮竞技场战绩（结算后约 8 秒更新；菜单里也读）；-1 = 没读到
     int         game_mode = -1; // WBP_NUI_Playbar_C.SelectedGameMode（E_GameMode：1 训练 2 对战 3 竞技场 4 战役 6 战斗代码 8 锦标赛）；-1 未读到
@@ -436,6 +447,7 @@ public:
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
         mode_key_ = 0; mode_raw_.clear(); mc_ = ds_ = md_ = ks_ = 0; mc_found_ = false; mc_scan_ = mi_frame_ = -1000;
         ai_off_ = pvp_off_ = -1; lobby_tried_ = false;
+        uds_ = 0; uds_scan_ = udk_scan_ = -1000; mi_deck_id_ = -1; mi_deck_name_.clear(); mi_deck_main_.clear(); mi_deck_ally_.clear();
         hist_ = 0; hist_cache_.clear(); card_first_.clear(); om_ = 0; act_cache_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
@@ -1528,6 +1540,97 @@ public:
         } catch (...) { mc_ = ds_ = 0; }
         mc_found_ = true;
     }
+    // 出战选卡组界面（W_MatchDeckSelectionLayout_C）侧栏里的 W_UserDeckSelection_C：DeckHeader = {ID, Name, main_faction, ally_faction,
+    // deck_code, …}，是当前选中出战的我方套牌。编辑卡组界面也有同类控件（不是出战用的），按外层链只取出战界面那个
+    // DeckHeader 结构体的字段（两种控件共用同一结构体）
+    void resolve_deck_header(uint64_t st) {
+        dh_id_ = dh_name_ = dh_main_ = dh_ally_ = dh_code_ = dh_last_ = PropInfo{};
+        for_each_property(st, [&](const std::string& nm, const PropInfo& q) {
+            const std::string sn = short_name(nm);
+            if (sn == "ID") dh_id_ = q;
+            else if (sn == "Name") dh_name_ = q;
+            else if (sn == "main_faction") dh_main_ = q;
+            else if (sn == "ally_faction") dh_ally_ = q;
+            else if (sn == "deck_code") dh_code_ = q;
+            else if (sn == "last_played") dh_last_ = q;   // FDateTime { int64 Ticks }
+            return false;
+        });
+    }
+    bool read_deck_header(uint64_t h, UserDeck& d) {
+        if (dh_id_.offset < 0 || dh_name_.offset < 0) return false;
+        d.id = dh_id_.size == 8 ? (long long)u64(h + dh_id_.offset) : (long long)i32(h + dh_id_.offset);
+        d.name = fstring_raw(h + dh_name_.offset);
+        if (d.id <= 0 || d.name.empty() || d.name.size() > 200) return false;
+        d.main = dh_main_.offset >= 0 ? fstring_raw(h + dh_main_.offset) : "";
+        d.ally = dh_ally_.offset >= 0 ? fstring_raw(h + dh_ally_.offset) : "";
+        d.code = dh_code_.offset >= 0 ? fstring_raw(h + dh_code_.offset) : "";
+        d.last_played = dh_last_.offset >= 0 ? (long long)u64(h + dh_last_.offset) : 0;
+        if (d.main.size() > 32) d.main.clear();
+        if (d.ally.size() > 32) d.ally.clear();
+        if (d.code.size() > 400) d.code.clear();
+        return true;
+    }
+    // 全部套牌：出战选卡组界面每套一个 W_MatchDeckSelectionDeckButton_C（空位的 ID = -1），界面关掉后控件仍在
+    void read_user_decks(Snapshot& s) {
+        if (frame_ - udk_scan_ < 40) return;
+        udk_scan_ = frame_;
+        try {
+            const uint64_t cls = find_class("W_MatchDeckSelectionDeckButton_C");
+            if (!cls) return;
+            const PropInfo h = find_property(cls, "DeckHeader");
+            const uint64_t st = h.offset >= 0 ? probe_struct_of(h.field) : 0;
+            if (!st) return;
+            if (dh_id_.offset < 0) resolve_deck_header(st);
+            std::vector<UserDeck> out;
+            for_each_object([&](int32_t, uint64_t ptr) {
+                if (out.size() >= 400) return;
+                UObjectHead u;
+                if (!uobject(ptr, u) || u.cls != cls || (u.flags & 0x80000)) return;
+                UserDeck d;
+                try { if (!read_deck_header(ptr + (uint64_t)h.offset, d)) return; } catch (...) { return; }
+                for (const auto& x : out) if (x.id == d.id) return;
+                out.push_back(std::move(d));
+            });
+            s.decks = std::move(out);
+        } catch (...) {}
+    }
+    void find_user_deck() {
+        uds_ = 0; uds_hdr_ = -1;
+        const uint64_t cls = find_class("W_UserDeckSelection_C");
+        if (!cls) return;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            if (uds_) return;
+            UObjectHead u;
+            if (!uobject(ptr, u) || u.cls != cls || (u.flags & 0x80000)) return;   // 跳过从包加载的控件模板
+            uint64_t o = u.outer;
+            for (int d = 0; o && d < 8; ++d) {
+                UObjectHead q;
+                if (!uobject(o, q)) break;
+                std::string cn; try { cn = object_name(q.cls); } catch (...) { break; }
+                if (cn == "W_MatchDeckSelectionLayout_C") { uds_ = ptr; return; }
+                o = q.outer;
+            }
+        });
+        if (!uds_) return;
+        uds_cls_ = cls;
+        const PropInfo h = find_property(cls, "DeckHeader");
+        const uint64_t st = h.offset >= 0 ? probe_struct_of(h.field) : 0;
+        if (!st) { uds_ = 0; return; }
+        uds_hdr_ = h.offset;
+        resolve_deck_header(st);
+        if (dh_id_.offset < 0 || dh_name_.offset < 0) uds_ = 0;
+    }
+    void read_user_deck() {
+        if (!uds_ && frame_ - uds_scan_ >= 240) { uds_scan_ = frame_; try { find_user_deck(); } catch (...) { uds_ = 0; } }   // 约每分钟再找
+        if (!uds_) return;
+        try {
+            UObjectHead u;
+            if (!uobject(uds_, u) || u.cls != uds_cls_) { uds_ = 0; return; }   // 控件已销毁 / 地址被复用
+            UserDeck d;
+            if (!read_deck_header(uds_ + (uint64_t)uds_hdr_, d)) return;
+            mi_deck_id_ = d.id; mi_deck_name_ = d.name; mi_deck_main_ = d.main; mi_deck_ally_ = d.ally;
+        } catch (...) { uds_ = 0; }
+    }
     void read_match_info(Snapshot& s) {
         if (!mc_found_ || frame_ - mc_scan_ >= 240) { mc_scan_ = frame_; if (!mc_ || !ds_) find_match_ctrl(); }   // 没找到：约每分钟再找
         if (frame_ - mi_frame_ >= 4) {   // 约每秒读一次
@@ -1587,11 +1690,14 @@ public:
                 }
             } catch (...) { mc_ = ds_ = 0; mc_found_ = false; }   // 对象失效：下一帧重新找
             if (mi_w_ < 0 || mi_w_ > 99 || mi_l_ < 0 || mi_l_ > 99) mi_w_ = mi_l_ = -1;
+            read_user_deck();
         }
         s.match_type = mi_type_; s.match_id = mi_id_; s.arena_wins = mi_w_; s.arena_losses = mi_l_;
         s.ai_type = mi_ai_; s.pvp_type = mi_pvp_; s.tournament_id = mi_tid_;
         s.unranked = mi_unr_; s.knockout_status = mi_ko_; s.knockout_tourney = mi_ko_tid_; s.knockout_name = mi_ko_name_;
         s.rank_end = mi_rank_;
+        s.my_deck_id = mi_deck_id_; s.my_deck_name = mi_deck_name_; s.my_deck_main = mi_deck_main_; s.my_deck_ally = mi_deck_ally_;
+        if (!gs_) read_user_decks(s);   // 不在对局时
     }
     // ---- leaderboards ----
     // 排行榜（B-076，MAINTENANCE.md 第 8 节）。服务器回包（KardsSession.GetLeaders / GetOfficers / GetKnockoutLeaderboard 的回调）
@@ -3577,6 +3683,9 @@ private:
     uint64_t mc_ = 0, ds_ = 0, md_ = 0, ks_ = 0;     // 对局控制器 / 竞技场开始界面 / BP_MatchData_C / BP_KardsSession_C（find_match_ctrl）
     PropInfo md_unr_, ks_ko_, ko_status_, ko_tid_, ks_all_, ks_cur_, kt_id_, kt_name_; int32_t kt_size_ = 0;
     std::string mi_ko_, mi_ko_name_; int mi_unr_ = -1, mi_ko_tid_ = -1;
+    uint64_t uds_ = 0, uds_cls_ = 0; int32_t uds_hdr_ = -1; int uds_scan_ = -1000;   // 出战选卡组界面的当前套牌（find_user_deck）
+    PropInfo dh_id_, dh_name_, dh_main_, dh_ally_, dh_code_, dh_last_; int udk_scan_ = -1000;
+    long long mi_deck_id_ = -1; std::string mi_deck_name_, mi_deck_main_, mi_deck_ally_;
     int32_t ai_off_ = -1, pvp_off_ = -1; bool lobby_tried_ = false;   // 大厅类型两个字节的偏移（native_cmp_offset）
     PropInfo md_tid_; int mi_ai_ = -1, mi_pvp_ = -1, mi_tid_ = -1;
     bool mc_found_ = false; int mc_scan_ = -1000;

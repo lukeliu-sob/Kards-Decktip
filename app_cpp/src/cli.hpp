@@ -574,6 +574,12 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                            s.ai_type, s.match_type.c_str(), s.match_id, s.game_mode, s.tournament_id, s.unranked,
                            s.knockout_status.c_str(), s.knockout_tourney, s.arena_wins, s.arena_losses);
                     printf("knockout_name=%s kind=%s\n", s.knockout_name.c_str(), MatchRecorder::knockout_kind(s.knockout_name).c_str());
+                    printf("my_deck id=%lld name=%s faction=%s+%s\n", s.my_deck_id, s.my_deck_name.c_str(), s.my_deck_main.c_str(),
+                           s.my_deck_ally.c_str());
+                    printf("decks=%zu\n", s.decks.size());   // 我方全部套牌（出战选卡组界面的卡组按钮，不在对局时读）
+                    for (const auto& d : s.decks)
+                        printf("  deck id=%lld name=%s faction=%s+%s last_played=%lld code=%s\n", d.id, d.name.c_str(), d.main.c_str(),
+                               d.ally.c_str(), d.last_played, d.code.c_str());
                 }
                 for (int k = 0; k < 2; ++k)
                     for (int loc = 0; loc < 5; ++loc) {

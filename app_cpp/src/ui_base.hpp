@@ -64,7 +64,7 @@ enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BT
                 BTN_AR_NAME_OK, BTN_AR_NAME_CANCEL, BTN_AR_NAME_FIELD, BTN_AR_FIELD0 = 400, BTN_AR_DEL0 = 440,
                 BTN_HI_REFRESH = 1900 /* 对局记录页：刷新 / 打开文件夹 / 复制卡组代码 */, BTN_HI_OPEN_DIR, BTN_HI_COPY_MY, BTN_HI_COPY_OPP,
                 BTN_HI_REPORT_SAVE /* 导出战报 */, BTN_HI_REPORT_COPY /* 复制战报 */,
-                BTN_HI_MODE0 = 1910 /* 对局记录页模式筛选：0 = 全部，k = kHistModes[k - 1]（至 1919） */,
+                BTN_HI_MODE0 = 1910 /* 对局记录页模式筛选：0 = 全部，k = kHistModes[k - 1]，HIST_MODE_N + 1 = 锦标赛全部赛事（至 1999） */,
                 BTN_AR_SET0 = 2000, BTN_AR_ROW0 = 10000, BTN_HI_ROW0 = 20000 /* 对局记录页列表行：+ g_hist 序号 */,
                 // 选牌记录页（B-077）：刷新 / 导入 / 打开文件夹 / 逐轮翻页 / 导出 / 复制卡组代码；列表行 BTN_DR_ROW0 + g_drafts 序号，
                 // 轮次行 BTN_DR_RD0 + picks 下标

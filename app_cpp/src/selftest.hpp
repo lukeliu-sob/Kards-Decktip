@@ -1479,7 +1479,7 @@ static int run_filter_selftest() {
               && n_ko == 1 && lines.back().find("\"status\":\"loss_2\"") != std::string::npos,
               "knockout: header has the round; elimination after the footer -> one knockout_result line");
         const HistMatch hm = hist_parse(all);
-        check(hm.mode == "tour_iron" && hist_mode_label(hm) == L"钢铁赛 第 2 轮（出局）", "history: knockout label with event, round and outcome");
+        check(hm.mode == "tour_iron" && hist_mode_label(hm) == L"锦标赛 · 钢铁赛 第 2 轮（出局）", "history: knockout label with event, round and outcome");
         check(MatchRecorder::knockout_kind("Blitz Tournament - November 2026") == "blitz"
               && MatchRecorder::knockout_kind("Boot Camp Tournament - November 2026") == "boot_camp"
               && MatchRecorder::knockout_kind("Classic Tournament - November 2026") == "classic"
@@ -1489,6 +1489,58 @@ static int run_filter_selftest() {
         q.knockout_name = "Some New Cup";
         HistMatch hm2 = hist_parse("{\"type\":\"header\",\"schema\":3,\"mode\":{\"name\":\"tournament\"},\"knockout\":{\"status\":\"round_one\",\"name\":\"Some New Cup\"}}\n");
         check(hm2.mode == "tournament" && hist_mode_label(hm2) == L"锦标赛 第 1 轮", "history: unknown knockout event stays under tournament");
+        // 对局记录页筛选（B-078）：“锦标赛”含各项赛事与认不出赛事的；选一项赛事只看这一项
+        const int saved = g_hist_mode;
+        HistMatch std_m; std_m.mode = "standard";
+        g_hist_mode = HIST_MODE_TOUR;
+        const bool all_tour = hist_shown(hm) && hist_shown(hm2) && !hist_shown(std_m);
+        g_hist_mode = 2;                                   // kHistModes[2] = tour_iron
+        check(all_tour && hist_shown(hm) && !hist_shown(hm2), "history: tournament filter covers every event; one event filter only that event");
+        g_hist_mode = saved;
+    }
+    // ---- 我方套牌名（B-078）：出战选卡组界面的当前套牌，国家与本局我方一致才写进 header（my_deck）；竞技场不写 ----
+    {
+        auto run = [&](int main_f, int ally_f, const char* match_type) {
+            MatchTracker st; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+            Snapshot q; q.local_side = 0; q.match_key = 0x5b; q.turn = 1; q.match_type = match_type;
+            q.main_faction[0] = q.main_faction[1] = main_f; q.ally_faction[0] = q.ally_faction[1] = ally_f;
+            q.my_deck_id = 253783113; q.my_deck_name = "Propaganda 宣传"; q.my_deck_main = "germany"; q.my_deck_ally = "france";
+            q.deck_ids_left = deck_of(100, 5); q.deck_ids_right = deck_of(200, 5);
+            auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
+            step(); step();
+            return lines.empty() ? std::string() : lines[0];
+        };
+        const std::string ok = run(1, 6, "battle"), other = run(1, 5, "battle"), arena = run(1, 6, "draft");
+        check(ok.find("\"my_deck\":{\"id\":253783113,\"name\":\"Propaganda 宣传\"}") != std::string::npos
+              && other.find("my_deck") == std::string::npos && arena.find("my_deck") == std::string::npos,
+              "deck name: written when the selected deck's nations match mine; not for other nations or arena");
+        const HistMatch hm = hist_parse(ok + "\n");
+        check(hm.deck_name == "Propaganda 宣传" && hm.deck_id == 253783113, "history: deck name and id read from the header");
+        // 卡组本：游戏卡组代码只取主卡组（'~' 后是预备牌，第二个 '|' 后不是卡）；开局卡组按内容认出（锦标赛另选的卡组），
+        // 认不出时才用出战界面选中的；旧记录按内容补名字
+        const auto pc = deck_code_cards("%%16|34353n4MeYjglKoOu0wC;2Z2l3X3dgJ;3feWljq8wj;i3~343neYi3lKoOq8;2Z2l3X3d3feWgJ;;|oj0G");
+        int pn = 0; for (const auto& [k, n] : pc) pn += n;
+        check(pn == 39 && pc.at("34") == 1 && pc.at("2Z") == 2 && pc.at("3f") == 3 && pc.at("i3") == 4, "deck book: game deck code -> main deck cards");
+        std::vector<HistCard> kc = {{"card_unit_13e_dragons", 1}, {"card_unit_554th_rifles", 2}, {"card_event_7075_aluminium", 4}};
+        UserDeck tdk; tdk.id = 9; tdk.name = "钢铁赛卡组"; tdk.main = "germany"; tdk.ally = "france";
+        tdk.code = deck_code("germany", "france", kc, nullptr) + "|xx";
+        g_decks.merge({tdk});
+        Zone kz; int kid = 1;
+        for (const auto& c : kc) for (int k = 0; k < c.count; ++k, ++kid) kz.push_back({kid, c.name, kid, false});
+        MatchTracker st; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+        Snapshot q; q.local_side = 0; q.match_key = 0x5c; q.turn = 1; q.match_type = "knockout_8";
+        q.main_faction[0] = q.main_faction[1] = 1; q.ally_faction[0] = q.ally_faction[1] = 6;
+        q.my_deck_id = 253783113; q.my_deck_name = "Propaganda"; q.my_deck_main = "germany"; q.my_deck_ally = "france";
+        q.deck_ids_left = kz; q.deck_ids_right = kz;
+        auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
+        step(); step();
+        check(!lines.empty() && lines[0].find("\"my_deck\":{\"id\":9,\"name\":\"钢铁赛卡组\"}") != std::string::npos,
+              "deck book: deck recognized by its cards (not the deck left selected on the play screen)");
+        HistMatch old; old.mode = "standard"; old.me_main = "germany"; old.me_ally = "france"; old.my_deck = kc;
+        HistMatch old2 = old; old2.me_ally = "usa";
+        long long oid = -1;
+        check(hist_deck_name(old, &oid) == "钢铁赛卡组" && oid == 9 && hist_deck_name(old2).empty(), "deck book: old records named by their cards (same nations only)");
+        { std::lock_guard<std::mutex> lk(g_decks.mtx); g_decks.decks.clear(); g_decks.dirty = false; }
     }
     // ---- 对局记录页：总部剩余血量只写精确值（伤害条目配对），对不上不写 ----
     {
@@ -2993,6 +3045,28 @@ static int run_filter_selftest() {
         g_st_modes = {"standard", "arena"}; g_st_mode = 1;
         const auto decks = stats_by_deck(hs);
         check(decks.size() == 1 && decks[0].games == 1 && decks[0].wins == 1, "stats: deck rows follow the selected mode");
+        // 套牌（B-078）：标题是套牌名（最近一局的），小字是主国 + 盟国；同一编号改过卡组也算一套；没记下名字用张数多的牌代替
+        std::vector<HistMatch> ds(3, hs[0]);
+        ds[0].deck_id = 7; ds[0].deck_name = "新名字"; ds[0].my_deck = {{"card_unit_kv_ii", 2}};
+        ds[1].deck_id = 7; ds[1].deck_name = "旧名字"; ds[1].my_deck = {{"card_unit_kv_ii", 1}};
+        ds[2].deck_id = -1;
+        g_st_mode = -1;
+        const auto dr = stats_by_deck(ds);
+        check(dr.size() == 2 && dr[0].label == L"新名字" && dr[0].games == 2 && dr[0].sub == L"苏联 + 美国"
+              && !dr[1].label.empty() && dr[1].sub == L"苏联 + 美国",
+              "stats: deck rows titled by deck name (latest), nations below; grouped by deck id");
+        // 各模式（B-078）：各项锦标赛赛事归在“锦标赛”下作为子项；选“锦标赛”统计全部赛事
+        std::vector<HistMatch> ts(4, hs[0]);
+        ts[1].mode = "tour_iron"; ts[2].mode = "tour_blitz"; ts[3].mode = "tournament";
+        const auto tm = stats_by_mode(ts);
+        check(tm.size() == 6 && tm[1].key == "standard" && tm[2].key == "tour" && tm[2].games == 3 && !tm[2].child
+              && tm[3].key == "tour_iron" && tm[3].child && tm[4].key == "tour_blitz" && tm[5].key == "tournament" && tm[5].label == L"其他赛事",
+              "stats: tournament events listed as children of tournament");
+        std::vector<HistMatch> tu(2, hs[0]); tu[1].mode = "tournament";
+        const auto tum = stats_by_mode(tu);
+        check(tum.size() == 3 && tum[2].key == "tour" && !tum[2].child, "stats: only unknown events -> tournament row without children");
+        g_st_modes = {"standard", "tour"}; g_st_mode = 1;
+        check(stats_matchups(ts, false).size() == 1 && stats_matchups(ts, false)[0].games == 3, "stats: tournament filter covers every event");
         g_st_mode = saved_mode;
     }
     // ---- 悬浮窗设置页：每个悬浮窗恰好属于一个分类 ----

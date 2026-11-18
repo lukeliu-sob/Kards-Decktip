@@ -70,6 +70,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 游戏枚举（运行时从 UEnum 对象读出，--diag-enums 可复核）--------------`**
 
 - `map_card_zone` 函数 — (side, location) → (归属方下标, 语义牌区)
+- `UserDeck` 结构体 — 我方的一套卡组（B-078，游戏的 DeckHeader）：id 改卡组后不变
 - `Snapshot` 结构体
 
 **`// ---- 对局状态（仅反射；-1 = 不支持 / 未读到）。side 值同 ESideEnum：1 left 2 right ----`**
@@ -131,6 +132,11 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
   - `Reader::native_cmp_offset` 成员函数 — 对局控制器（MatchControllerV2，蓝图子类 MatchController_C，在 StartingLevel 常驻）与竞技…
   - `Reader::find_match_ctrl` 成员函数
+  - `Reader::resolve_deck_header` 成员函数 — 出战选卡组界面（W_MatchDeckSelectionLayout_C）侧栏里的 W_UserDeckSelection_C：DeckH…
+  - `Reader::read_deck_header` 成员函数
+  - `Reader::read_user_decks` 成员函数 — 全部套牌：出战选卡组界面每套一个 W_MatchDeckSelectionDeckButton_C（空位的 ID = -1），界面关掉后控…
+  - `Reader::find_user_deck` 成员函数
+  - `Reader::read_user_deck` 成员函数
   - `Reader::read_match_info` 成员函数
 
 **`// ---- leaderboards ----`**
@@ -427,6 +433,19 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `write_status_snapshot` 函数
 - `write_snapshot` 函数
 
+## app_cpp/src/deck_book.hpp
+
+**`// ---- deck book`**
+
+- `deck_code_cards` 函数 — 游戏卡组代码 → {2 字符 import_id: 张数}
+- `deck_add_card` 函数 — 卡名 → import_id 计数（没有代码的牌不计）
+- `deck_similarity` 函数 — 两份卡组的相似度：共同张数 / 较大的总张数
+- `DeckBook` 结构体
+  - `DeckBook::merge` 成员函数 — 读到的套牌并进来（同编号的以新读到的为准
+  - `DeckBook::match` 成员函数 — 按卡牌内容找这套卡组：国家相同、相似度 ≥ 0.8 里最像的
+  - `DeckBook::empty` 成员函数
+- 全局：`g_decks`
+
 ## app_cpp/src/recorder.hpp
 
 **`// ---- match recorder`**
@@ -460,6 +479,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `MatchRecorder::game_mode_key` 成员函数 — 对局模式名（header 的 mode.name）：E_GameMode 取值 2026-11-16 在主菜单逐个点选、开局实测
   - `MatchRecorder::mode_key` 成员函数 — 本局的模式（B-072）：依次看 ①对局控制器的大厅类型（这一局实际进的大厅：EPVPMatchType / EAIMatchType，原…
   - `MatchRecorder::knockout_kind` 成员函数 — 淘汰赛的种类（B-073）：按服务器给的英文赛事名（"Iron Tournament - November 2026"）
+  - `MatchRecorder::my_deck_of` 成员函数 — 我方套牌（B-078）：开局卡组（cards：import_id → 张数）按卡牌内容在卡组本 g_decks 里找（锦标赛等另选的卡组也…
   - `MatchRecorder::mode_fields` 成员函数 — header / mode 事件里 mode 对象的内容（不含花括号）
   - `MatchRecorder::key_hex` 成员函数
   - `MatchRecorder::jl_field` 成员函数
@@ -629,6 +649,12 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `g_lb_log` 全局 — 只在轮询线程（持 g_app.mtx）里使用
 
 ## app_cpp/src/poll.hpp
+
+**`// ---- deck book io`**
+
+- `deck_book_path` 函数 — 卡组本（g_decks，B-078）存在 live\decks.json：{"schema":1,"decks":[{id, name, …
+- `deck_book_load` 函数
+- `deck_book_save` 函数
 
 **`// ---- poll thread`**
 
@@ -1075,7 +1101,11 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `hist_round` 函数 — 记录里的 turn 是游戏的回合计数（双方各行动一次各算一个）
 - `kHistModes` 全局 — 对局模式（B-058）：筛选按钮的顺序与名字
 - 全局：`HIST_MODE_N`
+- `HIST_MODE_TOUR` 全局 — 筛选“锦标赛”（全部赛事）：g_hist_mode 取这个值
+- `hist_is_tour` 函数 — 锦标赛一族（B-078）：各赛事 tour_* 与认不出赛事的 tournament，界面上都作为“锦标赛”的子项
 - `hist_mode_zh` 函数
+- `hist_tour_sub_zh` 函数 — 锦标赛子项的名字：认不出赛事的叫“其他赛事”
+- `hist_mode_full` 函数 — 带上所属大类的模式名：钢铁赛 → “锦标赛 · 钢铁赛”
 - `hist_mode_label` 函数 — 列表 / 概要里的模式文字：竞技场带上本轮第几局与结算后的战绩
 - `hist_parse` 函数 — 一局记录（jsonl 全文）→ HistMatch
 - `hist_rank_text` 函数 — 可读战报（B-038）：一局记录 → 纯文本（概要、双方卡组、按回合的每条记录），复盘 / 分享用
@@ -1091,6 +1121,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `hist_dir` 函数
 - `hist_scan` 函数 — 扫描对局记录目录：文件大小 / 修改时间没变的沿用上次的解析结果（正在进行的一局每次都会重读）
 - `hist_selected` 函数
+- `hist_deck_name` 函数 — 我方套牌名（B-078）：记录里有就用
 - `hist_badge` 函数 — 胜负徽章（列表行左侧 / 概要）
 - `deck_code` 函数 — 卡组代码（与游戏内“复制卡组”相同）：%%{主国}{盟国}|{1 张};{2 张};{3 张};{4 张}，每张卡写 2 字符 impor…
 - `copy_to_clipboard` 函数
@@ -1149,14 +1180,15 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `StatRow` 结构体 — 左上：各模式胜率（点一行 = 下面两块只统计这个模式）
   - `StatRow::rate` 成员函数
 - `g_st_mode` 全局 — 模式筛选：-1 全部，否则 g_st_modes 下标
-- `g_st_modes` 全局 — 上一帧列出的模式（按钮序号 → 模式键）
+- `g_st_modes` 全局 — 上一帧列出的模式（按钮序号 → 模式键
 - `g_st_pairs` 全局 — 对阵：false 按主国家，true 按国家组合（主国 + 盟国）
 - `g_st_board` 全局 — 排行榜页签：g_st_tabs 下标
 - `g_st_tabs` 全局 — 上一帧列出的页签（排行榜种类，最后一个是 "me" 我的排名）
 - `st_in_mode` 函数
+- `st_mode_title` 函数 — 筛选范围的名字：锦标赛的子项带上“锦标赛 · ”
 - `st_add` 函数
 - `stats_by_mode` 函数 — 各模式：第一行是全部
-- `stats_by_deck` 函数 — 套牌：按我方卡组代码分组（没有代码时按国家 + 总部），局数多的在前
+- `stats_by_deck` 函数 — 套牌：记下或认出了套牌（hist_deck_name）的按套牌编号分组（改过卡组也算同一套），否则按卡组代码（没有代码时按国家 + 总部）
 - `stats_matchups` 函数 — 对阵：我方 vs 对方（主国家，或主国 + 盟国）
 - `BoardSnap` 结构体 — 排行榜记录（live\leaderboards\<kind>.jsonl）：每种按时间先后的快照
 - `BoardFile` 结构体
@@ -1255,6 +1287,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 竞技场战绩（B-070）：header 带开局战绩；结算后战绩更新（footer 之后、离开对局也算）补一行 arena_result ----`**
 
 **`// ---- 淘汰赛（钢铁赛，B-072）：match_type knockout_8 → 锦标赛；header 带开局进度，结算后进度变化补 knockout_result ----`**
+
+**`// ---- 我方套牌名（B-078）：出战选卡组界面的当前套牌，国家与本局我方一致才写进 header（my_deck）；竞技场不写 ----`**
 
 **`// ---- 对局记录页：总部剩余血量只写精确值（伤害条目配对），对不上不写 ----`**
 

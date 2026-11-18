@@ -40,6 +40,8 @@ struct HistMatch {
     int arena_w1 = -1, arena_l1 = -1;    // 竞技场：这局结算后的战绩（arena_result）
     std::string ko0, ko1;                // 淘汰赛（钢铁赛等）：开局时 / 结算后的进度（header.knockout.status / knockout_result）
     std::string ko_kind;                 // 淘汰赛种类（header.knockout.kind：iron / blitz / classic / boot_camp / brawl）
+    std::string deck_name;               // 我方套牌名（header.my_deck.name，B-078）；空 = 没记下（旧记录 / 竞技场 / 没读到）
+    long long deck_id = -1;              // 我方套牌编号（header.my_deck.id，改卡组后不变）
     // 结算段位（rank_result，B-076）：段位 / 星 / 军官俱乐部名次与分数的前后值；has_rank = false 时没有
     bool has_rank = false;
     int rank0 = -1, rank1 = -1, stars0 = -1, stars1 = -1, club0 = -1, club1 = -1, elo0 = -1, elo1 = -1;
@@ -79,6 +81,9 @@ static int hist_round(int turn) { return turn_round(turn); }
 static const char* const kHistModes[] = {"standard", "classic", "tour_iron", "tour_blitz", "tour_classic", "tour_boot_camp", "tour_brawl",
                                          "tournament", "arena", "battle_code", "training", "campaign", ""};
 static const int HIST_MODE_N = (int)(sizeof(kHistModes) / sizeof(kHistModes[0]));
+static const int HIST_MODE_TOUR = HIST_MODE_N;   // 筛选“锦标赛”（全部赛事）：g_hist_mode 取这个值
+// 锦标赛一族（B-078）：各赛事 tour_* 与认不出赛事的 tournament，界面上都作为“锦标赛”的子项
+static bool hist_is_tour(const std::string& k) { return k == "tournament" || k.rfind("tour_", 0) == 0; }
 static std::wstring hist_mode_zh(const std::string& k) {
     if (k == "standard") return L"标准";
     if (k == "classic") return L"经典";
@@ -94,9 +99,15 @@ static std::wstring hist_mode_zh(const std::string& k) {
     if (k == "campaign") return L"战役";
     return L"未归类";
 }
+// 锦标赛子项的名字：认不出赛事的叫“其他赛事”
+static std::wstring hist_tour_sub_zh(const std::string& k) { return k == "tournament" ? L"其他赛事" : hist_mode_zh(k); }
+// 带上所属大类的模式名：钢铁赛 → “锦标赛 · 钢铁赛”；其余同 hist_mode_zh
+static std::wstring hist_mode_full(const std::string& k) {
+    return k.rfind("tour_", 0) == 0 ? L"锦标赛 · " + hist_mode_zh(k) : hist_mode_zh(k);
+}
 // 列表 / 概要里的模式文字：竞技场带上本轮第几局与结算后的战绩
 static std::wstring hist_mode_label(const HistMatch& m) {
-    std::wstring s = hist_mode_zh(m.mode);
+    std::wstring s = hist_mode_full(m.mode);
     if (m.vs_ai && m.mode != "training" && m.mode != "campaign") s += L"（人机）";
     if (m.arena_w0 >= 0) s += L" 第 " + std::to_wstring(m.arena_w0 + m.arena_l0 + 1) + L" 局";
     if (m.arena_w1 >= 0) s += L"（" + std::to_wstring(m.arena_w1) + L" 胜 " + std::to_wstring(m.arena_l1) + L" 负）";
@@ -268,6 +279,10 @@ static HistMatch hist_parse(const std::string& content) {
                 m.ko0 = str(*k, "status");
                 m.ko_kind = str(*k, "kind");
                 if (m.ko_kind.empty()) m.ko_kind = MatchRecorder::knockout_kind(str(*k, "name"));
+            }
+            if (const JVal* d = r.get("my_deck"); d && d->t == JVal::OBJ) {
+                m.deck_name = str(*d, "name");
+                m.deck_id = d->get("id") && d->get("id")->t == JVal::NUM ? (long long)num(*d, "id") : -1;
             }
             if (const JVal* f = r.get("me_faction")) { m.me_main = str(*f, "main"); m.me_ally = str(*f, "ally"); }
             if (const JVal* f = r.get("opp_faction")) { m.opp_main = str(*f, "main"); m.opp_ally = str(*f, "ally"); }
@@ -679,7 +694,10 @@ static std::vector<HistMatch> g_hist;           // 新的在前
 static std::wstring g_hist_sel;                 // 选中的对局（文件名）
 static bool g_hist_scan_on = true;              // false：演示 / 自检数据，不扫描目录
 static int g_hist_mode = -1;                    // 模式筛选（B-058）：-1 全部，否则 kHistModes 下标
-static bool hist_shown(const HistMatch& m) { return g_hist_mode < 0 || m.mode == kHistModes[g_hist_mode]; }
+static bool hist_shown(const HistMatch& m) {
+    if (g_hist_mode < 0) return true;
+    return g_hist_mode == HIST_MODE_TOUR ? hist_is_tour(m.mode) : m.mode == kHistModes[g_hist_mode];
+}
 // 选中的对局不在筛选结果里时，改选筛选结果的第一局
 static void hist_fix_sel() {
     for (const auto& x : g_hist) if (x.file == g_hist_sel && hist_shown(x)) return;
@@ -722,6 +740,18 @@ static const HistMatch* hist_selected() {
     return nullptr;
 }
 
+// 我方套牌名（B-078）：记录里有就用；没有的（旧记录 / 当时没认出）按开局卡组的内容在卡组本里找。竞技场没有套牌名
+static std::string hist_deck_name(const HistMatch& m, long long* id = nullptr) {
+    if (id) *id = m.deck_id;
+    if (!m.deck_name.empty()) return m.deck_name;
+    if (m.mode == "arena" || m.my_deck.empty()) return "";
+    std::map<std::string, int> cards;
+    for (const auto& c : m.my_deck) deck_add_card(cards, c.name, c.count);
+    UserDeck d;
+    if (!g_decks.match(cards, m.me_main, m.me_ally, -1, d)) return "";
+    if (id) *id = d.id;
+    return d.name;
+}
 // 胜负徽章（列表行左侧 / 概要）
 static void hist_badge(Gdiplus::Graphics& g, Gdiplus::RectF r, const std::string& result) {
     const bool win = result == "win", loss = result == "loss";
@@ -818,6 +848,7 @@ static float hist_deck_col(Gdiplus::Graphics& g, Scroller& sc, float x, float y,
 
 static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplus::RectF rDeck, Gdiplus::RectF rLog) {
     hist_scan();
+    if (g_hist_scan_on) deck_book_load();
     const HistMatch* sel = hist_selected();
     // ---- 左：对局列表
     {
@@ -833,18 +864,35 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
         add_button(gfx, Gdiplus::RectF(in.X, y, 80, 30), L"刷新", BTN_HI_REFRESH, false);
         add_button(gfx, Gdiplus::RectF(in.X + 88, y, 104, 30), L"打开文件夹", BTN_HI_OPEN_DIR, false);
         y += 40;
-        // 模式筛选：全部 + 所有模式（没有记录的也列出），放不下就换行
+        // 模式筛选：全部 + 所有模式（没有记录的也列出），放不下就换行。各项锦标赛赛事合成一个“锦标赛”按钮，
+        // 选中锦标赛（或其中一项赛事）时下面多一行赛事按钮（B-078）
         {
-            float x = in.X;
-            auto chip = [&](const std::wstring& t, int id, bool on) {
+            float x = in.X, x0 = in.X;
+            auto chip = [&](const std::wstring& t, int id, bool on, const std::wstring& tip = L"") {
                 const float w = text_width(gfx, t, 11.5f) + 26;
-                if (x > in.X && x + w > in.X + in.Width) { x = in.X; y += 34; }
-                add_button(gfx, Gdiplus::RectF(x, y, w, 28), t, id, on);
+                if (x > x0 && x + w > in.X + in.Width) { x = x0; y += 34; }
+                const Gdiplus::RectF br(x, y, w, 28);
+                add_button(gfx, br, t, id, on);
+                if (!tip.empty()) g_app.hovers.push_back({to_rect(br), tip});
                 x += w + 6;
             };
+            const bool tour_on = g_hist_mode == HIST_MODE_TOUR || (g_hist_mode >= 0 && hist_is_tour(kHistModes[g_hist_mode]));
             chip(L"全部", BTN_HI_MODE0, g_hist_mode < 0);
-            for (int i = 0; i < HIST_MODE_N; ++i)
-                chip(hist_mode_zh(kHistModes[i]), BTN_HI_MODE0 + 1 + i, g_hist_mode == i);
+            bool tour_done = false;
+            for (int i = 0; i < HIST_MODE_N; ++i) {
+                if (!hist_is_tour(kHistModes[i])) { chip(hist_mode_zh(kHistModes[i]), BTN_HI_MODE0 + 1 + i, g_hist_mode == i); continue; }
+                if (tour_done) continue;
+                tour_done = true;
+                chip(L"锦标赛", BTN_HI_MODE0 + 1 + HIST_MODE_TOUR, tour_on, L"钢铁赛、闪击赛、经典赛、练兵赛、乱斗赛等各项赛事；选中后可再按赛事筛选");
+            }
+            if (tour_on) {
+                y += 34; x = in.X;
+                text(gfx, L"赛事", Gdiplus::RectF(x, y, 40, 28), 11, ui::SMALL);
+                x0 = x = in.X + 42;
+                chip(L"全部赛事", BTN_HI_MODE0 + 1 + HIST_MODE_TOUR, g_hist_mode == HIST_MODE_TOUR);
+                for (int i = 0; i < HIST_MODE_N; ++i)
+                    if (hist_is_tour(kHistModes[i])) chip(hist_tour_sub_zh(kHistModes[i]), BTN_HI_MODE0 + 1 + i, g_hist_mode == i);
+            }
             y += 38;
         }
         Gdiplus::RectF view(in.X, y, in.Width, in.Y + in.Height - y);
@@ -900,7 +948,9 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
             const float colw = (sc.w() - 12) / 2, y0 = sc.y;
             const std::wstring my_t = L"我方 · " + hist_factions(sel->me_main, sel->me_ally);
             const std::wstring opp_t = L"对方 · " + hist_factions(sel->opp_main, sel->opp_ally);
-            std::wstring my_sub = sel->my_hq.empty() ? L"" : L"总部 " + card_label(sel->my_hq, 0);
+            const std::string dname = hist_deck_name(*sel);
+            std::wstring my_sub = dname.empty() ? L"" : L"套牌 " + widen(dname);
+            if (!sel->my_hq.empty()) my_sub += std::wstring(my_sub.empty() ? L"" : L" · ") + L"总部 " + card_label(sel->my_hq, 0);
             if (sel->joined > 1) my_sub += (my_sub.empty() ? L"" : L" · ") + std::wstring(L"中途开始记录，可能不全");
             const std::wstring opp_sub = (sel->opp_hq.empty() ? L"" : L"总部 " + card_label(sel->opp_hq, 0) + L" · ")
                                        + std::wstring(sel->opp_full ? L"完整卡组（对局结束后公开）" : L"只有对方公开过的牌");
@@ -1035,7 +1085,7 @@ static bool history_page_button(HWND hwnd, int btn) {
         return true;
     }
     if (btn == BTN_HI_REFRESH) { hist_scan(true); return true; }
-    if (btn >= BTN_HI_MODE0 && btn <= BTN_HI_MODE0 + HIST_MODE_N) {
+    if (btn >= BTN_HI_MODE0 && btn <= BTN_HI_MODE0 + 1 + HIST_MODE_TOUR) {
         const int mode = btn - BTN_HI_MODE0 - 1;
         if (mode != g_hist_mode) {
             const std::wstring before = g_hist_sel;

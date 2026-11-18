@@ -12,55 +12,80 @@ struct StatRow {
     std::wstring label, sub;
     std::string card;                   // 行首卡图（套牌：总部），空 = 无
     std::wstring tip;                   // 悬停说明（套牌：卡组内容）
+    bool child = false;                 // 子项（锦标赛下的各项赛事）：缩进显示
     int games = 0, wins = 0, losses = 0;
     double rate() const { return wins + losses ? (double)wins / (wins + losses) : -1; }
 };
 static int g_st_mode = -1;                       // 模式筛选：-1 全部，否则 g_st_modes 下标
-static std::vector<std::string> g_st_modes;      // 上一帧列出的模式（按钮序号 → 模式键）
+static std::vector<std::string> g_st_modes;      // 上一帧列出的模式（按钮序号 → 模式键；"tour" = 锦标赛全部赛事）
 static bool g_st_pairs = false;                  // 对阵：false 按主国家，true 按国家组合（主国 + 盟国）
 static int g_st_board = 0;                       // 排行榜页签：g_st_tabs 下标
 static std::vector<std::string> g_st_tabs;       // 上一帧列出的页签（排行榜种类，最后一个是 "me" 我的排名）
 static bool st_in_mode(const HistMatch& m) {
-    return g_st_mode < 0 || g_st_mode >= (int)g_st_modes.size() || m.mode == g_st_modes[(size_t)g_st_mode];
+    if (g_st_mode < 0 || g_st_mode >= (int)g_st_modes.size()) return true;
+    const std::string& k = g_st_modes[(size_t)g_st_mode];
+    return k == "tour" ? hist_is_tour(m.mode) : m.mode == k;
+}
+// 筛选范围的名字：锦标赛的子项带上“锦标赛 · ”
+static std::wstring st_mode_title(const std::string& k) {
+    return k == "tour" ? L"锦标赛" : hist_is_tour(k) ? L"锦标赛 · " + hist_tour_sub_zh(k) : hist_mode_zh(k);
 }
 static void st_add(StatRow& r, const HistMatch& m) { ++r.games; r.wins += m.result == "win"; r.losses += m.result == "loss"; }
-// 各模式：第一行是全部
+// 各模式：第一行是全部；各项锦标赛赛事归在“锦标赛”（键 "tour"）下作为子项，紧跟在它后面（只有认不出赛事的对局时不列子项）
 static std::vector<StatRow> stats_by_mode(const std::vector<HistMatch>& hist) {
     std::vector<StatRow> out(1);
     out[0].label = L"全部模式";
     std::map<std::string, size_t> at;
+    StatRow tour; tour.key = "tour"; tour.label = L"锦标赛";
     for (const auto& m : hist) {
         st_add(out[0], m);
+        if (hist_is_tour(m.mode)) st_add(tour, m);
         auto it = at.find(m.mode);
         if (it == at.end()) {
             it = at.insert({m.mode, out.size()}).first;
-            StatRow r; r.key = m.mode; r.label = hist_mode_zh(m.mode);
+            StatRow r; r.key = m.mode;
+            r.child = hist_is_tour(m.mode);
+            r.label = r.child ? hist_tour_sub_zh(m.mode) : hist_mode_zh(m.mode);
             out.push_back(r);
         }
         st_add(out[it->second], m);
     }
-    // 模式按 kHistModes 的顺序
+    // 模式按 kHistModes 的顺序；“锦标赛”排在第一项赛事的位置，子项跟在后面
     auto order = [](const std::string& k) { for (int i = 0; i < HIST_MODE_N; ++i) if (k == kHistModes[i]) return i; return HIST_MODE_N; };
     std::sort(out.begin() + 1, out.end(), [&](const StatRow& a, const StatRow& b) { return order(a.key) < order(b.key); });
+    if (tour.games) {
+        size_t first = 1, n = 0;
+        while (first < out.size() && !out[first].child) ++first;
+        while (first + n < out.size() && out[first + n].child) ++n;
+        if (n == 1 && out[first].key == "tournament") out.erase(out.begin() + (long long)first);   // 只有认不出赛事的：不列子项
+        out.insert(out.begin() + (long long)first, tour);
+    }
     return out;
 }
-// 套牌：按我方卡组代码分组（没有代码时按国家 + 总部），局数多的在前
+// 套牌：记下或认出了套牌（hist_deck_name）的按套牌编号分组（改过卡组也算同一套），否则按卡组代码（没有代码时按国家 + 总部）；局数多的在前。
+// 标题是套牌名（取最近一局的；没记下时用卡组里张数最多的几张牌代替），小字是主国 + 盟国（B-078）
 static std::vector<StatRow> stats_by_deck(const std::vector<HistMatch>& hist) {
     std::vector<StatRow> out;
     std::map<std::string, size_t> at;
-    for (const auto& m : hist) {
+    for (const auto& m : hist) {   // g_hist 新的在前：每组第一次出现的是最近一局
         if (!st_in_mode(m) || m.my_deck.empty()) continue;
         int miss = 0;
-        std::string key = deck_code(m.me_main, m.me_ally, m.my_deck, &miss);
+        long long did = -1;
+        const std::string dname = hist_deck_name(m, &did);
+        std::string key = did > 0 ? "id:" + std::to_string(did) : deck_code(m.me_main, m.me_ally, m.my_deck, &miss);
         if (key.empty()) key = m.me_main + "+" + m.me_ally + "|" + m.my_hq;
         auto it = at.find(key);
         if (it == at.end()) {
             it = at.insert({key, out.size()}).first;
             StatRow r; r.key = key; r.card = m.my_hq;
-            r.label = hist_factions(m.me_main, m.me_ally) + (m.my_hq.empty() ? L"" : L" · " + card_label(m.my_hq, 0));
-            std::vector<HistCard> top = m.my_deck;
-            std::stable_sort(top.begin(), top.end(), [](const HistCard& a, const HistCard& b) { return a.count > b.count; });
-            for (size_t i = 0; i < top.size() && i < 4; ++i) r.sub += (i ? L"、" : L"") + card_label(top[i].name, 0);
+            if (!dname.empty()) r.label = widen(dname);
+            else {
+                std::vector<HistCard> top = m.my_deck;
+                std::stable_sort(top.begin(), top.end(), [](const HistCard& a, const HistCard& b) { return a.count > b.count; });
+                for (size_t i = 0; i < top.size() && i < 3; ++i) r.label += (i ? L"、" : L"") + card_label(top[i].name, 0);
+            }
+            r.sub = hist_factions(m.me_main, m.me_ally);
+            if (!m.my_hq.empty()) r.tip = L"总部 " + card_label(m.my_hq, 0) + L"\n";
             for (const auto& c : m.my_deck) r.tip += card_label(c.name, 0) + L" ×" + std::to_wstring(c.count) + L"\n";
             out.push_back(r);
         }
@@ -172,8 +197,8 @@ static std::wstring st_rate_text(const StatRow& r) {
 }
 // 一行统计：[卡图] 标题 / 小字；右侧 胜负 + 胜率条 + 百分比。btn ≠ 0 时整行可点
 static void st_row(Gdiplus::Graphics& g, Scroller& sc, const StatRow& r, bool on, int btn, const Gdiplus::RectF& clip) {
-    const float RH = r.sub.empty() ? 36.f : 48.f;
-    Gdiplus::RectF rr(sc.x(), sc.y, sc.w(), RH);
+    const float RH = r.sub.empty() ? 36.f : 48.f, ind = r.child ? 24.f : 0.f;
+    Gdiplus::RectF rr(sc.x() + ind, sc.y, sc.w() - ind, RH);
     sc.y += RH + 4;
     if (!sc.visible(rr)) return;
     const bool hot = sc.hot(rr);
@@ -197,6 +222,7 @@ static void st_row(Gdiplus::Graphics& g, Scroller& sc, const StatRow& r, bool on
 static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplus::RectF rDeck, Gdiplus::RectF rVs, Gdiplus::RectF rBoard) {
     hist_scan();
     board_scan();
+    if (g_hist_scan_on) deck_book_load();
     // ---- 左上：各模式
     {
         const auto rows = stats_by_mode(g_hist);
@@ -213,7 +239,7 @@ static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplu
         }
         sc.finish();
     }
-    const std::wstring scope = g_st_mode < 0 ? L"全部模式" : hist_mode_zh(g_st_modes[(size_t)g_st_mode]);
+    const std::wstring scope = g_st_mode < 0 ? L"全部模式" : st_mode_title(g_st_modes[(size_t)g_st_mode]);
     // ---- 左下：套牌
     {
         const auto rows = stats_by_deck(g_hist);

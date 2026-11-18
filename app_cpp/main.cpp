@@ -63,6 +63,7 @@ static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 #include "src/tracker_view.hpp"
 #include "src/match_tracker.hpp"
 #include "src/snapshot_io.hpp"
+#include "src/deck_book.hpp"
 #include "src/recorder.hpp"
 #include "src/demo.hpp"
 #include "src/arena.hpp"

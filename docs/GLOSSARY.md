@@ -68,6 +68,9 @@
 | 对局记录页 / 记录页 | `hist_parse` `HistMatch` `HistEvent` `draw_history_page` `history_page_button` `hist_scan` | 只读 jsonl |
 | 模式 / 对局模式 / 天梯 / 人机 | `match_type` `kHistModes` `hist_mode_zh` | |
 | 锦标赛 / 钢铁赛 / 闪击赛 / 淘汰赛 | `knockout` | |
+| 锦标赛子项 / 赛事筛选 | `hist_is_tour` `hist_tour_sub_zh` `hist_mode_full` `HIST_MODE_TOUR` `st_mode_title` | B-078；`tour_*` 与 `tournament` 都归“锦标赛” |
+| 套牌名 / 我方套牌 / 出战卡组 | `my_deck_name` `find_user_deck` `read_user_deck` `MatchRecorder::my_deck_of` `hist_deck_name` `HistMatch::deck_name` | B-078；对局记录 header 的 `my_deck` |
+| 卡组本 / 全部套牌缓存 | `DeckBook` `g_decks` `UserDeck` `read_user_decks` `deck_code_cards` `deck_book_load` `deck_book_save` | B-078；`live/decks.json` |
 | 竞技场战绩 | `arena_result` | |
 | 断线 / 重连 / 回放 | `on_disconnect` `resync` `rebase` `READ_FAIL_GRACE` | |
 | 战斗日志 | `battle_log` `log_events` `log_destroyer` | |

@@ -2,8 +2,58 @@
 // 只由 main.cpp 按顺序 #include（仍是单翻译单元），不单独编译；只能使用排在前面的文件里的定义。
 #pragma once
 
+// ---- deck book io
+// 卡组本（g_decks，B-078）存在 live\decks.json：{"schema":1,"decks":[{id, name, main, ally, code, last_played}]}；
+// last_played（Ticks）超出 double 精度，写成字符串。读一次（轮询线程开始时，或统计 / 对局记录页先用到时）
+static std::wstring deck_book_path() { return g_live_dir + L"\\decks.json"; }
+static void deck_book_load() {
+    {
+        std::lock_guard<std::mutex> lk(g_decks.mtx);
+        if (g_decks.loaded) return;
+        g_decks.loaded = true;
+    }
+    std::string body, err;
+    JVal root;
+    if (!read_file(deck_book_path(), body) || !json_parse(body, root, err)) return;
+    const JVal* arr = root.get("decks");
+    if (!arr || arr->t != JVal::ARR) return;
+    auto str = [](const JVal& o, const char* k) { const JVal* x = o.get(k); return x && x->t == JVal::STR ? x->s : std::string(); };
+    std::vector<UserDeck> in;
+    for (const auto& e : arr->items) {
+        UserDeck d;
+        const JVal* id = e.get("id");
+        if (!id || id->t != JVal::NUM) continue;
+        d.id = (long long)id->n; d.name = str(e, "name"); d.main = str(e, "main"); d.ally = str(e, "ally"); d.code = str(e, "code");
+        d.last_played = _atoi64(str(e, "last_played").c_str());
+        in.push_back(std::move(d));
+    }
+    g_decks.merge(in);
+    std::lock_guard<std::mutex> lk(g_decks.mtx);
+    g_decks.dirty = false;
+}
+static void deck_book_save() {
+    std::ostringstream o;
+    {
+        std::lock_guard<std::mutex> lk(g_decks.mtx);
+        if (!g_decks.dirty) return;
+        g_decks.dirty = false;
+        o << "{\"schema\":1,\"decks\":[";
+        bool first = true;
+        for (const auto& [id, d] : g_decks.decks) {
+            o << (first ? "\n" : ",\n") << "{\"id\":" << d.id << ",\"name\":\"" << MatchRecorder::esc(d.name) << "\",\"main\":\""
+              << MatchRecorder::esc(d.main) << "\",\"ally\":\"" << MatchRecorder::esc(d.ally) << "\",\"code\":\"" << MatchRecorder::esc(d.code)
+              << "\",\"last_played\":\"" << d.last_played << "\"}";
+            first = false;
+        }
+        o << "\n]}\n";
+    }
+    CreateDirectoryW(g_live_dir.c_str(), nullptr);
+    write_file_atomic(deck_book_path(), o.str());
+}
+
 // ---- poll thread
 static void poll_loop() {
+    deck_book_load();
     Reader reader;
     DeckWatch orient;                 // 牌库顶方向（引擎常量，跨局保留）+ 置顶记录
     bool attached = false;
@@ -21,6 +71,7 @@ static void poll_loop() {
                 std::lock_guard<std::mutex> lk(g_app.mtx);
                 g_app.view = std::move(v);
                 g_app.tracker.update(g_app.view);
+                if (!g_app.view.s.decks.empty()) { deck_book_load(); g_decks.merge(g_app.view.s.decks); deck_book_save(); }
                 g_rec.update(g_app.view, g_app.tracker);
                 g_draft_rec.update(g_app.view);
                 g_lb_log.update(g_app.view);

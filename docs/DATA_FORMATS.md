@@ -293,6 +293,7 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 footer 之后还可能有 `arena_result` / `knockout_result` / `rank_result`（结算后服务器才更新的战绩、淘汰赛进度与段位变化，B-076 起有 `rank_result`），
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。对局记录页（`hist_parse`）读这些文件：列表信息取 `header` / `footer` / `action` 的 end_match，
 卡组取 `header` 与各事件里的卡牌（有 `opp_deck` 时对方卡组取它），详细记录按事件整理、按完整回合（`hist_round`：游戏回合 1、2 → 第 1 回合）分组；解析不了的行跳过，没有 `footer` 的也能打开。
+我方套牌名取 `header.my_deck.name`（B-078）；没有时按 `my_deck` 卡牌在卡组本里认（`hist_deck_name`），仍认不出时统计页用张数最多的几张牌代替。各项锦标赛赛事（`tour_*` 与认不出赛事的 `tournament`）在界面上都归在“锦标赛”下（`hist_is_tour`）。
 对局模式取 `header.mode.name`，没有时按 `mode.selected`（或 `mode.raw` 里的 `SelectedGameMode=`）与 `mode.reserve` 推出（`MatchRecorder::game_mode_key`）。
 同一 `idx` 的 `action` 只整理一次：位置取第一次出现的那条、内容取最后一条（`revised`，子动作最全）；开发 / 预报的选项取我方子动作
 `SelectCardToDrawPending.spawnCards`（`;` 分隔，`cardBeingPlayed` 为来源卡 id），选中的取 `CardToDrawSelected.cardID` 对应的
@@ -329,6 +330,21 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 
 候选取“已选的牌变化前一帧”读全了卡名的那份（选中的那一帧游戏已换成下一轮候选），找不到选中的牌时再看本帧。
 一轮的识别：已选的牌只增不减；连续 `NEW_RUN_FRAMES` 帧（约 1 秒）读到的已选牌不包含已记下的才另起一个文件。
+
+
+## 卡组本 `live/decks.json`（B-078）
+
+我方全部套牌的缓存（`DeckBook` / `g_decks`），读取层在出战选卡组界面的卡组按钮上读到（`Snapshot.decks`）后合并，有变化时整份重写（先写 `.tmp` 再替换）：
+
+```json
+{"schema":1,"decks":[
+{"id":253783113,"name":"Propaganda","main":"germany","ally":"france","code":"%%16|34353n…;…|oj0G","last_played":"639305676643980407"}
+]}
+```
+
+`code` 是游戏的卡组代码：`%%主国盟国|1 张;2 张;3 张;4 张`，预备模式的卡组在 `~` 后接预备牌，第二个 `|` 后不是卡（`deck_code_cards` 只取主卡组）。
+`last_played` 是 FDateTime Ticks（超出 double 精度，写成字符串）。删掉的套牌不会自动移除（不影响认卡组）。
+开局时 `MatchRecorder::my_deck_of` 用我方开局卡组（按 import_id）与各套比：国家相同、相似度（共同张数 / 较大总张数）≥ 0.8 中最像的，一样像时优先出战界面选中的、再取最近用过的。
 
 ### `leaderboards/<kind>.jsonl`（排行榜记录，`LeaderLog` / `g_lb_log`，B-076；`--no-record` 关闭）
 

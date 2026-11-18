@@ -52,24 +52,25 @@ app_cpp/
 | 2 | `tracker_view.hpp` | `// ---- tracker filter`：`DeckWatch`、`make_tracker_view`（信息隔离边界） |
 | 3 | `match_tracker.hpp` | `// ---- match tracker`：`MatchTracker`（含亡计解析、改费规则、反制时机表） |
 | 4 | `snapshot_io.hpp` | `// ---- states`、`// ---- snapshot io`：`g_app`、`write_snapshot` |
-| 5 | `recorder.hpp` | `// ---- match recorder`：`MatchRecorder` / `g_rec` |
-| 6 | `demo.hpp` | `fill_demo`（`--demo` 合成数据） |
-| 7 | `arena.hpp` | `// ---- arena ratings`：竞技场评分、选牌提示、评分方案 |
-| 8 | `draft_record.hpp` | `// ---- draft recorder`：竞技场选牌记录 `DraftRecorder` / `g_draft_rec`、记录解析 `draft_parse`（B-077） |
-| 9 | `board_log.hpp` | `// ---- leaderboard log`：排行榜记录 `LeaderLog` / `g_lb_log`、记录行解析 `board_parse_line`（B-076） |
-| 10 | `poll.hpp` | `// ---- poll thread`：`poll_loop` |
-| 11 | `ui_base.hpp` | `// ---- rendering`、`// ---- UI 风格`、`// ---- 面板滚动`：绘图原语、卡牌详情层 |
-| 12 | `main_view.hpp` | `// ---- 主窗口 / 游戏内叠加层共用的汇总`：共用汇总、主窗口绘制 `draw`、`save_png` |
-| 13 | `counters.hpp` | `// ---- 局内计数（悬浮窗用）`：盟国 / 场攻 / 起义 / 七十三联队 / 上一个阵亡 / 隐蔽 / 乌拉尔类 / 反制提示 / 坟场汇总 |
-| 14 | `overlay.hpp` | `// ---- 游戏内悬浮窗`：`namespace ov` 与各悬浮窗 |
-| 15 | `page_overlay.hpp` | `// ---- 主窗口“悬浮窗”页` |
-| 16 | `page_arena.hpp` | `// ---- 主窗口“竞技场”页`；末尾 `// ---- 主窗口命中测试`（`button_at` / `logical`） |
-| 17 | `page_history.hpp` | `// ---- 对局记录页（B-039）`（含战报 `hist_report`，B-038） |
-| 18 | `page_draft.hpp` | `// ---- 主窗口“选牌记录”页（B-077）` |
-| 19 | `page_stats.hpp` | `// ---- 主窗口“统计”页（B-069）`（含排行榜，B-076） |
-| 20 | `wndproc.hpp` | `// ---- wndproc` |
-| 21 | `selftest.hpp` | `// ---- filter selftest`：`run_filter_selftest` |
-| 22 | `cli.hpp` | `// ---- command line`：`run_cli_console` / `run_cli_gdi`（诊断与测试命令行） |
+| 5 | `deck_book.hpp` | `// ---- deck book`：我方卡组本 `DeckBook` / `g_decks`（全部套牌缓存、按卡牌内容认出套牌，B-078）；`live\decks.json` 的读写在 `poll.hpp` 的 `// ---- deck book io` |
+| 6 | `recorder.hpp` | `// ---- match recorder`：`MatchRecorder` / `g_rec` |
+| 7 | `demo.hpp` | `fill_demo`（`--demo` 合成数据） |
+| 8 | `arena.hpp` | `// ---- arena ratings`：竞技场评分、选牌提示、评分方案 |
+| 9 | `draft_record.hpp` | `// ---- draft recorder`：竞技场选牌记录 `DraftRecorder` / `g_draft_rec`、记录解析 `draft_parse`（B-077） |
+| 10 | `board_log.hpp` | `// ---- leaderboard log`：排行榜记录 `LeaderLog` / `g_lb_log`、记录行解析 `board_parse_line`（B-076） |
+| 11 | `poll.hpp` | `// ---- poll thread`：`poll_loop` |
+| 12 | `ui_base.hpp` | `// ---- rendering`、`// ---- UI 风格`、`// ---- 面板滚动`：绘图原语、卡牌详情层 |
+| 13 | `main_view.hpp` | `// ---- 主窗口 / 游戏内叠加层共用的汇总`：共用汇总、主窗口绘制 `draw`、`save_png` |
+| 14 | `counters.hpp` | `// ---- 局内计数（悬浮窗用）`：盟国 / 场攻 / 起义 / 七十三联队 / 上一个阵亡 / 隐蔽 / 乌拉尔类 / 反制提示 / 坟场汇总 |
+| 15 | `overlay.hpp` | `// ---- 游戏内悬浮窗`：`namespace ov` 与各悬浮窗 |
+| 16 | `page_overlay.hpp` | `// ---- 主窗口“悬浮窗”页` |
+| 17 | `page_arena.hpp` | `// ---- 主窗口“竞技场”页`；末尾 `// ---- 主窗口命中测试`（`button_at` / `logical`） |
+| 18 | `page_history.hpp` | `// ---- 对局记录页（B-039）`（含战报 `hist_report`，B-038） |
+| 19 | `page_draft.hpp` | `// ---- 主窗口“选牌记录”页（B-077）` |
+| 20 | `page_stats.hpp` | `// ---- 主窗口“统计”页（B-069）`（含排行榜，B-076） |
+| 21 | `wndproc.hpp` | `// ---- wndproc` |
+| 22 | `selftest.hpp` | `// ---- filter selftest`：`run_filter_selftest` |
+| 23 | `cli.hpp` | `// ---- command line`：`run_cli_console` / `run_cli_gdi`（诊断与测试命令行） |
 
 `main.cpp` 里 `init_data_dirs` 位于 `wndproc.hpp` 之后、`selftest.hpp` 之前，再往后是 `wmain`。
 
