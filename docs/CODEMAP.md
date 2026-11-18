@@ -61,6 +61,11 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `MatchAction` 结构体
 - `DraftOption` 结构体 — 竞技场选牌界面（/Game/Maps/DraftDeck 的 BP_DraftDeckCreation_C，MAINTENANCE.md …
 - `DraftState` 结构体
+- `LeaderRow` 结构体 — 排行榜（B-076，MAINTENANCE.md 第 8 节）：游戏里打开过的天梯 / 锦标赛排行榜，界面上本来就能看到的公开信息，与对局…
+- `LeaderBoard` 结构体
+- `RankEnd` 结构体 — 对局结算（MatchControllerV2.EndDetails：EndOfMatchDetails）：段位 / 星 / 军官俱乐部名次…
+  - `RankEnd::valid` 成员函数
+  - `RankEnd::sig` 成员函数 — 比较用：全部数值拼起来
 
 **`// ---- 游戏枚举（运行时从 UEnum 对象读出，--diag-enums 可复核）--------------`**
 
@@ -127,6 +132,19 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `Reader::native_cmp_offset` 成员函数 — 对局控制器（MatchControllerV2，蓝图子类 MatchController_C，在 StartingLevel 常驻）与竞技…
   - `Reader::find_match_ctrl` 成员函数
   - `Reader::read_match_info` 成员函数
+
+**`// ---- leaderboards ----`**
+
+- `Reader::LbRowLayout` 结构体 — 排行榜（B-076，MAINTENANCE.md 第 8 节）
+- `Reader::LbProp` 结构体
+  - `Reader::ftext_raw` 成员函数 — FText 的显示字符串：TextData 指向的对象里找第一个像 FString 的 {指针, 长度, 容量}（各版本布局不同，按值判断）
+  - `Reader::lb_name_has` 成员函数
+  - `Reader::lb_row_layout` 成员函数 — 排行榜条目结构体的行布局（按字段短名
+  - `Reader::lb_props_of` 成员函数 — 一个类上的候选属性：元素结构体名像排行榜条目的数组
+  - `Reader::lb_scan` 成员函数
+  - `Reader::lb_read_rows` 成员函数
+  - `Reader::read_leaderboards` 成员函数
+  - `Reader::diag_leaderboards` 成员函数 — 诊断（--diag-leaderboard）：候选对象 / 属性、条目结构体的字段对应、每个榜的前几行
   - `Reader::diag_dump` 成员函数
   - `Reader::diag_refresh_cards` 成员函数 — 诊断用：读一帧卡牌表（dump_value 把卡牌对象解析成 id + 内部名）
 - `Reader::CollectionFilterView` 结构体 — 诊断（--diag-draft-pool）：收藏界面当前筛选出的卡（CardLibrary.filteredCardsOrdered 各元…
@@ -575,6 +593,41 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `arena_import_new` 函数 — 导入为新方案：方案名取文件名（重名时加序号），导入后切换过去
 - `arena_export` 函数
 
+## app_cpp/src/draft_record.hpp
+
+**`// ---- draft recorder`**
+
+- `local_stamp` 函数 — 竞技场选牌记录（B-077）：轮询线程每帧看【已过滤】的 TrackerView.s.draft（选牌界面的候选与已选，玩家画面上本来就有…
+- `is_hq_name` 函数
+- `DraftPickRec` 结构体 — 一轮选牌记录（jsonl 全文）→ 结构（选牌记录页、自检、接续都用）
+- `DraftRun` 结构体
+  - `DraftRun::count` 成员函数
+- `draft_parse` 函数
+- `DraftRecorder` 结构体
+  - `DraftRecorder::emit` 成员函数
+  - `DraftRecorder::t_now` 成员函数
+  - `DraftRecorder::cards_json` 成员函数
+  - `DraftRecorder::contains` 成员函数
+  - `DraftRecorder::deck_count` 成员函数
+  - `DraftRecorder::try_resume` 成员函数 — 记牌器重启：最近一个没选完、已选的牌都在 P 里的记录文件接着写
+  - `DraftRecorder::begin` 成员函数
+  - `DraftRecorder::update` 成员函数
+- `g_draft_rec` 全局 — 只在轮询线程（持 g_app.mtx）里使用
+
+## app_cpp/src/board_log.hpp
+
+**`// ---- leaderboard log`**
+
+- `fnv_hex` 函数 — 排行榜记录（B-076）：读取层读到的排行榜（TrackerView.s.boards，游戏里打开过的天梯 / 锦标赛排行榜，公开信息）内…
+- `board_hash` 函数
+- `board_line` 函数
+- `board_parse_line` 函数 — 一行排行榜记录 → LeaderBoard（统计页 / 自检用）
+- `LeaderLog` 结构体
+  - `LeaderLog::path_of` 成员函数
+  - `LeaderLog::file_last_hash` 成员函数
+  - `LeaderLog::update` 成员函数
+- `g_lb_log` 全局 — 只在轮询线程（持 g_app.mtx）里使用
+
 ## app_cpp/src/poll.hpp
 
 **`// ---- poll thread`**
@@ -593,7 +646,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `ui` 命名空间 — 布局沿用原版截图 verification/ui/*.png（无边框圆角窗口、左侧栏 + 标题区 + 圆角卡片 + 圆角列表行），
 - 全局：`ui::FONT`
 - `ButtonId` 枚举
-- `AppPage` 枚举 — 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）/ 竞技场（卡池评分）/ 对局记录（历史对局）
+- `AppPage` 枚举 — 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）/ 竞技场（卡池评分）/ 选牌记录（竞技场逐轮回看）/
 - 全局：`g_page`
 - `UiButton` 结构体
 - `g_buttons` 全局 — 逻辑坐标
@@ -1025,6 +1078,9 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `hist_mode_zh` 函数
 - `hist_mode_label` 函数 — 列表 / 概要里的模式文字：竞技场带上本轮第几局与结算后的战绩
 - `hist_parse` 函数 — 一局记录（jsonl 全文）→ HistMatch
+- `hist_rank_text` 函数 — 可读战报（B-038）：一局记录 → 纯文本（概要、双方卡组、按回合的每条记录），复盘 / 分享用
+- `hist_report` 函数
+- `hist_write_report` 函数 — 战报写成 UTF-8（带 BOM，记事本直接认）文本文件
 - `g_hist` 全局 — 新的在前
 - `g_hist_sel` 全局 — 选中的对局（文件名）
 - `g_hist_scan_on` 全局 — false：演示 / 自检数据，不扫描目录
@@ -1050,6 +1106,83 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 右下：详细记录（按回合）`**
 
 - `history_page_button` 函数
+
+## app_cpp/src/page_draft.hpp
+
+**`// ---- 主窗口“选牌记录”页（B-077）`**
+
+- `g_drafts` 全局 — 新的在前
+- `g_draft_sel` 全局 — 选中的记录（文件名）
+- `g_draft_round` 全局 — 正在看第几轮（picks 下标）
+- `g_draft_scan_on` 全局 — false：演示 / 自检数据，不扫描目录
+- 全局：`g_draft_scanned`
+- `g_draft_msg_btn` 全局 — 刚点过的按钮：按钮上显示结果 2 秒
+- 全局：`g_draft_msg_ok` `g_draft_msg_at`
+- `draft_dir` 函数
+- `draft_scan` 函数
+- `draft_selected` 函数
+- `draft_nations` 函数 — 构筑的国家：主国 = 总部的国家
+- `draft_deck_upto` 函数 — 选到第 upto 轮（含）为止的卡组（不含总部），按费用排序
+- `draft_deck_code` 函数
+- `draft_option_rating` 函数 — 某一轮候选的分数（当前评分方案）：第 n 张 = 这一轮之前已有的张数 + 1
+- `draft_status` 函数
+- `draft_title` 函数
+- `draft_file_dialog` 函数
+- `draft_import` 函数 — 导入：校验是选牌记录（有 draft_header 和至少一张牌），复制进记录目录（重名加序号），返回新文件名
+- `draft_option_tile` 函数 — 一张候选卡（逐轮回看用）：卡图 + 卡名 + ×N + 分数
+- `demo_draft_lines` 函数 — 演示 / 自检：用竞技场卡池合成一轮选牌（苏联总部 + 美国盟国），逐帧喂给 DraftRecorder，返回它写出的记录行
+- `demo_draft_run` 函数
+- `draw_draft_page` 函数
+
+**`// ---- 左：选牌记录列表`**
+
+**`// ---- 右上：逐轮回看`**
+
+**`// ---- 右下：卡组（选到这一轮为止）+ 全部轮次`**
+
+- `draft_page_button` 函数
+
+## app_cpp/src/page_stats.hpp
+
+**`// ---- 主窗口“统计”页（B-069）`**
+
+- `StatRow` 结构体 — 左上：各模式胜率（点一行 = 下面两块只统计这个模式）
+  - `StatRow::rate` 成员函数
+- `g_st_mode` 全局 — 模式筛选：-1 全部，否则 g_st_modes 下标
+- `g_st_modes` 全局 — 上一帧列出的模式（按钮序号 → 模式键）
+- `g_st_pairs` 全局 — 对阵：false 按主国家，true 按国家组合（主国 + 盟国）
+- `g_st_board` 全局 — 排行榜页签：g_st_tabs 下标
+- `g_st_tabs` 全局 — 上一帧列出的页签（排行榜种类，最后一个是 "me" 我的排名）
+- `st_in_mode` 函数
+- `st_add` 函数
+- `stats_by_mode` 函数 — 各模式：第一行是全部
+- `stats_by_deck` 函数 — 套牌：按我方卡组代码分组（没有代码时按国家 + 总部），局数多的在前
+- `stats_matchups` 函数 — 对阵：我方 vs 对方（主国家，或主国 + 盟国）
+- `BoardSnap` 结构体 — 排行榜记录（live\leaderboards\<kind>.jsonl）：每种按时间先后的快照
+- `BoardFile` 结构体
+- 全局：`g_boards` `g_boards_scanned`
+- `g_boards_scan_on` 全局 — false：演示 / 自检数据，不扫描目录
+- `board_dir` 函数
+- `board_snapshots` 函数
+- `board_scan` 函数
+- `board_kind_zh` 函数
+- `board_score_zh` 函数
+- `board_trend` 函数 — 名次变化：与上一份内容不同的快照比
+- `rank_history` 函数 — 我的结算段位变化（对局记录里的 rank_result），新的在前
+- `st_rate_bar` 函数 — 胜率条（行右侧）：底色 + 胜率部分
+- `st_rate_text` 函数
+- `st_row` 函数 — 一行统计：[卡图] 标题 / 小字
+- `draw_stats_page` 函数
+
+**`// ---- 左上：各模式`**
+
+**`// ---- 左下：套牌`**
+
+**`// ---- 右上：对阵`**
+
+**`// ---- 右下：排行榜与我的排名`**
+
+- `stats_page_button` 函数
 
 ## app_cpp/src/wndproc.hpp
 
@@ -1178,6 +1311,16 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 竞技场评分：评分文件的解析 / 导出、稀有度张数上限（不读写磁盘）----`**
 
 **`// ---- 竞技场选牌提示：候选按“再选它是第几张”取评分，最高分强调；不在对局时视图保留选牌信息 ----`**
+
+**`// ---- 竞技场选牌记录（B-077）：每选一张写一行（上一帧的候选 + 选了第几张），选满写最终构筑；读数短暂不全不另起一轮 ----`**
+
+**`// ---- 排行榜（B-076）：视图保留（公开信息）；内容变化才写一行；记录行可读回 ----`**
+
+**`// ---- 结算段位（B-076）：footer 之后 EndDetails 变成新值时补一行 rank_result；记录页 / 战报读出 ----`**
+
+**`// ---- 战报（B-038）：概要 / 双方卡组 / 按回合的记录，信息与记录页相同 ----`**
+
+**`// ---- 统计页（B-069）：各模式 / 套牌 / 对阵的汇总；胜率只算分出胜负的局 ----`**
 
 **`// ---- 悬浮窗设置页：每个悬浮窗恰好属于一个分类 ----`**
 

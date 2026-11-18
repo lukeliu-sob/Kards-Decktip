@@ -310,6 +310,42 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                 return 1;
             }
         }
+        if (wcscmp(argv[i], L"--diag-leaderboard") == 0) {
+            // 诊断（B-076）：排行榜候选对象 / 属性、条目字段对应与前几行，对局结算 EndDetails 原值。在游戏里打开排行榜后运行。
+            // 返回 0 = 读到至少一个排行榜，2 = 没读到，1 = 读取失败
+            Reader r;
+            try {
+                r.attach();
+                for (const auto& l : r.diag_leaderboards()) printf("%s\n", l.c_str());
+                Snapshot s = r.take_snapshot();
+                for (const auto& b : s.boards)
+                    printf("board %s (%s) rows=%zu score=%s\n", b.kind.c_str(), b.source.c_str(), b.rows.size(),
+                           b.score_field.empty() ? "-" : b.score_field.c_str());
+                const RankEnd& e = s.rank_end;
+                printf("rank_end: supported=%d rank %d->%d stars %d->%d club %d->%d elo %d->%d season_wins %d\n", e.supported, e.old_rank,
+                       e.new_rank, e.old_stars, e.new_stars, e.old_club_rank, e.new_club_rank, e.old_club_elo, e.new_club_elo, e.season_wins);
+                return s.boards.empty() ? 2 : 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
+        if (wcscmp(argv[i], L"--export-report") == 0 && i + 1 < argc) {
+            // 对局记录 → 可读战报（B-038）：--export-report <对局记录.jsonl> [输出.txt]；不给输出路径时打印到控制台（UTF-8）
+            std::string body;
+            if (!read_file(argv[i + 1], body)) { printf("cannot read %s\n", narrow(argv[i + 1]).c_str()); return 1; }
+            const HistMatch m = hist_parse(body);
+            if (m.schema == 0) { printf("not a match record: %s\n", narrow(argv[i + 1]).c_str()); return 1; }
+            if (i + 2 < argc) {
+                const bool ok = hist_write_report(m, argv[i + 2]);
+                printf("export-report: %s\n", ok ? "ok" : "failed");
+                return ok ? 0 : 1;
+            }
+            SetConsoleOutputCP(CP_UTF8);
+            const std::string t = narrow(hist_report(m));
+            fwrite(t.data(), 1, t.size(), stdout);
+            return 0;
+        }
         if (wcscmp(argv[i], L"--diag-draft-pool") == 0) {
             // 开发 / 诊断用：收藏界面只勾“竞技场卡池”筛选时，把游戏筛选出的卡与内置卡池（kDraftPool）比对。
             // 返回 0 = 一致，2 = 有差异，1 = 读取失败 / 筛选条件不对
@@ -676,6 +712,48 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 const size_t k = argv[i + 3][7] == L':' ? (size_t)_wtoi(argv[i + 3] + 8) : 0;
                 if (k < g_hist.size()) g_hist_sel = g_hist[k].file;
                 if (const wchar_t* at = wcschr(argv[i + 3], L'@')) hist_off = (float)_wtof(at + 1);
+            }
+            // draft[-demo][:序号[#轮]]：选牌记录页（读 live\drafts；-demo 用合成的一轮选牌，不读目录），选中第几轮记录、看第几轮（从 0 起）
+            if (i + 3 < argc && wcsncmp(argv[i + 3], L"draft", 5) == 0) {
+                g_page = PAGE_DRAFT;
+                const wchar_t* q = argv[i + 3] + 5;
+                if (!wcsncmp(q, L"-demo", 5)) {
+                    q += 5;
+                    g_draft_scan_on = false;
+                    g_drafts = {demo_draft_run(30), demo_draft_run(41)};
+                    g_drafts[1].file = L"20261117-210000.jsonl"; g_drafts[1].start = "2026-11-17T21:00:00";
+                    g_draft_sel = g_drafts[0].file;
+                } else draft_scan(true);
+                if (*q == L':') {
+                    const size_t k = (size_t)_wtoi(q + 1);
+                    if (k < g_drafts.size()) g_draft_sel = g_drafts[k].file;
+                    if (const wchar_t* h = wcschr(q, L'#')) g_draft_round = _wtoi(h + 1);
+                }
+            }
+            // stats[-demo][:页签]：统计页（读 live\matches 与 live\leaderboards；-demo 用合成的排行榜），页签 = 排行榜下的第几个
+            if (i + 3 < argc && wcsncmp(argv[i + 3], L"stats", 5) == 0) {
+                g_page = PAGE_STATS;
+                const wchar_t* q = argv[i + 3] + 5;
+                hist_scan(true);
+                if (!wcsncmp(q, L"-demo", 5)) {
+                    q += 5;
+                    g_boards_scan_on = false;
+                    g_boards.clear();
+                    BoardFile f; f.kind = "ladder";
+                    for (int snap = 0; snap < 2; ++snap) {
+                        BoardSnap s; s.ms = 1763420000000LL + snap * 3600000LL; s.iso = snap ? "2026-11-18T10:00:00" : "2026-11-18T09:00:00";
+                        s.b.kind = "ladder"; s.b.score_field = "elo";
+                        for (int k = 0; k < 40; ++k) {
+                            LeaderRow r; r.rank = k + 1;
+                            const int who = snap ? (k == 2 ? 5 : k == 5 ? 2 : k == 39 ? 77 : k) : k;
+                            r.name = "Commander_" + std::to_string(who + 1); r.score = 2400 - k * 7; r.wins = 300 - k * 3;
+                            s.b.rows.push_back(r);
+                        }
+                        f.snaps.push_back(s);
+                    }
+                    g_boards.push_back(f);
+                } else board_scan(true);
+                if (*q == L':') g_st_board = _wtoi(q + 1);
             }
             // card:<卡牌 id>[#段号]：打开指定卡牌的详情层（多段开发可指定看第几段，从 0 起）
             if (i + 3 < argc && wcsncmp(argv[i + 3], L"card:", 5) == 0) {

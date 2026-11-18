@@ -74,6 +74,10 @@
 | 动作流 / 操作 | `MatchAction` `action_events` `action_attacks` `filter_actions` | |
 | 卡组代码 / 复制代码 | `deck_code` `import_id_of` `copy_to_clipboard` | |
 | 对方完整卡组 | `opp_decklist` `opp_deck` | 只在对局结束后给出 |
+| 战报 / 导出战报 / 复盘文本 | `hist_report` `hist_write_report` `BTN_HI_REPORT_SAVE` | B-038；命令行 `--export-report` |
+| 结算段位 / 段位变化 / 星数 / 军官俱乐部名次 | `RankEnd` `rank_end` `rank_result` `hist_rank_text` | B-076；EndDetails，未实测 |
+| 统计 / 统计页 / 胜率 / 套牌胜率 / 卡组对阵 | `draw_stats_page` `stats_by_mode` `stats_by_deck` `stats_matchups` `StatRow` | B-069；数据来自 `g_hist` |
+| 排行榜 / 天梯排行 / 前 100 / 名次变化 | `LeaderBoard` `read_leaderboards` `LeaderLog` `board_trend` `board_scan` | B-076；读取层按反射通用地找，见 MAINTENANCE.md 第 8 节 |
 
 ## 竞技场
 
@@ -85,6 +89,7 @@
 | 导入 / 导出评分 | `arena_import` `arena_export` | |
 | 选牌 / 选牌提示 | `draft_hint` `DraftHint` `OVP_DRAFT` `ov_paint_draft` `read_draft` | |
 | 选牌界面位置 / 相机投影 | `draft_geometry` `read_pov` `project` | |
+| 选牌记录 / 选牌回放 / 逐轮回看 | `DraftRecorder` `g_draft_rec` `draft_parse` `DraftRun` `draw_draft_page` `draft_page_button` | B-077；`live/drafts/*.jsonl` |
 | 张数上限 / 稀有度 | `kRarityMaxCopies` `arena_max_copies` `arena_is_flat` | |
 
 ## 读取层、主窗口与工具

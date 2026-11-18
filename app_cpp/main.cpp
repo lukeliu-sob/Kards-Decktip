@@ -2,7 +2,7 @@
 // main.cpp — KARDS 记牌器（C++ / Win32 / GDI+）
 //
 // 读取层之外的全部：卡牌数据查询、信息隔离（make_tracker_view）、跨帧记牌（MatchTracker）、
-// 对局记录（MatchRecorder）、250ms 轮询线程、主窗口（实时记牌 / 悬浮窗设置 / 竞技场 / 对局记录四页）、
+// 对局记录（MatchRecorder）、选牌记录、排行榜记录、250ms 轮询线程、主窗口（实时记牌 / 悬浮窗设置 / 竞技场 / 选牌记录 / 对局记录 / 统计六页）、
 // 游戏内悬浮窗、自检与诊断命令行。只显示游戏界面可见、或本局公开过而记得住的信息。
 // 读取层见 reader.hpp；代码地图见 docs/ARCHITECTURE.md。卡图在 assets/cards/（按 exe 位置查找）。
 // ============================================================================
@@ -66,6 +66,8 @@ static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 #include "src/recorder.hpp"
 #include "src/demo.hpp"
 #include "src/arena.hpp"
+#include "src/draft_record.hpp"
+#include "src/board_log.hpp"
 #include "src/poll.hpp"
 #include "src/ui_base.hpp"
 #include "src/main_view.hpp"
@@ -74,6 +76,8 @@ static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 #include "src/page_overlay.hpp"
 #include "src/page_arena.hpp"
 #include "src/page_history.hpp"
+#include "src/page_draft.hpp"
+#include "src/page_stats.hpp"
 #include "src/wndproc.hpp"
 
 // 内置评分方案目录（assets\arena_ratings）与快照输出目录（live）：独立部署（exe 旁有 assets）用 exe 旁的；
@@ -124,6 +128,9 @@ int wmain(int argc, wchar_t** argv) {
     }
     g_demo = demo;
     g_rec.dir = g_live_dir + L"\\matches";  // 对局记录（JSONL）
+    g_draft_rec.dir = g_live_dir + L"\\drafts";        // 竞技场选牌记录（B-077）
+    g_lb_log.dir = g_live_dir + L"\\leaderboards";     // 排行榜记录（B-076）
+    if (!g_rec.enabled) g_draft_rec.enabled = g_lb_log.enabled = false;
     arena_load();                           // 竞技场评分方案（live/arena/*.json + assets/arena_ratings/*.json）
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

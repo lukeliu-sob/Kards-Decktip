@@ -265,6 +265,10 @@ struct MatchRecorder {
     std::string ko0;                                         // 淘汰赛（钢铁赛等）开局时的进度 KnockoutStatus.status（空 = 不是淘汰赛）
     long long arena_wait_until = 0;                          // > 0：footer 已写，等战绩 / 淘汰赛进度更新
     bool post_arena = false, post_ko = false;                // 还在等的两项
+    // 结算段位（B-076）：EndDetails 在服务器结算后才更新（下一局开始前保留上一局的值），开局时记下原值，
+    // footer 之后同样最多等 ARENA_WAIT_MS，变成新的有效值时补一行 rank_result
+    RankEnd rank0;
+    bool post_rank = false;
     void post_line(const std::string& ln) {
         if (capture) capture->push_back(ln);
         if (!path_.empty()) { std::ofstream f(path_, std::ios::binary | std::ios::app); if (f) f << ln << '\n'; }
@@ -282,7 +286,16 @@ struct MatchRecorder {
             post_ko = false;
             post_line("{\"type\":\"knockout_result\",\"t\":" + t_now() + ",\"status\":" + qs(s.knockout_status) + "}");
         }
-        if (!post_arena && !post_ko) arena_wait_until = 0;
+        if (post_rank && s.rank_end.valid() && s.rank_end.sig() != rank0.sig()) {
+            post_rank = false;
+            const RankEnd& r = s.rank_end;
+            post_line("{\"type\":\"rank_result\",\"t\":" + t_now() + ",\"old_rank\":" + std::to_string(r.old_rank)
+                      + ",\"new_rank\":" + std::to_string(r.new_rank) + ",\"old_stars\":" + std::to_string(r.old_stars)
+                      + ",\"new_stars\":" + std::to_string(r.new_stars) + ",\"old_club_rank\":" + std::to_string(r.old_club_rank)
+                      + ",\"new_club_rank\":" + std::to_string(r.new_club_rank) + ",\"old_club_elo\":" + std::to_string(r.old_club_elo)
+                      + ",\"new_club_elo\":" + std::to_string(r.new_club_elo) + ",\"season_wins\":" + std::to_string(r.season_wins) + "}");
+        }
+        if (!post_arena && !post_ko && !post_rank) arena_wait_until = 0;
     }
     // 对局模式名（header 的 mode.name）：E_GameMode 取值 2026-11-16 在主菜单逐个点选、开局实测；对战里的经典 / 标准按卡组是否带
     // reserved 牌区分（经典 = 预备模式）。战斗代码（好友对战）点按钮只弹输入框，建房 / 进房后才是 6。0 / 5 / 7 未见，不给名字
@@ -541,6 +554,7 @@ struct MatchRecorder {
         const bool knockout = s.match_type.rfind("knockout", 0) == 0;
         ko0 = knockout ? s.knockout_status : std::string();
         post_arena = post_ko = false;
+        rank0 = s.rank_end; post_rank = false;
         act_attacks.clear(); frame_attacks.clear();
         state_pending = s.turn >= 1 && !s.finished ? s.turn : -1; state_wait = 0;   // 中途接入 / 重启接续：当前回合也补一条局面快照
         resync_turn = -1;
@@ -673,8 +687,9 @@ struct MatchRecorder {
         emit(o.str());
         if (file.is_open()) file.close();
         open = false; closed = true; disc_ms = 0;
-        if ((arena_w0 >= 0 || !ko0.empty()) && strcmp(reason, "app_exit") != 0) {
+        if ((arena_w0 >= 0 || !ko0.empty() || rank0.supported) && strcmp(reason, "app_exit") != 0) {
             arena_wait_until = unix_ms() + ARENA_WAIT_MS; post_arena = arena_w0 >= 0; post_ko = !ko0.empty();
+            post_rank = rank0.supported;
         }
     }
 

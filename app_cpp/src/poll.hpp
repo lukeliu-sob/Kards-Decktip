@@ -22,6 +22,8 @@ static void poll_loop() {
                 g_app.view = std::move(v);
                 g_app.tracker.update(g_app.view);
                 g_rec.update(g_app.view, g_app.tracker);
+                g_draft_rec.update(g_app.view);
+                g_lb_log.update(g_app.view);
                 g_app.status = std::wstring(L"已连接 · ") + widen(s.client) + L" 客户端";
                 g_app.status_kind = 1;
                 std::ostringstream d;

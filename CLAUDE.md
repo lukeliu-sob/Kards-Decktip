@@ -70,7 +70,7 @@ exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `|
 - **`app_cpp/main.cpp` + `app_cpp/src/*.hpp` — 其余全部**（`main.cpp` 按顺序 include `src/*.hpp`，仍是单翻译单元）：卡牌数据查询（`zh_of` / `detail_of` / `gen_of`）→ `DeckWatch` →
   `make_tracker_view`（**信息隔离边界**）→ `MatchTracker`（跨帧记牌；实例 id `< 1000` 为开局套牌，`≥ 1000` 为局内生成，
   `id = 生成回合 × 1000 + 本回合序号`）→ `MatchRecorder`（`g_rec`，对局记录 jsonl）→ 竞技场评分 → `poll_loop`（250ms，经 `g_app` 加锁共享）→
-  主窗口（GDI+ 自绘，四页 `g_page`）与游戏内悬浮窗（`namespace ov`，`g_ov[OVP_*]`）→ `wndproc` → 自检 / 命令行 → `wmain`。
+  主窗口（GDI+ 自绘，六页 `g_page`：实时记牌 / 悬浮窗 / 竞技场 / 选牌记录 / 对局记录 / 统计）与游戏内悬浮窗（`namespace ov`，`g_ov[OVP_*]`）→ `wndproc` → 自检 / 命令行 → `wmain`。
   文件 ↔ 分节对照、窗口清单与改动落点见 ARCHITECTURE.md。
 
 ## 约束

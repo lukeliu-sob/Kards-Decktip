@@ -290,6 +290,7 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 
 每行一个事件对象，以 `MatchRecorder::head` 写出的 `{"type":"…","t":<距开局秒数，两位小数>,"turn":N` 开头。事件类型：
 `header` / `turn` / `move` / `mulligan`（我方调度汇总）/ `action`（动作流里的玩家操作）/ `attack` / `hq_damage` / `hp` / `kredits` / `fatigue` / `stats` / `reveal` / `opp_hidden` / `opp_generated` / `log`（战斗日志条目）/ `gap` / `opp_deck`（对局结束后的对方完整卡组）/ `footer`，
+footer 之后还可能有 `arena_result` / `knockout_result` / `rank_result`（结算后服务器才更新的战绩、淘汰赛进度与段位变化，B-076 起有 `rank_result`），
 各字段含义见根目录 README“对局记录”。信息范围与界面相同。对局记录页（`hist_parse`）读这些文件：列表信息取 `header` / `footer` / `action` 的 end_match，
 卡组取 `header` 与各事件里的卡牌（有 `opp_deck` 时对方卡组取它），详细记录按事件整理、按完整回合（`hist_round`：游戏回合 1、2 → 第 1 回合）分组；解析不了的行跳过，没有 `footer` 的也能打开。
 对局模式取 `header.mode.name`，没有时按 `mode.selected`（或 `mode.raw` 里的 `SelectedGameMode=`）与 `mode.reserve` 推出（`MatchRecorder::game_mode_key`）。
@@ -313,6 +314,33 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 `header.game_build`（`Snapshot.exe_digest` 前 16 位）/ `header.card_data`（`kCardDataHash`：`gen_data_inc.py` 对详情 / 改名 / 衍生 /
 转换 / reserved / 单位池几份 json 规范化后取 SHA-256 前 16 位，与换行符无关）/ `header.mode`（`selected` 取 `Snapshot.game_mode`，`name` 由 `MatchRecorder::game_mode_key` 按编号与 `reserve` 给出；`reserve` 取 `MatchTracker::reserve_mode`；
 `raw` 取 `Snapshot.mode_raw`：`Reader::read_mode_raw` 每局读一次候选字段的原值，格式“类.字段=值;…”，见 MAINTENANCE.md“预备模式”）。
+
+### `drafts/<开始时间>.jsonl`（竞技场选牌记录，`DraftRecorder` / `g_draft_rec`，B-077；`--no-record` 关闭）
+
+每轮竞技场一个文件，每行一个对象（`type` 区分），选牌记录页（`draft_parse`）读它，导入 / 导出就是复制这个文件：
+
+| `type` | 字段 |
+| --- | --- |
+| `draft_header` | `schema`（1）、`start`（本地时间 ISO）、`start_unix_ms`、`total`（卡组张数，`TotalCardCount`，不含总部）、`app`（记牌器版本） |
+| `prior` | 开始记录时已选的牌：`cards: [{card, count}]`（记牌器选到一半才打开时；这些轮没有候选） |
+| `pick` | 一轮：`t`（距开始秒数）、`round`（从 1 起，第 1 轮是选总部）、`options: [{card, copies}]`（这一轮的候选，按界面从左到右；没读到时为空）、`choice`（选了第几个，0 起；-1 = 没记下候选）、`card` / `copies`（选到的牌与张数） |
+| `deck` | 选满后一次：`hq`、`count`、`cards: [{card, count}]`（最终构筑，不含总部） |
+| `resume` | 记牌器重启后接着写这个文件（`DraftRecorder::try_resume`：最近一个没有 `deck` 行、已选的牌都还在的记录） |
+
+候选取“已选的牌变化前一帧”读全了卡名的那份（选中的那一帧游戏已换成下一轮候选），找不到选中的牌时再看本帧。
+一轮的识别：已选的牌只增不减；连续 `NEW_RUN_FRAMES` 帧（约 1 秒）读到的已选牌不包含已记下的才另起一个文件。
+
+### `leaderboards/<kind>.jsonl`（排行榜记录，`LeaderLog` / `g_lb_log`，B-076；`--no-record` 关闭）
+
+`kind` = `ladder`（天梯 / 军官俱乐部）/ `knockout`（淘汰赛）/ `tourney`（锦标赛），按读取层给的种类分文件。读到的排行榜（`Snapshot.boards`）内容变化时追加一行：
+`{"type":"board","unix_ms":…,"time":"<本地时间 ISO>","kind":…,"source":"<类.属性>","score_field":"elo|total_score|stars|…","hash":"<16 位十六进制>","rows":[[名次,"玩家名",分数,胜场],…]}`，
+分数 / 胜场 -1 = 没有。`hash` 是内容（种类、分数字段、全部行）的 FNV-1a 64 位哈希；记牌器启动后第一次写某种之前先读文件最后一行的 `hash`，相同不写。
+统计页（`board_scan` / `board_snapshots`）显示最后一行，名次变化与倒数第二行比（`board_trend`）。
+
+### `reports/<记录文件名>.txt`（战报，B-038）
+
+对局记录页“导出战报”（`hist_write_report`）/ `--export-report` 写出：UTF-8 带 BOM、`\r\n` 换行的纯文本，内容是 `hist_report`
+（概要、结算段位、双方卡组、按完整回合与行动方分段的每条记录，与对局记录页同一份 `HistMatch`）。只供阅读，记牌器不再读它。
 
 ### `arena/<方案名>.json`（竞技场评分方案，`arena_save` / `arena_open_set`；导入 / 导出同一格式）
 

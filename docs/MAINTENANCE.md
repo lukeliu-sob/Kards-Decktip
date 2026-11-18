@@ -603,3 +603,45 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
   用 `current_knockout_tourney`；种类按名字关键词（`MatchRecorder::knockout_kind`），认不出的归“锦标赛”。
 - 主菜单页签名（`WBP_NUI_Playbar_C` 字节码）：Training、Battle、Draft、Campaign、Battle Code、World Championship、Tournament——E_GameMode 7 多半是 World Championship（未实测）。
 - 字节码里的字符串常量：`--diag-script <类> 96 hex` 导出各函数的字节码，`EX_StringConst`（`0x1F` + ASCII + `\0`）即字符串常量。
+
+## 8. 排行榜与结算段位（B-076）
+
+读取在 `reader.hpp` 的 `// ---- leaderboards ----` 分节；`KardsTip.exe --diag-leaderboard` 打印候选、字段对应、每个榜的前 5 行，以及类名像排行榜的各类上的结构体数组（元素结构体名与字段，不需要界面实例）。
+
+### 实测（2026-11-18，Steam 客户端）
+
+**排行榜数据只在界面打开期间存在**：数据存在排行榜界面控件上，关掉界面后运行时控件很快被回收，只剩 WidgetTree 里从包加载的模板
+（`RF_WasLoaded`，数组为空）。所以必须在记牌器运行时打开排行榜，记牌器读到后写进 `live/leaderboards/*.jsonl`，统计页显示的是记下的内容。
+
+| 排行榜 | 入口 | 对象.属性 | 元素结构体（字段@偏移） | 记录种类 |
+| --- | --- | --- | --- | --- |
+| 军官俱乐部（天梯前 100） | 个人资料 → 军官俱乐部 → 显示排行榜 | `W_OfficerClubLeaderboard_C.officers`（`W_ProfileOfficersClub_C.OfficerLeaderBoard`） | `Officer` 56 字节：`player_id` Int@0、`player_name` Str@8、`officer_elo` Int@24、`field_marshals` Array@32、`faction_most_played` Enum@48 | `ladder` |
+| 锦标赛排行 | 锦标赛界面的排行榜按钮 | `W_TournamentLeaderboard_C.Leaders` | `Leader` 32 字节：`player_id` Int@0、`player_name` Str@8、`win_count` Int@24 | `tourney` |
+| 世界锦标赛 | 世界锦标赛页 | `championshipLeaderBoard_Widget_C.Entries` / `.officers`、`W_PlayChampionship_C.TournamentInfo.leaderboard` | `TourneyLeaderboardEntry` 24 字节：`rank` Int@0、`score` Int@4、`player_name` Str@8 | `championship`（这期为空，未见数据） |
+
+- 军官俱乐部实测：`officers` 一次 100 名（按分数降序，没有名次字段，按数组顺序编名次），`Season ID` = 94（记录行的 `season`），`page` / `OfficersIndex` / `MaxIndex`（99）是界面翻页状态；
+  `Player`（自己的 `Officer`）不在俱乐部时全是 0；`Rows` 是 100 个行控件（`W_OfficerClubLeaderboardRow_C`：`Username` / `elo`(Double) / `rank`），与 `officers` 重复，不读。
+  `field_marshals` / `faction_most_played` 实测为空 / 0。
+- 锦标赛实测：`Leaders` 100 行（`win_count` 179、171……）。同一控件的 `DebugData`（`S_KnockoutLeaderboardEntry`：`playerName` Text、`cups`）是界面自带的测试数据（“Smári 100000”），按属性名含 debug 排除。
+- 玩家名都是 FString；`ftext_raw` 只在 `S_KnockoutLeaderboardEntry` 这种 FText 名字时用到，实测能读出。
+- 淘汰赛对阵表 `KnockoutPlayer`（`W_KnockoutBracket_C.tournamentPlayers` 等）是 8 人对阵、含其他玩家 id，不是排行榜，不读（元素名不匹配）。
+- 原生侧：`KardsSession.GetLeaders` / `GetOfficers` / `GetKnockoutLeaderboard` 的回调（`OnFetchLeaders` / `OnFetchOfficers` / `OnFetchKnockoutLeaderboard`）把结果交给界面；
+  `OfficerClubData`（`officers` / `current_season` / `world_cup_qualifiers` / `ranked_leaderboard` 映射）没有常驻实例。
+
+### 通用读取（`Reader::read_leaderboards`）
+
+不在对局时约每 10 秒扫一次对象（`lb_scan`）、每 2 秒读一次，对局中沿用上次结果：
+
+1. 运行时对象（跳过类默认对象与 `RF_WasLoaded` 模板），类名含 `leader` / `officer` / `knockout` / `tourn` / `ranked` / `kardssession` / `championship`。
+2. `lb_props_of`（按类缓存）：数组元素结构体名含 `leader` / `officer` / `tourneyplayer` / `tournamentplayer` / `ranked`，或结构体里包着这种数组；属性名含 debug 的跳过；
+   同一类上的 `Season ID` / `seasonID`（Int）作赛季号。
+3. `lb_row_layout`：按字段短名取名次（`position` / `rank` / `leaderboard_index` / `place`）、玩家名（`player_name` / `name` / `username` …，可在嵌套的 `player` 结构体里）、
+   分数（`officer_elo` > `elo` > `club_elo` > `total_score` > `score` > `cups` > …）、胜场（`win_count` / `wins`）。名次最小为 0 时加 1，没有名次按数组顺序。
+4. 种类：名字含 knockout → `knockout`，championship → `championship`，tourn → `tourney`，其余 → `ladder`。同内容只留一份。
+
+### 结算段位
+
+`MatchControllerV2.EndDetails`（`EndOfMatchDetails` 112 字节）的 `old_rank` / `new_rank` / `old_stars` / `new_stars` / `old_club_rank` / `new_club_rank` /
+`old_club_elo` / `new_club_elo` / `season_wins`，`find_match_ctrl` 里按短名反射、`read_match_info` 每秒读（`Snapshot.rank_end`）。菜单里与竞技场后实测全是 -1；
+**排位对局结算后的值待实测**。对局结算界面另有 `W_EndOfMatch_OfficerClubScreen_C.oldOfficerClubRank` / `newOfficerClubRank`、
+`W_OfficerClubEndOfMatchRanked_C.Old Officer Elo` / `New Officer Elo` / `LeaderboardEntries`（`S_RankedLeaderboardEntryEOM`），EndDetails 不更新时可改读这些。

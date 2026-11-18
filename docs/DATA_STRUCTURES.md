@@ -107,7 +107,9 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `actions`, `actions_supported` | 本局动作流（`MatchAction{idx, action_id, type, player, data, subs}`，`data` / `subs[].values` 是 `ActionKV{name, value, text}`，子动作 `MatchSubAction{name, values}`），原值，**含隐藏信息**（动作参数里的两位卡牌代码、子动作里对方隐藏牌的 `cardType`）；`make_tracker_view` 过滤成 `TrackerView.actions` 后清空。`supported` = 找到当前局的 `BP_OnlineMatch_C` 且布局反射成功 |
 | `exe_digest` | 游戏 EXE 的 SHA-256（游戏版本标识；对局记录 header 的 `game_build` 取前 16 位） |
 | `game_mode`, `mode_raw` | 主菜单选中的对局模式 `WBP_NUI_Playbar_C.SelectedGameMode`（`E_GameMode`：1 训练 2 对战 3 竞技场 4 战役 6 战斗代码 8 锦标赛，-1 未读到）；模式候选字段的原值（每局读一次，MAINTENANCE.md“预备模式”）。都进对局记录 header 的 `mode` |
-| `draft` | 竞技场选牌界面（`DraftState`，见下）。不在对局时也读；选牌界面上本来就看得到的信息，`make_tracker_view` 原样保留 |
+| `draft` | 竞技场选牌界面（`DraftState`，见下）。不在对局时也读；选牌界面上本来就看得到的信息，`make_tracker_view` 原样保留；`DraftRecorder` 据此写选牌记录（B-077） |
+| `boards` / `boards_supported` | 读到的排行榜（`LeaderBoard{kind, source, score_field, rows: LeaderRow{rank, name, score, wins}}`，B-076）。游戏里打开过的排行榜，公开信息，与对局无关，`make_tracker_view` 原样保留；对局中沿用对局前读到的 |
+| `rank_end` | 上一局的结算段位（`RankEnd`：`old_/new_rank`、`old_/new_stars`、`old_/new_club_rank`、`old_/new_club_elo`、`season_wins`，-1 = 没有；`valid()` / `sig()`）。`MatchRecorder` 开局记下、footer 后变化时写 `rank_result` |
 | `error` | 非空 = 本帧失败（`poll_loop` 在 `ReaderError` 时也会写这里） |
 
 ## 2. 隔离层（`src/tracker_view.hpp`，`// ---- tracker filter`）

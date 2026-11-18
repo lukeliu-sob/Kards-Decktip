@@ -178,10 +178,14 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         default:
             if (btn >= BTN_PAGE0 && btn < BTN_PAGE0 + PAGE_COUNT) {
                 g_page = btn - BTN_PAGE0; g_detail.clear();
-                if (g_page == PAGE_HISTORY) hist_scan(true);
+                if (g_page == PAGE_HISTORY || g_page == PAGE_STATS) hist_scan(true);
+                if (g_page == PAGE_DRAFT) draft_scan(true);
+                if (g_page == PAGE_STATS) board_scan(true);
             }
             else if (g_page == PAGE_ARENA) arena_page_button(hwnd, btn);
             else if (g_page == PAGE_HISTORY) history_page_button(hwnd, btn);
+            else if (g_page == PAGE_DRAFT) draft_page_button(hwnd, btn);
+            else if (g_page == PAGE_STATS) stats_page_button(hwnd, btn);
             else overlay_page_button(btn);
             break;
         case BTN_TOPMOST:

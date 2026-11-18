@@ -302,6 +302,37 @@ struct DraftState {
     std::string source;              // 候选取自哪里："CurrentCards" / "BP_DraftingCard_C" / 空（诊断用）
 };
 
+// 排行榜（B-076，MAINTENANCE.md 第 8 节）：游戏里打开过的天梯 / 锦标赛排行榜，界面上本来就能看到的公开信息，与对局无关。
+// 服务器回包（KardsSession.GetLeaders / GetOfficers / GetKnockoutLeaderboard）落在哪个对象上没实测过，所以按反射通用地找：
+// 类名含 Leader / Officer / Knockout / Tourn / KardsSession 的运行时对象上，元素结构体名像排行榜条目的数组
+struct LeaderRow {
+    int rank = -1;                   // 名次（1 起）；读不到时按数组顺序
+    std::string name;                // 玩家名
+    long long score = -1;            // 分数（elo / 总分 / 星数，按读到的字段）；-1 = 没有
+    int wins = -1;                   // 胜场；-1 = 没有
+};
+struct LeaderBoard {
+    std::string kind;                // "ladder" 天梯（军官俱乐部）/ "knockout" 淘汰赛 / "tourney" 锦标赛
+    std::string source;              // 来源（类名.属性名，诊断与去重用）
+    std::string score_field;         // 分数取自哪个字段（elo / total_score / stars …）；空 = 没有分数
+    int season = -1;                 // 赛季号（同一对象上的 Season ID，军官俱乐部有）；-1 = 没有
+    std::vector<LeaderRow> rows;     // 按名次
+};
+// 对局结算（MatchControllerV2.EndDetails：EndOfMatchDetails）：段位 / 星 / 军官俱乐部名次与分数的前后值，-1 = 没读到。
+// 服务器结算后才更新，下一局开始前保留上一局的值（竞技场实测全为 -1，MAINTENANCE.md 第 7 节）
+struct RankEnd {
+    bool supported = false;          // 反射到了 EndDetails
+    int old_rank = -1, new_rank = -1, old_stars = -1, new_stars = -1;
+    int old_club_rank = -1, new_club_rank = -1, old_club_elo = -1, new_club_elo = -1, season_wins = -1;
+    bool valid() const { return new_rank >= 0 || new_club_rank >= 0 || new_stars >= 0; }
+    std::string sig() const {        // 比较用：全部数值拼起来
+        char b[128];
+        snprintf(b, sizeof b, "%d,%d,%d,%d,%d,%d,%d,%d,%d", old_rank, new_rank, old_stars, new_stars, old_club_rank, new_club_rank,
+                 old_club_elo, new_club_elo, season_wins);
+        return b;
+    }
+};
+
 // ---- 游戏枚举（运行时从 UEnum 对象读出，--diag-enums 可复核）--------------
 // ESideEnum:         0 NotAvailable, 1 left, 2 right
 // ECardLocationEnum: 0 NotAvailable, 1 Deck_Left, 2 Deck_Right, 3 Hand_Left, 4 Hand_Right,
@@ -377,6 +408,9 @@ struct Snapshot {
     std::vector<MatchAction> actions;    // 本局动作流（原值，含隐藏信息）
     bool actions_supported = false;
     DraftState draft;                    // 竞技场选牌界面（不在对局时也读；玩家看得到的信息）
+    std::vector<LeaderBoard> boards;     // 读到的排行榜（B-076；不在对局时约每 10 秒重新找一次，对局中沿用）
+    bool boards_supported = false;       // 本次连接扫描过排行榜（false = 还没扫过）
+    RankEnd rank_end;                    // 上一局的结算段位（EndDetails）
     std::string error;         // 空 = 成功
 };
 
@@ -407,6 +441,8 @@ public:
         bc_cls_ = 0; bc_id_off_ = bc_q_off_ = -1; dq_ = DQ(); board_cards_.clear(); bc_ids_.clear();
         last_bc_scan_ = last_bc_resolve_ = -1000;
         draft_cls_ = dcard_cls_ = 0; draft_objs_.clear(); dcard_objs_.clear(); dl_ = DraftLayout();
+        lb_cls_.clear(); lb_rows_.clear(); lb_found_.clear(); lb_cache_.clear(); lb_scan_ = lb_read_ = -1000; lb_scanned_ = false;
+        mc_end_ = PropInfo{}; end_fields_.clear(); mi_rank_ = RankEnd();
         count_off_.clear(); cam_ = CamLayout(); cam_cls_ = 0; cam_objs_.clear(); pov_ = Pov();
         std::vector<uint32_t> pids = find_game_pids();
         if (pids.empty()) throw ReaderError(MSG_NOT_RUNNING);
@@ -548,6 +584,7 @@ public:
             read_battle_state(s);
         }
         read_draft(s.draft);
+        read_leaderboards(s);
         for (auto& side : s.zones)
             for (auto& z : side)
                 std::sort(z.begin(), z.end(), [](const ZoneCard& a, const ZoneCard& b){ return a.slot < b.slot; });
@@ -1444,6 +1481,20 @@ public:
                         md_l_ = find_property(st, "losses");
                     }
             }
+            // 对局结算（EndDetails：EndOfMatchDetails）的段位 / 星 / 军官俱乐部字段
+            end_fields_.clear(); mc_end_ = PropInfo{};
+            if (mc_) {
+                mc_end_ = find_property(mcls, "EndDetails");
+                if (const uint64_t st = mc_end_.offset >= 0 ? probe_struct_of(mc_end_.field) : 0)
+                    for_each_property(st, [&](const std::string& nm, const PropInfo& q) {
+                        const std::string sn = short_name(nm);
+                        if (q.type == "IntProperty" || q.type == "Int64Property" || q.type == "ByteProperty")
+                            for (const char* k : {"old_rank", "new_rank", "old_stars", "new_stars", "old_club_rank", "new_club_rank",
+                                                  "old_club_elo", "new_club_elo", "season_wins"})
+                                if (sn == k) end_fields_.push_back({sn, q});
+                        return false;
+                    });
+            }
             runtime("W_DraftStartScreen_C", ds_, dcls);
             if (ds_) { ds_w_ = find_property(dcls, "wins"); ds_l_ = find_property(dcls, "losses"); }
             uint64_t mdcls = 0;
@@ -1481,6 +1532,21 @@ public:
         if (!mc_found_ || frame_ - mc_scan_ >= 240) { mc_scan_ = frame_; if (!mc_ || !ds_) find_match_ctrl(); }   // 没找到：约每分钟再找
         if (frame_ - mi_frame_ >= 4) {   // 约每秒读一次
             mi_frame_ = frame_;
+            mi_rank_ = RankEnd(); mi_rank_.supported = !end_fields_.empty();
+            if (mc_ && mc_end_.offset >= 0)
+                for (const auto& [k, q] : end_fields_) {
+                    int v = -1;
+                    try {
+                        const uint64_t a = mc_ + mc_end_.offset + q.offset;
+                        v = q.type == "ByteProperty" ? (int)u8(a) : q.type == "Int64Property" ? (int)(long long)u64(a) : i32(a);
+                    } catch (...) { continue; }
+                    if (v < -1 || v > 100000000) v = -1;
+                    if (k == "old_rank") mi_rank_.old_rank = v; else if (k == "new_rank") mi_rank_.new_rank = v;
+                    else if (k == "old_stars") mi_rank_.old_stars = v; else if (k == "new_stars") mi_rank_.new_stars = v;
+                    else if (k == "old_club_rank") mi_rank_.old_club_rank = v; else if (k == "new_club_rank") mi_rank_.new_club_rank = v;
+                    else if (k == "old_club_elo") mi_rank_.old_club_elo = v; else if (k == "new_club_elo") mi_rank_.new_club_elo = v;
+                    else if (k == "season_wins") mi_rank_.season_wins = v;
+                }
             mi_type_.clear(); mi_id_ = -1; mi_w_ = mi_l_ = -1; mi_ai_ = mi_pvp_ = mi_tid_ = mi_unr_ = mi_ko_tid_ = -1; mi_ko_.clear();
             try {
                 if (mc_ && mc_match_.offset >= 0) {
@@ -1525,6 +1591,280 @@ public:
         s.match_type = mi_type_; s.match_id = mi_id_; s.arena_wins = mi_w_; s.arena_losses = mi_l_;
         s.ai_type = mi_ai_; s.pvp_type = mi_pvp_; s.tournament_id = mi_tid_;
         s.unranked = mi_unr_; s.knockout_status = mi_ko_; s.knockout_tourney = mi_ko_tid_; s.knockout_name = mi_ko_name_;
+        s.rank_end = mi_rank_;
+    }
+    // ---- leaderboards ----
+    // 排行榜（B-076，MAINTENANCE.md 第 8 节）。服务器回包（KardsSession.GetLeaders / GetOfficers / GetKnockoutLeaderboard 的回调）
+    // 存在哪个对象上没实测过，按反射通用地找：类名含 Leader / Officer / Knockout / Tourn / Ranked / KardsSession 的运行时对象，
+    // 属性是“元素结构体名像排行榜条目”的数组（或包着这种数组的结构体）。元素里按字段名取名次 / 玩家名 / 分数 / 胜场。
+    // 不在对局时约每 10 秒重新找一次对象、每 2 秒读一次；对局中沿用上次的结果（不扫描）
+    // 条目结构体的行布局（字段偏移已含嵌套结构体的基址）/ 候选属性（arr_off：包装结构体里数组的偏移，直接是数组时为 0）
+    struct LbRowLayout { bool ok = false; int32_t size = 0; PropInfo rank, score, wins, name; std::string score_field; };
+    struct LbProp { PropInfo p; std::string label; int32_t arr_off = 0; uint64_t arr_field = 0; uint64_t elem_st = 0; std::string kind;
+                    int32_t season_off = -1; };   // 同一对象上的赛季号（IntProperty "Season ID" / seasonID）
+    // FText 的显示字符串：TextData 指向的对象里找第一个像 FString 的 {指针, 长度, 容量}（各版本布局不同，按值判断）
+    std::string ftext_raw(uint64_t a) {
+        const uint64_t d = safe_u64(a);
+        if (!d) return "";
+        auto try_block = [&](uint64_t base) -> std::string {
+            uint8_t blk[0x80] = {};
+            if (!read(base, blk, sizeof blk)) return "";
+            for (size_t k = 0; k + 16 <= sizeof blk; k += 8) {
+                uint64_t p; int32_t n, mx;
+                memcpy(&p, blk + k, 8); memcpy(&n, blk + k + 8, 4); memcpy(&mx, blk + k + 12, 4);
+                if (!p || n < 2 || n > 256 || mx < n || mx > 4096) continue;
+                std::vector<wchar_t> w((size_t)n);
+                if (!read(p, w.data(), w.size() * 2) || w[(size_t)n - 1] != 0) continue;
+                bool ok = true;
+                for (int i = 0; i + 1 < n && ok; ++i) ok = w[(size_t)i] >= 0x20;
+                if (!ok) continue;
+                std::wstring ws(w.data(), (size_t)n - 1);
+                int m = WideCharToMultiByte(CP_UTF8, 0, ws.data(), (int)ws.size(), nullptr, 0, nullptr, nullptr);
+                std::string s((size_t)std::max(0, m), '\0');
+                if (m > 0) WideCharToMultiByte(CP_UTF8, 0, ws.data(), (int)ws.size(), s.data(), m, nullptr, nullptr);
+                return s;
+            }
+            return "";
+        };
+        return try_block(d);
+    }
+    static bool lb_name_has(const std::string& n, std::initializer_list<const char*> keys) {
+        std::string l = n;
+        for (auto& ch : l) ch = (char)tolower((unsigned char)ch);
+        for (const char* k : keys) if (l.find(k) != std::string::npos) return true;
+        return false;
+    }
+    // 排行榜条目结构体的行布局（按字段短名；没有玩家名的不算）
+    const LbRowLayout& lb_row_layout(uint64_t st) {
+        auto it = lb_rows_.find(st);
+        if (it != lb_rows_.end()) return it->second;
+        LbRowLayout L;
+        try { L.size = i32(st + 0x58); } catch (...) {}
+        auto is_int = [](const std::string& t) { return t == "IntProperty" || t == "Int64Property" || t == "FloatProperty" || t == "DoubleProperty"; };
+        auto is_str = [](const std::string& t) { return t == "StrProperty" || t == "TextProperty" || t == "NameProperty"; };
+        int score_pri = 99;
+        auto scan = [&](uint64_t s2, int32_t base, int depth, auto&& self) -> void {
+            for_each_property(s2, [&](const std::string& nm, const PropInfo& p0) {
+                PropInfo p = p0; p.offset += base;
+                std::string sn = short_name(nm);
+                for (auto& ch : sn) ch = (char)tolower((unsigned char)ch);
+                if (is_int(p.type)) {
+                    if (L.rank.offset < 0 && (sn == "position" || sn == "rank" || sn == "leaderboard_index" || sn == "place" || sn == "ranking"))
+                        L.rank = p;
+                    else if (L.wins.offset < 0 && (sn == "win_count" || sn == "wins" || sn == "season_wins")) L.wins = p;
+                    else {
+                        static const char* const kScore[] = {"officer_elo", "elo", "club_elo", "total_score", "score", "cups", "rating", "points", "stars"};
+                        for (int k = 0; k < 9; ++k)
+                            if (sn == kScore[k] && k < score_pri) { score_pri = k; L.score = p; L.score_field = kScore[k]; }
+                    }
+                } else if (is_str(p.type) && L.name.offset < 0
+                           && (sn == "name" || sn == "player_name" || sn == "playername" || sn == "callsign" || sn == "username"
+                               || sn == "display_name" || sn == "nickname" || sn == "nick")) {
+                    L.name = p;
+                } else if (p.type == "StructProperty" && depth == 0 && (sn == "player" || sn == "leader" || sn == "user" || sn == "profile")) {
+                    if (const uint64_t inner = probe_struct_of(p.field)) self(inner, p.offset, depth + 1, self);
+                }
+                return false;
+            });
+        };
+        try { scan(st, 0, 0, scan); } catch (...) {}
+        L.ok = L.name.offset >= 0 && L.size > 0;
+        return lb_rows_[st] = L;
+    }
+    // 一个类上的候选属性：元素结构体名像排行榜条目的数组；或结构体里的这种数组（Leaders / OfficerClubData 这类包装）
+    const std::vector<LbProp>& lb_props_of(uint64_t cls, const std::string& cls_name) {
+        auto it = lb_cls_.find(cls);
+        if (it != lb_cls_.end()) return it->second;
+        std::vector<LbProp> out;
+        auto elem_kind = [&](const std::string& owner, const std::string& prop, const std::string& stn) -> std::string {
+            const std::string all = owner + "|" + prop + "|" + stn;
+            if (lb_name_has(all, {"knockout"})) return "knockout";
+            if (lb_name_has(all, {"championship"})) return "championship";   // 世界锦标赛（championshipLeaderBoard_Widget_C）
+            if (lb_name_has(all, {"tourn"})) return "tourney";
+            return "ladder";
+        };
+        auto entry_like = [&](const std::string& stn) {
+            return lb_name_has(stn, {"leader", "officer", "tourneyplayer", "tournamentplayer", "ranked"});
+        };
+        auto array_of = [&](uint64_t f, uint64_t& st, std::string& stn) {
+            if (field_type(f) != "ArrayProperty") return false;
+            auto in = probe_inner_fields(f, 1);
+            if (in.empty() || field_type(in[0]) != "StructProperty") return false;
+            st = probe_struct_of(in[0]);
+            if (!st) return false;
+            try { stn = object_name(st); } catch (...) { return false; }
+            return entry_like(stn) && lb_row_layout(st).ok;
+        };
+        try {
+            for_each_property(cls, [&](const std::string& nm, const PropInfo& p) {
+                uint64_t st = 0; std::string stn;
+                if (lb_name_has(nm, {"debug"})) return false;     // W_TournamentLeaderboard_C.DebugData：界面自带的测试数据
+                if (array_of(p.field, st, stn)) {
+                    out.push_back({p, cls_name + "." + nm, 0, p.field, st, elem_kind(cls_name, nm, stn)});
+                } else if (p.type == "StructProperty") {
+                    const uint64_t ws = probe_struct_of(p.field);
+                    std::string wsn; try { wsn = ws ? object_name(ws) : ""; } catch (...) {}
+                    if (ws && (entry_like(wsn) || lb_name_has(wsn, {"tourney", "tournament", "knockout"})))
+                        for_each_property(ws, [&](const std::string& nm2, const PropInfo& q) {
+                            uint64_t st2 = 0; std::string stn2;
+                            if (array_of(q.field, st2, stn2))
+                                out.push_back({p, cls_name + "." + nm + "." + short_name(nm2), q.offset, q.field, st2,
+                                               elem_kind(cls_name, nm + wsn, stn2)});
+                            return false;
+                        });
+                }
+                return false;
+            });
+        } catch (...) {}
+        int32_t season = -1;
+        try {
+            for_each_property(cls, [&](const std::string& nm, const PropInfo& p) {
+                std::string k;
+                for (char ch : short_name(nm)) if (ch != ' ' && ch != '_') k += (char)tolower((unsigned char)ch);
+                if (p.type == "IntProperty" && (k == "seasonid" || k == "fetchedseasonid")) { season = p.offset; return true; }
+                return false;
+            });
+        } catch (...) {}
+        for (auto& lp : out) lp.season_off = season;
+        return lb_cls_[cls] = std::move(out);
+    }
+    void lb_scan() {
+        lb_scan_ = frame_; lb_scanned_ = true;
+        std::vector<std::pair<uint64_t, LbProp>> found;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            const std::string& cn = class_name_cached(u.cls);
+            if (cn.find("Class") != std::string::npos || cn == "Function" || cn.find("Struct") != std::string::npos) return;
+            if (!lb_name_has(cn, {"leader", "officer", "knockout", "tourn", "ranked", "kardssession", "championship"})) return;
+            if (u.flags & 0x80000) return;                                     // 从包加载的控件模板
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0) return;
+            for (const LbProp& lp : lb_props_of(u.cls, cn)) found.push_back({ptr, lp});
+        });
+        lb_found_ = std::move(found);
+    }
+    std::vector<LeaderRow> lb_read_rows(uint64_t arr, const LbRowLayout& L) {
+        std::vector<LeaderRow> rows;
+        const uint64_t data = u64(arr); const int32_t n = i32(arr + 8);
+        if (!data || n <= 0 || n > 1000) return rows;
+        std::vector<uint8_t> blob((size_t)n * (size_t)L.size);
+        if (!read(data, blob.data(), blob.size())) return rows;
+        auto num = [&](const uint8_t* e, const PropInfo& p) -> long long {
+            const int32_t w = p.type == "Int64Property" || p.type == "DoubleProperty" ? 8 : 4;
+            if (p.offset < 0 || p.offset + w > L.size) return -1;
+            if (p.type == "IntProperty") { int32_t v; memcpy(&v, e + p.offset, 4); return v; }
+            if (p.type == "Int64Property") { int64_t v; memcpy(&v, e + p.offset, 8); return v; }
+            if (p.type == "FloatProperty") { float v; memcpy(&v, e + p.offset, 4); return (long long)std::llround(v); }
+            if (p.type == "DoubleProperty") { double v; memcpy(&v, e + p.offset, 8); return (long long)std::llround(v); }
+            return -1;
+        };
+        for (int32_t k = 0; k < n; ++k) {
+            const uint8_t* e = blob.data() + (size_t)k * L.size;
+            LeaderRow r;
+            r.rank = L.rank.offset >= 0 ? (int)num(e, L.rank) : -1;
+            r.score = L.score.offset >= 0 ? num(e, L.score) : -1;
+            r.wins = L.wins.offset >= 0 ? (int)num(e, L.wins) : -1;
+            const uint64_t na = data + (uint64_t)k * L.size + L.name.offset;
+            try {
+                r.name = L.name.type == "StrProperty" ? fstring_raw(na) : L.name.type == "NameProperty" ? fname(u32(na), u32(na + 4)) : ftext_raw(na);
+            } catch (...) {}
+            if (r.name.size() > 64) r.name.resize(64);
+            if (r.name.empty()) continue;
+            rows.push_back(std::move(r));
+        }
+        // leaderboard_index 这类从 0 起的名次：最小值是 0 时整体加 1；没有名次时按数组顺序
+        bool zero = false, have = false;
+        for (const auto& r : rows) { zero |= r.rank == 0; have |= r.rank >= 0; }
+        for (size_t k = 0; k < rows.size(); ++k) rows[k].rank = !have ? (int)k + 1 : rows[k].rank + (zero ? 1 : 0);
+        std::stable_sort(rows.begin(), rows.end(), [](const LeaderRow& a, const LeaderRow& b) { return a.rank < b.rank; });
+        return rows;
+    }
+    void read_leaderboards(Snapshot& s) {
+        const bool in_match = s.local_side == 0 || s.local_side == 1;
+        if (!in_match && (!lb_scanned_ || frame_ - lb_scan_ >= 40)) { try { lb_scan(); } catch (...) { lb_found_.clear(); } }
+        if (!in_match && frame_ - lb_read_ >= 8) {
+            lb_read_ = frame_;
+            std::vector<LeaderBoard> out;
+            std::set<std::string> seen;                    // 同样的榜（会话对象与界面控件各一份）只留一份
+            for (const auto& [obj, lp] : lb_found_) {
+                const LbRowLayout& L = lb_row_layout(lp.elem_st);
+                LeaderBoard b; b.kind = lp.kind; b.source = lp.label; b.score_field = L.score_field;
+                if (lp.season_off >= 0) { try { const int v = i32(obj + lp.season_off); if (v > 0 && v < 100000) b.season = v; } catch (...) {} }
+                try { b.rows = lb_read_rows(obj + lp.p.offset + lp.arr_off, L); } catch (...) { continue; }
+                if (b.rows.empty()) continue;
+                std::string sig = b.kind;
+                for (size_t k = 0; k < b.rows.size() && k < 20; ++k) sig += "|" + b.rows[k].name + ":" + std::to_string(b.rows[k].score);
+                if (!seen.insert(sig).second) continue;
+                if (b.rows.size() > 200) b.rows.resize(200);
+                out.push_back(std::move(b));
+            }
+            lb_cache_ = std::move(out);
+        }
+        s.boards = lb_cache_;
+        s.boards_supported = lb_scanned_;
+    }
+    // 诊断（--diag-leaderboard）：候选对象 / 属性、条目结构体的字段对应、每个榜的前几行；对局结算（EndDetails）原值
+    std::vector<std::string> diag_leaderboards() {
+        std::vector<std::string> out;
+        try { take_snapshot(); } catch (...) {}
+        lb_cls_.clear(); lb_rows_.clear();
+        try { lb_scan(); } catch (const std::exception& e) { out.push_back(std::string("scan failed: ") + e.what()); }
+        out.push_back("candidates: " + std::to_string(lb_found_.size()));
+        for (const auto& [obj, lp] : lb_found_) {
+            const LbRowLayout& L = lb_row_layout(lp.elem_st);
+            std::string stn; try { stn = object_name(lp.elem_st); } catch (...) {}
+            out.push_back("  " + lp.label + " kind=" + lp.kind + (lp.season_off >= 0 ? " season@" + std::to_string(lp.season_off) : "") + " elem=" + stn + " size=" + std::to_string(L.size)
+                          + " rank@" + std::to_string(L.rank.offset) + " name@" + std::to_string(L.name.offset) + "(" + L.name.type + ")"
+                          + " score@" + std::to_string(L.score.offset) + "(" + L.score_field + ") wins@" + std::to_string(L.wins.offset));
+            try {
+                auto rows = lb_read_rows(obj + lp.p.offset + lp.arr_off, L);
+                out.push_back("    rows=" + std::to_string(rows.size()));
+                for (size_t k = 0; k < rows.size() && k < 5; ++k)
+                    out.push_back("    #" + std::to_string(rows[k].rank) + " " + rows[k].name + " score=" + std::to_string(rows[k].score)
+                                  + " wins=" + std::to_string(rows[k].wins));
+            } catch (...) { out.push_back("    read failed"); }
+        }
+        // 类名像排行榜、但没有可解析数组的运行时对象（找数据落点用）
+        std::map<std::string, int> other;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            const std::string& cn = class_name_cached(u.cls);
+            if (cn.find("Class") != std::string::npos || cn == "Function" || cn.find("Struct") != std::string::npos) return;
+            if (lb_name_has(cn, {"leader", "officer", "knockout", "tourn", "ranked"})) ++other[cn];
+        });
+        for (const auto& [cn, n] : other) {
+            out.push_back("  class " + cn + " x" + std::to_string(n));
+            // 类上的结构体数组：元素结构体名与字段（找排行榜数据落点用；不需要界面实例）
+            const uint64_t cls = find_class(cn);
+            if (!cls) continue;
+            try {
+                for_each_property(cls, [&](const std::string& nm, const PropInfo& p) {
+                    if (p.type != "ArrayProperty" && p.type != "StructProperty") return false;
+                    uint64_t st = 0;
+                    if (p.type == "ArrayProperty") {
+                        auto in = probe_inner_fields(p.field, 1);
+                        if (in.empty() || field_type(in[0]) != "StructProperty") return false;
+                        st = probe_struct_of(in[0]);
+                    } else st = probe_struct_of(p.field);
+                    if (!st) return false;
+                    std::string stn; try { stn = object_name(st); } catch (...) {}
+                    if (stn == "PointerToUberGraphFrame" || stn == "Margin" || stn == "LinearColor" || stn == "SlateColor"
+                        || stn == "Vector2D" || stn == "WidgetTransform" || stn == "EventReply" || stn == "Geometry") return false;
+                    std::string f;
+                    for_each_property(st, [&](const std::string& n2, const PropInfo& q) {
+                        f += " " + short_name(n2) + ":" + q.type.substr(0, q.type.size() > 8 ? q.type.size() - 8 : q.type.size()) + "@" + std::to_string(q.offset);
+                        return false;
+                    });
+                    out.push_back("    ." + nm + " " + p.type.substr(0, 5) + "<" + stn + "> size=" + std::to_string(i32(st + 0x58)) + " :" + f);
+                    return false;
+                });
+            } catch (...) {}
+        }
+        if (mc_ && mc_end_.offset >= 0) out.push_back("EndDetails = " + dump_value(mc_ + mc_end_.offset, mc_end_.field, 0));
+        else out.push_back("EndDetails: not found");
+        return out;
     }
     std::vector<std::string> diag_dump(const std::string& cls_name, const std::vector<std::string>& props) {
         std::vector<std::string> out;
@@ -3241,6 +3581,13 @@ private:
     PropInfo md_tid_; int mi_ai_ = -1, mi_pvp_ = -1, mi_tid_ = -1;
     bool mc_found_ = false; int mc_scan_ = -1000;
     PropInfo mc_draft_, mc_match_, mt_type_, mt_id_, md_w_, md_l_, ds_w_, ds_l_;
+    PropInfo mc_end_; std::vector<std::pair<std::string, PropInfo>> end_fields_; RankEnd mi_rank_;   // EndDetails 的字段（短名 → 偏移）
+    // 排行榜（read_leaderboards）：类 → 候选属性；元素结构体 → 行布局；找到的对象 + 属性
+    std::unordered_map<uint64_t, std::vector<LbProp>> lb_cls_;
+    std::unordered_map<uint64_t, LbRowLayout> lb_rows_;
+    std::vector<std::pair<uint64_t, LbProp>> lb_found_;
+    std::vector<LeaderBoard> lb_cache_;
+    int lb_scan_ = -1000, lb_read_ = -1000; bool lb_scanned_ = false;
     std::string mi_type_; long long mi_id_ = -1; int mi_w_ = -1, mi_l_ = -1, mi_frame_ = -1000;   // read_match_info 的结果
     uint64_t hist_ = 0;                          // 当前局的 BP_History_C（战斗日志）
     uint64_t om_ = 0;                            // 当前局的 BP_OnlineMatch_C（动作流）

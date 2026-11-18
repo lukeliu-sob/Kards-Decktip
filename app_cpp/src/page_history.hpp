@@ -40,6 +40,9 @@ struct HistMatch {
     int arena_w1 = -1, arena_l1 = -1;    // 竞技场：这局结算后的战绩（arena_result）
     std::string ko0, ko1;                // 淘汰赛（钢铁赛等）：开局时 / 结算后的进度（header.knockout.status / knockout_result）
     std::string ko_kind;                 // 淘汰赛种类（header.knockout.kind：iron / blitz / classic / boot_camp / brawl）
+    // 结算段位（rank_result，B-076）：段位 / 星 / 军官俱乐部名次与分数的前后值；has_rank = false 时没有
+    bool has_rank = false;
+    int rank0 = -1, rank1 = -1, stars0 = -1, stars1 = -1, club0 = -1, club1 = -1, elo0 = -1, elo1 = -1;
     std::string me_main, me_ally, opp_main, opp_ally, my_hq, opp_hq;
     std::vector<HistCard> my_deck, opp_deck;   // 只有开局套牌，局内衍生的牌不列
     int my_total = 0, opp_total = 0;
@@ -297,6 +300,12 @@ static HistMatch hist_parse(const std::string& content) {
             }
         } else if (t == "knockout_result") {              // footer 之后补的淘汰赛进度
             m.ko1 = str(r, "status");
+        } else if (t == "rank_result") {                  // footer 之后补的结算段位
+            m.has_rank = true;
+            m.rank0 = (int)num(r, "old_rank"); m.rank1 = (int)num(r, "new_rank");
+            m.stars0 = (int)num(r, "old_stars"); m.stars1 = (int)num(r, "new_stars");
+            m.club0 = (int)num(r, "old_club_rank"); m.club1 = (int)num(r, "new_club_rank");
+            m.elo0 = (int)num(r, "old_club_elo"); m.elo1 = (int)num(r, "new_club_elo");
         } else if (t == "arena_result") {                 // footer 之后补的竞技场战绩
             if (num(r, "wins") >= 0) { m.arena_w1 = (int)num(r, "wins"); m.arena_l1 = (int)num(r, "losses", 0); }
         } else if (t == "opp_deck") {
@@ -592,6 +601,80 @@ static HistMatch hist_parse(const std::string& content) {
     return m;
 }
 
+// 可读战报（B-038）：一局记录 → 纯文本（概要、双方卡组、按回合的每条记录），复盘 / 分享用。内容与对局记录页相同，
+// 不引入新信息（对方卡组只有记录里的：对局结束后公开的完整卡组，或公开过的牌）。换行用 \r\n
+static std::wstring hist_rank_text(const HistMatch& m) {
+    if (!m.has_rank) return L"";
+    std::wstring s;
+    auto arrow = [](int a, int b) { return std::to_wstring(a) + (a == b ? L"" : L" → " + std::to_wstring(b)); };
+    if (m.rank1 >= 0) s += L"段位 " + arrow(m.rank0 >= 0 ? m.rank0 : m.rank1, m.rank1);
+    if (m.stars1 >= 0) s += (s.empty() ? L"" : L" · ") + std::wstring(L"星 ") + arrow(m.stars0 >= 0 ? m.stars0 : m.stars1, m.stars1);
+    if (m.club1 > 0) s += (s.empty() ? L"" : L" · ") + std::wstring(L"军官俱乐部第 ") + std::to_wstring(m.club1) + L" 名"
+                       + (m.club0 > 0 && m.club0 != m.club1 ? L"（原第 " + std::to_wstring(m.club0) + L" 名）" : L"");
+    if (m.elo1 > 0) s += (s.empty() ? L"" : L" · ") + std::wstring(L"分数 ") + arrow(m.elo0 > 0 ? m.elo0 : m.elo1, m.elo1);
+    return s;
+}
+static std::wstring hist_report(const HistMatch& m) {
+    std::wstring o;
+    auto line = [&](const std::wstring& s) { o += s + L"\r\n"; };
+    line(L"KARDS 对局战报");
+    std::wstring l1 = (m.start.size() >= 16 ? widen(m.start.substr(0, 10) + " " + m.start.substr(11, 5)) : hist_time(m.start))
+                    + L" · " + hist_mode_label(m);
+    if (m.turns > 0) l1 += L" · " + std::to_wstring(hist_round(m.turns)) + L" 回合";
+    if (m.dur > 0) l1 += L" · 用时 " + hist_duration(m.dur);
+    line(l1);
+    line(L"结果：" + std::wstring(m.result == "win" ? L"胜利" : m.result == "loss" ? L"失败" : L"未分胜负")
+         + (m.end_note.empty() ? L"" : L" · " + m.end_note)
+         + (m.first == "me" ? L" · 我方先手" : m.first == "opp" ? L" · 对方先手" : L""));
+    if (m.has_rank) line(L"结算：" + hist_rank_text(m));
+    if (m.joined > 1) line(L"第 " + std::to_wstring(hist_round(m.joined)) + L" 回合才开始记录，之前的内容不全");
+    auto deck = [&](const std::wstring& who, const std::string& mn, const std::string& an, const std::string& hq,
+                    const std::vector<HistCard>& cards, int total, const std::wstring& note) {
+        line(L"");
+        line(who + L"：" + hist_factions(mn, an) + (hq.empty() ? L"" : L" · 总部 " + card_label(hq, 0)) + L" · " + std::to_wstring(total)
+             + L" 张" + (note.empty() ? L"" : L"（" + note + L"）"));
+        for (const auto& c : cards) {
+            const CardDetail* d = detail_of(c.name);
+            line(L"  " + (d && d->cost >= 0 ? std::to_wstring(d->cost) + L" 费 " : std::wstring(L"     ")) + card_label(c.name, 0)
+                 + L" ×" + std::to_wstring(c.count));
+        }
+        if (cards.empty()) line(L"  （没有记录到）");
+    };
+    deck(L"我方卡组", m.me_main, m.me_ally, m.my_hq, m.my_deck, m.my_total, L"");
+    deck(L"对方卡组", m.opp_main, m.opp_ally, m.opp_hq, m.opp_deck, m.opp_total,
+         m.opp_full ? L"对局结束后公开的完整卡组" : L"只有对方公开过的牌");
+    int cur_round = -1, cur_turn = -1;
+    for (const HistEvent& e : m.events) {
+        const int rd = hist_round(e.turn);
+        if (rd != cur_round) {
+            cur_round = rd; cur_turn = -1;
+            line(L"");
+            line(rd == 0 ? L"【开局】" : L"【第 " + std::to_wstring(rd) + L" 回合】");
+        }
+        if (rd > 0 && e.turn != cur_turn) {
+            cur_turn = e.turn;
+            auto it = m.turn_active.find(cur_turn);
+            std::string a = it != m.turn_active.end() ? it->second : "";
+            if (a.empty() && !m.first.empty()) a = (cur_turn % 2 == 1) == (m.first == "me") ? "me" : "opp";
+            line(std::wstring(L"  ") + (a == "me" ? L"我方行动" : a == "opp" ? L"对方行动" : L"行动方未知")
+                 + (cur_turn % 2 == 1 ? L"（先手）" : L"（后手）"));
+        }
+        const std::wstring who = e.side == 0 ? L"[我方] " : e.side == 1 ? L"[对方] " : L"";
+        line(L"    " + who + e.line);
+    }
+    line(L"");
+    line(std::wstring(L"由 KARDS 对局助手 ") + APP_VERSION_W + L" 生成");
+    return o;
+}
+// 战报写成 UTF-8（带 BOM，记事本直接认）文本文件
+static bool hist_write_report(const HistMatch& m, const std::wstring& path) {
+    const std::string body = "\xEF\xBB\xBF" + narrow(hist_report(m));
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    f.write(body.data(), (std::streamsize)body.size());
+    return (bool)f;
+}
+
 static std::vector<HistMatch> g_hist;           // 新的在前
 static std::wstring g_hist_sel;                 // 选中的对局（文件名）
 static bool g_hist_scan_on = true;              // false：演示 / 自检数据，不扫描目录
@@ -832,7 +915,21 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
     // ---- 右下：详细记录（按回合）
     {
         Gdiplus::RectF in = panel(gfx, rLog, L"详细记录", sel ? std::to_wstring(sel->events.size()) + L" 条" : L"");
-        Scroller sc(gfx, PNL_HIST_LOG, rLog, in);
+        Gdiplus::RectF view = in;
+        if (sel) {   // 战报（B-038）：导出成文本文件 / 复制到剪贴板
+            float bx = in.X;
+            for (int id : {BTN_HI_REPORT_SAVE, BTN_HI_REPORT_COPY}) {
+                const bool recent = g_hist_copy_btn == id && GetTickCount64() - g_hist_copy_at < 2000;
+                const std::wstring lbl = id == BTN_HI_REPORT_SAVE ? (!recent ? L"导出战报" : g_hist_copy_ok ? L"已导出" : L"导出失败")
+                                                                  : (!recent ? L"复制战报" : g_hist_copy_ok ? L"已复制" : L"复制失败");
+                add_button(gfx, Gdiplus::RectF(bx, in.Y - 4, 96, 30), lbl, id, recent && g_hist_copy_ok);
+                bx += 104;
+            }
+            g_app.hovers.push_back({to_rect(Gdiplus::RectF(in.X, in.Y - 4, 200, 30)),
+                                    L"把这一局整理成文字战报：概要、双方卡组和每回合的记录，方便复盘和分享"});
+            view = Gdiplus::RectF(in.X, in.Y + 34, in.Width, in.Height - 34);
+        }
+        Scroller sc(gfx, PNL_HIST_LOG, rLog, view);
         if (!sel) sc.note(L"从左侧选择一局");
         else if (sel->events.empty()) sc.note(L"这一局没有记录到操作");
         else {
@@ -956,6 +1053,24 @@ static bool history_page_button(HWND hwnd, int btn) {
                                       : deck_code(m->opp_main, m->opp_ally, m->opp_deck, &miss);
         g_hist_copy_btn = btn; g_hist_copy_at = GetTickCount64();
         g_hist_copy_ok = !code.empty() && miss == 0 && copy_to_clipboard(hwnd, widen(code));
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return true;
+    }
+    if (btn == BTN_HI_REPORT_SAVE || btn == BTN_HI_REPORT_COPY) {
+        const HistMatch* m = hist_selected();
+        if (!m) return true;
+        g_hist_copy_btn = btn; g_hist_copy_at = GetTickCount64();
+        if (btn == BTN_HI_REPORT_COPY) g_hist_copy_ok = copy_to_clipboard(hwnd, hist_report(*m));
+        else {
+            const std::wstring dir = g_live_dir + L"\\reports";
+            CreateDirectoryW(g_live_dir.c_str(), nullptr);
+            CreateDirectoryW(dir.c_str(), nullptr);
+            std::wstring stem = m->file;
+            if (stem.size() > 6 && stem.compare(stem.size() - 6, 6, L".jsonl") == 0) stem.resize(stem.size() - 6);
+            const std::wstring path = dir + L"\\" + stem + L".txt";
+            g_hist_copy_ok = hist_write_report(*m, path);
+            if (g_hist_copy_ok) ShellExecuteW(hwnd, L"open", L"explorer.exe", (L"/select,\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+        }
         InvalidateRect(hwnd, nullptr, FALSE);
         return true;
     }

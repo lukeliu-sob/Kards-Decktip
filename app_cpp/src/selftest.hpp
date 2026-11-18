@@ -2871,6 +2871,130 @@ static int run_filter_selftest() {
         check(!dview.in_match && dview.s.draft.found && dview.s.draft.options.size() == 2,
               "draft: options pass the view filter outside matches");
     }
+    // ---- 竞技场选牌记录（B-077）：每选一张写一行（上一帧的候选 + 选了第几张），选满写最终构筑；读数短暂不全不另起一轮 ----
+    {
+        const auto lines = demo_draft_lines(6);
+        std::string all; for (const auto& l : lines) all += l + "\n";
+        const DraftRun r = draft_parse(all);
+        bool opts_ok = r.picks.size() == 6;
+        for (const auto& p : r.picks) opts_ok = opts_ok && p.options.size() == 3 && p.choice >= 0 && p.options[(size_t)p.choice].name == p.card;
+        check(lines.size() == 7 && lines[0].find("\"type\":\"draft_header\"") != std::string::npos && opts_ok
+              && is_hq_name(r.picks[0].card) && r.hq == r.picks[0].card && !r.finished,
+              "draft record: header + one pick line per round with that round's options and the chosen index");
+        const auto skipped = demo_draft_lines(4, 2);
+        std::string a2; for (const auto& l : skipped) a2 += l + "\n";
+        const DraftRun r2 = draft_parse(a2);
+        check(r2.picks.size() == 4 && r2.picks[2].options.empty() && r2.picks[2].choice == -1 && !r2.picks[2].card.empty(),
+              "draft record: a round whose options were not seen still records the pick");
+        const DraftRun full = demo_draft_run(60);
+        int n = 0; for (const auto& c : draft_deck_upto(full, (int)full.picks.size() - 1)) n += c.count;
+        check(full.finished && full.count() >= 40 && n == full.count() && !full.hq.empty(),
+              "draft record: a deck line once 40 cards are picked; the final build excludes the HQ");
+        std::string mk, ak; draft_nations(full, mk, ak);
+        check(mk == "soviet" || mk == "usa" || mk == "germany", "draft record: main nation from the HQ");
+        // 防抖：一帧读到空的已选不另起一轮；连续几帧不包含已记下的牌才换一轮（新文件 = 新 header）
+        std::vector<std::string> l3; DraftRecorder rec; rec.capture = &l3;
+        TrackerView dv; dv.s.draft.supported = dv.s.draft.found = dv.s.draft.picked_supported = true; dv.s.draft.total = 40;
+        dv.s.draft.picked = {{"card_location_stalingrad", 1}};
+        rec.update(dv);
+        dv.s.draft.picked.clear(); rec.update(dv);
+        dv.s.draft.picked = {{"card_location_stalingrad", 1}, {"card_unit_kv_ii", 1}}; rec.update(dv);
+        int headers = 0; for (const auto& l : l3) headers += l.find("draft_header") != std::string::npos;
+        check(headers == 1 && l3.size() == 3 && l3[1].find("\"type\":\"prior\"") != std::string::npos
+              && l3[2].find("\"card\":\"card_unit_kv_ii\"") != std::string::npos && l3[2].find("\"choice\":-1") != std::string::npos,
+              "draft record: a one-frame empty read does not start a new run; picks made before recording go to a prior line");
+        dv.s.draft.picked.clear();
+        for (int k = 0; k < DraftRecorder::NEW_RUN_FRAMES; ++k) rec.update(dv);
+        headers = 0; for (const auto& l : l3) headers += l.find("draft_header") != std::string::npos;
+        check(headers == 2, "draft record: picks gone for several frames -> a new run");
+        TrackerView inm = dv; inm.in_match = true; const size_t before = l3.size();
+        inm.s.draft.picked = {{"card_location_berlin", 1}}; rec.update(inm);
+        check(l3.size() == before, "draft record: nothing recorded while in a match");
+    }
+    // ---- 排行榜（B-076）：视图保留（公开信息）；内容变化才写一行；记录行可读回 ----
+    {
+        Snapshot bs; bs.local_side = -1;
+        LeaderBoard b; b.kind = "ladder"; b.source = "X.Leaders"; b.score_field = "elo";
+        for (int k = 0; k < 3; ++k) { LeaderRow r; r.rank = k + 1; r.name = "P\"" + std::to_string(k); r.score = 2000 - k; r.wins = 10 + k; b.rows.push_back(r); }
+        bs.boards = {b};
+        TrackerView bv = make_tracker_view(bs);
+        Snapshot bs2 = bs; bs2.local_side = 0; bs2.match_key = 7;
+        TrackerView bv2 = make_tracker_view(bs2);
+        check(bv.s.boards.size() == 1 && bv2.s.boards.size() == 1, "leaderboard: boards pass the view filter (in and out of matches)");
+        std::vector<std::string> ll; LeaderLog lg; lg.capture = &ll;
+        lg.update(bv); lg.update(bv);
+        bv.s.boards[0].rows[0].score = 2010; lg.update(bv);
+        LeaderBoard back; long long ms = 0; std::string iso;
+        check(ll.size() == 2 && board_parse_line(ll[1], back, ms, iso) && back.kind == "ladder" && back.rows.size() == 3
+              && back.rows[0].name == "P\"0" && back.rows[0].score == 2010 && back.rows[2].wins == 12 && ms > 0,
+              "leaderboard: one line per content change, round-trips through the parser");
+        LeaderBoard prev = back; std::swap(prev.rows[0].rank, prev.rows[1].rank);
+        check(board_trend(prev, back.rows[0]) == 1 && board_trend(prev, back.rows[2]) == 0, "leaderboard: rank change against the previous record");
+        LeaderRow nr; nr.name = "new"; nr.rank = 1;
+        check(board_trend(prev, nr) == INT_MIN, "leaderboard: a new name is marked as new");
+    }
+    // ---- 结算段位（B-076）：footer 之后 EndDetails 变成新值时补一行 rank_result；记录页 / 战报读出 ----
+    {
+        MatchTracker st; MatchRecorder rec; std::vector<std::string> lines; rec.capture = &lines;
+        Snapshot q; q.local_side = 0; q.match_key = 0x61; q.turn = 1; q.game_mode = 2; q.pvp_type = 1;
+        q.deck_ids_left = deck_of(100, 5); q.deck_ids_right = deck_of(200, 5);
+        q.zones[0][LOC_HQ] = {{90, "card_location_berlin", 0, true}};
+        q.rank_end.supported = true; q.rank_end.old_rank = 10; q.rank_end.new_rank = 10; q.rank_end.old_stars = 1; q.rank_end.new_stars = 2;
+        auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
+        step(); step();
+        q.finished = true; q.winner_side = 1; step(); step();
+        q.local_side = -1; q.match_key = 0; step();
+        const size_t n_wait = lines.size();
+        q.rank_end.old_stars = 2; q.rank_end.new_stars = 3; q.rank_end.new_club_rank = 0; step(); step();
+        int n_rank = 0; for (const auto& l : lines) n_rank += l.find("\"type\":\"rank_result\"") != std::string::npos;
+        check(n_rank == 1 && lines.size() == n_wait + 1 && lines.back().find("\"old_stars\":2,\"new_stars\":3") != std::string::npos,
+              "rank: EndDetails changed after the footer -> one rank_result line");
+        std::string all; for (const auto& l : lines) all += l + "\n";
+        const HistMatch hm = hist_parse(all);
+        const std::wstring rep = hist_report(hm);
+        check(hm.has_rank && hm.stars0 == 2 && hm.stars1 == 3 && hist_rank_text(hm).find(L"星 2 → 3") != std::wstring::npos
+              && rep.find(L"结算：") != std::wstring::npos,
+              "rank: history and report show the star change");
+    }
+    // ---- 战报（B-038）：概要 / 双方卡组 / 按回合的记录，信息与记录页相同 ----
+    {
+        const std::string body =
+            "{\"type\":\"header\",\"schema\":3,\"start\":\"2026-11-15T13:36:46\",\"first\":\"me\",\"local_side\":\"left\","
+            "\"me_faction\":{\"main\":\"soviet\",\"ally\":\"usa\"},\"opp_faction\":{\"main\":\"germany\",\"ally\":\"japan\"},"
+            "\"me\":{\"hand\":[{\"id\":5,\"card\":\"card_unit_kv_ii\"}],\"hq\":[{\"id\":1,\"card\":\"card_location_stalingrad\"}]},"
+            "\"opp\":{\"hq\":[{\"id\":2,\"card\":\"card_location_berlin\"}]}}\n"
+            "{\"type\":\"turn\",\"t\":1,\"turn\":1,\"active\":\"me\"}\n"
+            "{\"type\":\"move\",\"t\":2,\"turn\":1,\"side\":\"me\",\"id\":5,\"card\":\"card_unit_kv_ii\",\"action\":\"play\"}\n"
+            "{\"type\":\"move\",\"t\":3,\"turn\":2,\"side\":\"opp\",\"id\":40,\"action\":\"play\"}\n"
+            "{\"type\":\"footer\",\"t\":60,\"result\":\"win\",\"end\":\"hq_destroyed\",\"last_turn\":2}\n";
+        const HistMatch rm = hist_parse(body);
+        const std::wstring rep = hist_report(rm);
+        check(rep.find(L"KARDS 对局战报") == 0 && rep.find(L"结果：胜利") != std::wstring::npos && rep.find(L"我方卡组：苏联 + 美国") != std::wstring::npos
+              && rep.find(L"【第 1 回合】") != std::wstring::npos && rep.find(L"[我方] 打出 " + card_label("card_unit_kv_ii", 0)) != std::wstring::npos
+              && rep.find(L"[对方] 打出 未知卡牌") != std::wstring::npos && rep.find(L"\r\n") != std::wstring::npos,
+              "report: summary, decks and per-turn lines; unknown opponent cards stay unknown");
+    }
+    // ---- 统计页（B-069）：各模式 / 套牌 / 对阵的汇总；胜率只算分出胜负的局 ----
+    {
+        std::vector<HistMatch> hs(4);
+        hs[0].mode = "standard"; hs[0].result = "win"; hs[0].me_main = "soviet"; hs[0].me_ally = "usa"; hs[0].opp_main = "germany"; hs[0].opp_ally = "japan";
+        hs[1] = hs[0]; hs[1].result = "loss";
+        hs[2] = hs[0]; hs[2].result = ""; hs[2].opp_main = "britain";
+        hs[3] = hs[0]; hs[3].mode = "arena"; hs[3].result = "win";
+        for (auto& h : hs) h.my_deck = {{"card_unit_kv_ii", 2}};
+        const int saved_mode = g_st_mode; g_st_mode = -1;
+        const auto modes = stats_by_mode(hs);
+        check(modes.size() == 3 && modes[0].games == 4 && modes[0].wins == 2 && modes[0].losses == 1 && modes[1].key == "standard"
+              && modes[1].games == 3 && std::abs(modes[1].rate() - 0.5) < 1e-9 && modes[2].key == "arena",
+              "stats: per-mode rows (all first, kHistModes order), win rate over decided games");
+        const auto vs = stats_matchups(hs, false);
+        check(vs.size() == 2 && vs[0].games == 3 && vs[0].label.find(L"苏联") != std::wstring::npos, "stats: matchups by main nation");
+        check(stats_matchups(hs, true)[0].label.find(L"苏联 + 美国") != std::wstring::npos, "stats: matchups by nation pair");
+        g_st_modes = {"standard", "arena"}; g_st_mode = 1;
+        const auto decks = stats_by_deck(hs);
+        check(decks.size() == 1 && decks[0].games == 1 && decks[0].wins == 1, "stats: deck rows follow the selected mode");
+        g_st_mode = saved_mode;
+    }
     // ---- 悬浮窗设置页：每个悬浮窗恰好属于一个分类 ----
     {
         int seen[OVP_COUNT] = {};
