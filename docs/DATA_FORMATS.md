@@ -247,6 +247,8 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 }
 ```
 
+`enums`：全部枚举，名字 → `[[项名, 值], …]`（用户定义枚举的项名是 `NewEnumerator0` …）。映射类型的默认值导出成 `[[键, 值], …]`、集合导出成数组。
+
 类和 `native_classes`（类导出链上的原生父类）都带 `defaults`：类默认对象按属性类型解析好的值（FName / 字符串 / 数组 / 结构体 / 对象名）；
 蓝图类只写与父类类默认对象不同的属性，原生类写整条链。`cdo` 是同一对象的原始字节。
 

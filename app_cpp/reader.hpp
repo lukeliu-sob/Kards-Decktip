@@ -2698,6 +2698,35 @@ public:
                     }
                     return r + "}";
                 }
+                if ((t == "MapProperty" || t == "SetProperty") && depth < 6) {
+                    // TMap / TSet = TSparseArray<TSetElement>：元素 = TPair（或值）+ HashNextId + HashIndex；空槽看 AllocationFlags。
+                    // 布局同 dump_value。映射导出成 [[键, 值], …]（键可能不是字符串），集合导出成 [值, …]
+                    uint64_t kf = safe_u64(f + 0x70), vf = t == "MapProperty" ? safe_u64(f + 0x78) : 0;
+                    auto isp = [&](uint64_t q) { std::string it = q ? field_type(q) : ""; return it.size() >= 8 && it.compare(it.size() - 8, 8, "Property") == 0; };
+                    if (!isp(kf) || (t == "MapProperty" && !isp(vf))) return "null";
+                    int32_t ks = i32(kf + 0x34), vs = vf ? i32(vf + 0x34) : 0;
+                    int32_t valign = vs >= 8 ? 8 : vs >= 4 ? 4 : 1;
+                    int32_t voff = vf ? (ks + valign - 1) / valign * valign : 0;
+                    int32_t stride = vf ? (voff + vs + 7) / 8 * 8 + 8 : (ks + 8 + 7) / 8 * 8;
+                    uint64_t data = u64(a); int32_t mx = i32(a + 12), max_bits = i32(a + 44);
+                    if (!data || mx <= 0) return "[]";
+                    if (mx > 4096) mx = 4096;
+                    if (max_bits < 0 || max_bits > 65536) max_bits = 0;
+                    std::vector<uint32_t> bits(std::max<size_t>(4, (size_t)(std::max(max_bits, mx) + 31) / 32 + 1), 0);
+                    if (max_bits <= 128) read(a + 16, bits.data(), 16);
+                    else { uint64_t sec = u64(a + 32); if (sec) read(sec, bits.data(), ((size_t)(max_bits + 31) / 32) * 4); }
+                    std::string r = "[";
+                    bool f1 = true;
+                    for (int32_t k = 0; k < mx; ++k) {
+                        if (!((bits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
+                        uint64_t e = data + (uint64_t)k * stride;
+                        r += (f1 ? "" : ",");
+                        f1 = false;
+                        if (vf) r += "[" + val_json(e, kf, depth + 1) + "," + val_json(e + voff, vf, depth + 1) + "]";
+                        else r += val_json(e, kf, depth + 1);
+                    }
+                    return r + "]";
+                }
                 if (t == "ArrayProperty" && depth < 6) {
                     uint64_t inner = 0;
                     for (int k = 0; k < 2 && !inner; ++k) {
@@ -2861,6 +2890,31 @@ public:
                     first = false;
                 } catch (...) {}
             }
+        }
+        // 全部枚举（UEnum / UserDefinedEnum）：Names TArray<TPair<FName, int64>> @+0x40（同 diag_enums）。
+        // 用户定义枚举的项名是 NewEnumerator0 …，显示名另存，这里只导出项名与值
+        o << "\n},\"enums\":{";
+        first = true;
+        for (uint64_t e : all) {
+            UObjectHead u;
+            if (!uobject(e, u) || !u.cls) continue;
+            std::string cn;
+            try { cn = class_name_cached(u.cls); } catch (...) { continue; }
+            if (cn != "Enum" && cn != "UserDefinedEnum") continue;
+            try {
+                std::string nm = fname(u.name_idx, u.name_num);
+                uint64_t data = u64(e + 0x40); int32_t n = i32(e + 0x48);
+                if (!data || n <= 0 || n > 512) continue;
+                std::string r = "[";
+                for (int32_t k = 0; k < n; ++k) {
+                    std::string item = fname(u32(data + (uint64_t)k * 16), u32(data + (uint64_t)k * 16 + 4));
+                    size_t c2 = item.find("::");
+                    if (c2 != std::string::npos) item = item.substr(c2 + 2);
+                    r += (k ? "," : "") + std::string("[") + js(item) + "," + std::to_string((long long)u64(data + (uint64_t)k * 16 + 8)) + "]";
+                }
+                o << (first ? "" : ",") << "\n" << js(nm) << ":" << r << "]";
+                first = false;
+            } catch (...) {}
         }
         o << "\n},\"sym\":{";
         first = true;

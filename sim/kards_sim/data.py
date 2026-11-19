@@ -105,6 +105,8 @@ class Program:
             owner, _, fn = full.rpartition(".")
             owner = owner.rsplit("/", 1)[-1]
             self.native_sigs["%s.%s" % (owner, fn)] = Func(owner, fn, f, self.sym)
+        # 枚举：名字 → {值: 项名}（--dump-sim-data 的 enums；位标志枚举的值可能很大，所以不用列表）
+        self.enums = {nm: {val: it for it, val in items} for nm, items in d.get("enums", {}).items()}
         self.structs = {}
         for full, s in d.get("structs", {}).items():
             self.structs[full] = [Prop(p) for p in s["props"]]

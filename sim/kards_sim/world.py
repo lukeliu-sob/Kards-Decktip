@@ -31,6 +31,8 @@ class World:
         lg.props["mySide"] = local_side
         lg.props["enemySide"] = other
         lg.props["LocalPlayerSide"] = local_side
+        # 线上对局里服务器配置把它打开（2026-11-19 实测为 true，类默认值是 false）：双方动作都在本地执行
+        mc.props["bUseLocalSubActions"] = True
         m = mc.props.get("match")
         if isinstance(m, dict):
             m["match_id"] = match_id
@@ -66,8 +68,10 @@ class World:
         return outs.get("cardObject")
 
     def load_state(self, st):
-        """按研究记录的一条 state 建卡：牌库按顺序 AddCardToDeckBySide，其余牌区按位置放好。返回 {id: 卡牌对象}"""
+        """按研究记录的一条 state 建卡：牌库按顺序 AddCardToDeckBySide，其余牌区按位置放好；回合数照抄。返回 {id: 卡牌对象}"""
         cards = {}
+        if st.get("turn", -1) >= 0:
+            self.gs.props["CurrentTurnNumberInBattle"] = st["turn"]
         for side_idx, side in ((0, 1), (1, 2)):
             for zone, locs in ZONE_LOC.items():
                 if zone == 1:

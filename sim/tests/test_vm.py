@@ -94,5 +94,38 @@ class VMTest(unittest.TestCase):
         self.assertIs(next(iter(found.values())), c)
 
 
+
+TRACE = os.path.join(ROOT, "app_cpp", "live", "simtrace", "1346295327.jsonl")
+
+
+@unittest.skipUnless(os.path.exists(DATA) and os.path.exists(TRACE), "no sim_data.json / research trace")
+class ReplayTest(unittest.TestCase):
+    """研究记录（本地，含隐藏信息，不入库）：2026-11-19 第三局前 20 条动作（约 10 回合）应与记录逐张卡一致"""
+
+    def test_first_actions_match(self):
+        from kards_sim.replay import Replayer
+        r = Replayer(prog(), TRACE)
+        r.vm.strict = False
+        ev = r.ev
+        n = 0
+        for i in range(r.start, len(ev)):
+            if ev[i]["ev"] != "action":
+                continue
+            a = ev[i]["a"]
+            if a["idx"] > 20:
+                break
+            r.apply(a)
+            st = None
+            for x in ev[i + 1:]:
+                if x["ev"] == "action":
+                    break
+                if x["ev"] == "state":
+                    st = x
+            if st is not None:
+                self.assertEqual(r.diff_state(st), [], "action #%d" % a["idx"])
+            n += 1
+        self.assertGreaterEqual(n, 20)
+
+
 if __name__ == "__main__":
     unittest.main()

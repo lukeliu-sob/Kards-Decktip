@@ -117,7 +117,13 @@ M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝�
   - 对方动作：`ReceiveActionXAction*(参数, 子动作, …)`；服务器下发的对方动作不带子动作，结果也由客户端本地算（对方回合的随机取数发生在这里）。
   - `ActionNewDeck` → `ReceiveActionNewDeck`，`ActionEndMatch` → `ReceiveActionEndMatch`。
 - 现状（`sim/kards_sim/world.py`）：建出上述对象并按属性类型互连、按 `match_id` 播种，用游戏自己的 `CreateCardObject` 字节码按研究记录的局面建卡
-  （第三局开局 80 张，建卡路径上没有缺失的原生函数）。下一步：按 1.7 节的路径喂动作，和下一条 `state` / 我方子动作比对。
+  （第三局开局 80 张，建卡路径上没有缺失的原生函数）。
+- **重放（`sim/kards_sim/replay.py`，`sim/tools/replay_run.py`）**：线上对局里 `MatchController.bUseLocalSubActions` 实测为 true（类默认值 false），
+  所以双方动作都走本地执行路径（`OpponentActions*`）。起点取第一条真实动作之前的最后一条局面（研究记录的第一条局面可能在调度换牌之前），
+  回合数照抄，缩写动作名用导出的 `XActionNamesFullToCompact` 换算。**2026-11-19 第三局（1346295327）前 20 条动作（约 10 回合：抽牌、
+  出牌、移动、升老兵、手牌目标选择）之后逐张卡与记录一致**；整局能跑完，第一处分歧在 #21 攻击：
+  卡牌事件 `OnCardDealDamage_ModifyDamageDealt` 没有蓝图覆盖时要走 `BaseCardObject` 的原生默认实现（BlueprintNativeEvent，应原样返回伤害），
+  模拟器里还没有。下一步：导出原生类的函数表（签名 + 原生入口），反汇编这类事件的默认实现。
 
 ## 2. 路线
 

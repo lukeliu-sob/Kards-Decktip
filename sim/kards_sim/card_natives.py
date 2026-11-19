@@ -6,6 +6,8 @@
 - 类型判断不读 Type 字段，而是比较加密的类型哈希；等价于按 Type 判断，再加 customName1 里的 "isAlsoXxx" 属性。
 - 关键字（getHasGuard 等）= 卡面布尔字段，或 receivedAbilitiesFromCards[关键字] 里给予者数 > 0。
 """
+import json
+
 from .natives import N, _ret, _args
 from .vm import UObj
 
@@ -299,7 +301,10 @@ def static_card(vm, name):
     cache = vm.__dict__.setdefault("_static_cards", {})
     if name not in cache:
         cn = str(name) + "_C"
-        cache[name] = vm.new(cn, register=False, name="static_" + str(name)) if cn in vm.prog.classes else None
+        c = vm.new(cn, register=False, name="static_" + str(name)) if cn in vm.prog.classes else None
+        if c is not None:
+            _init_enc(vm, c, {})            # 游戏在 BP_Logic_C.LoadAllStaticCards 里对每张静态卡 InitializeEncryption
+        cache[name] = c
     return cache[name]
 
 
@@ -420,3 +425,313 @@ def _valid_iface(vm, o, p):
 @N.reg("DataTableFunctionLibrary.GetDataTableRowFromName")
 def _dt_row(vm, o, p):
     return _ret(p, False)                 # 卡图等数据表：没导出，按“没找到”处理
+
+
+
+# ---------------------------------------------------------------- 枚举名（GetEnumeratorUserFriendlyName；子动作里的 "side": "left" 就靠它）
+# 值来自 --diag-enums（docs/MAINTENANCE.md 第 3 节）。TODO：改成由 --dump-sim-data 导出全部枚举
+ENUM_NAMES = {
+    "ESideEnum": ["NotAvailable", "left", "right"],
+    "ECardLocationEnum": ["NotAvailable", "Deck_Left", "Deck_Right", "Hand_Left", "Hand_Right", "Board_HQLeft", "Board_HQRight",
+                          "Board_Frontline", "Discard", "Deck"],
+    "ETypeEnum": ["NotAvailable", "location", "order", "tank", "fighter", "bomber", "infantry", "artillery", "antiair", "antitank",
+                  "tankdestroyer", "gotcha", "wildcard"],
+    "EFactionEnum": ["NotAvailable", "Germany", "Britain", "Japan", "Soviet", "USA", "France", "Italy", "Poland", "Finland", "Anzac",
+                     "Allies", "Neutral"],
+}
+
+
+def _enum_of(e):
+    s = getattr(e, "sym", None) or ""
+    return s.rsplit(".", 1)[-1]
+
+
+@N.reg("KismetNodeHelperLibrary.GetEnumeratorUserFriendlyName", "KismetNodeHelperLibrary.GetEnumeratorName")
+def _enum_name(vm, o, p):
+    a = _args(p)
+    names = vm.prog.enums.get(_enum_of(a[0])) or dict(enumerate(ENUM_NAMES.get(_enum_of(a[0]), [])))
+    i = a[1] if len(a) > 1 else 0
+    v = names.get(i, "") if names else ""
+    if v == "" and names is None:
+        vm.missing["enum:" + _enum_of(a[0])] = vm.missing.get("enum:" + _enum_of(a[0]), 0) + 1
+    return _ret(p, v)
+
+
+@N.reg("KismetMathLibrary.BooleanNOR")
+def _bnor(vm, o, p):
+    a = _args(p)
+    return _ret(p, not (a[0] or a[1]))
+
+
+@N.reg("KismetStringLibrary.RightChop")
+def _rchop(vm, o, p):
+    a = _args(p)
+    return _ret(p, (a[0] or "")[a[1]:])
+
+
+@N.reg("KismetStringLibrary.LeftChop")
+def _lchop(vm, o, p):
+    a = _args(p)
+    return _ret(p, (a[0] or "")[:-a[1]] if a[1] else (a[0] or ""))
+
+
+@N.reg("BlueprintSetLibrary.Set_Clear")
+def _sclr(vm, o, p):
+    p[list(p)[0]] = set()
+
+
+@N.reg("MatchControllerV2.IsReconnectMatch")
+def _reconnect(vm, o, p):
+    for k in list(p):
+        p[k] = False
+    return None
+
+
+@N.reg("KismetSystemLibrary.K2_ClearAndInvalidateTimerHandle", "KismetSystemLibrary.K2_ClearTimerHandle",
+       "KismetSystemLibrary.K2_SetTimer", "KismetSystemLibrary.K2_SetTimerDelegate")
+def _timer(vm, o, p):
+    return None                           # 计时器只管界面与超时，模拟器里不需要
+
+
+@N.reg("BaseCardObject.CreateCopy")
+def _create_copy(vm, o, p):
+    """复制卡牌对象（快照用）：同类新对象，属性逐个按值拷贝；不进世界（不会被 GetAllActorsOfClass 等找到）"""
+    from .vm import vcopy
+    if not isinstance(o, UObj):
+        return _ret_first_out(p, None)
+    c = UObj(o.cls, o.name + "_copy")
+    c.props = {k: vcopy(v) for k, v in o.props.items()}
+    return _ret_first_out(p, c)
+
+
+
+# ---------------------------------------------------------------- CombatHelperFunctions（反汇编：按 side 返回固定牌区 / 转发 GameState）
+def _by_side(m):
+    def run(vm, o, p):
+        return _ret(p, m.get(_args(p)[0], 0))
+    return run
+
+
+N.reg("CombatHelperFunctions.GetSupportLineBySide")(_by_side({1: 5, 2: 6}))
+N.reg("CombatHelperFunctions.GetHandLocationBySide")(_by_side({1: 3, 2: 4}))
+N.reg("CombatHelperFunctions.GetDeckLocationBySide")(_by_side({1: 1, 2: 2}))
+N.reg("CombatHelperFunctions.GetClientSide")(lambda vm, o, p: _ret(p, _gs(vm.refs.get("gamestate")).get("_client_side", 0)))
+N.reg("CombatHelperFunctions.GetOpponentSide")(lambda vm, o, p: _ret(p, _gs(vm.refs.get("gamestate")).get("_opponent_side", 0)))
+N.reg("CombatHelperFunctions.GetPlayingSide")(lambda vm, o, p: _ret(p, _gs(vm.refs.get("gamestate")).get("_playing_side", 0)))
+N.reg("CombatHelperFunctions.GetClientSideHandLocation")(
+    lambda vm, o, p: _ret(p, {1: 3, 2: 4}.get(_gs(vm.refs.get("gamestate")).get("_client_side", 0), 0)))
+N.reg("CombatHelperFunctions.GetOpponentSideHandLocation")(
+    lambda vm, o, p: _ret(p, {1: 3, 2: 4}.get(_gs(vm.refs.get("gamestate")).get("_opponent_side", 0), 0)))
+
+
+@N.reg("CombatHelperFunctions.IsClientPlaying")
+def _chf_client_playing(vm, o, p):
+    g = _gs(vm.refs.get("gamestate")); c, s = g.get("_client_side", 0), g.get("_playing_side", 0)
+    return _ret(p, c != 0 and c == s)
+
+
+@N.reg("MatchControllerV2.GetClientSideInfo")
+def _client_info(vm, o, p):
+    info = vm.struct_default("PlayerMatchData") or {}
+    info["side"] = _gs(vm.refs.get("gamestate")).get("_client_side", 0)
+    p[list(p)[0]] = info
+
+
+# ---------------------------------------------------------------- BlueprintJsonLibrary（卡牌自定义计数 customJson）
+# JSON 对象 = dict，JSON 值 = Python 值（int / float / bool / str / list / dict / None）。EJson 类型枚举的取值没实测，
+# JsonHasTypedField 只看字段在不在（推测）。
+def _jobj(v):
+    return v if isinstance(v, dict) else {}
+
+
+N.reg("BlueprintJsonLibrary.JsonMake")(lambda vm, o, p: _ret(p, {}))
+N.reg("BlueprintJsonLibrary.JsonHasField")(lambda vm, o, p: _ret(p, _args(p)[1] in _jobj(_args(p)[0])))
+N.reg("BlueprintJsonLibrary.JsonHasTypedField")(lambda vm, o, p: _ret(p, _args(p)[1] in _jobj(_args(p)[0])))
+N.reg("BlueprintJsonLibrary.Conv_JsonObjectToJsonValue")(lambda vm, o, p: _ret(p, _jobj(_args(p)[0]).get(_args(p)[1])))
+N.reg("BlueprintJsonLibrary.JsonIsNull")(lambda vm, o, p: _ret(p, _args(p)[0] is None))
+N.reg("BlueprintJsonLibrary.JsonMakeInt")(lambda vm, o, p: _ret(p, int(_args(p)[0] or 0)))
+N.reg("BlueprintJsonLibrary.JsonMakeBool")(lambda vm, o, p: _ret(p, bool(_args(p)[0])))
+N.reg("BlueprintJsonLibrary.JsonMakeString")(lambda vm, o, p: _ret(p, str(_args(p)[0] or "")))
+N.reg("BlueprintJsonLibrary.JsonMakeArray")(lambda vm, o, p: _ret(p, list(_args(p)[0] or [])))
+
+
+@N.reg("BlueprintJsonLibrary.JsonMakeField")
+def _jfield(vm, o, p):
+    a = _args(p)
+    d = dict(_jobj(a[0])); d[a[1]] = a[2]
+    return _ret(p, d)
+
+
+@N.reg("BlueprintJsonLibrary.JsonRemoveField")
+def _jrem(vm, o, p):
+    a = _args(p)
+    d = dict(_jobj(a[0])); d.pop(a[1], None)
+    return _ret(p, d)
+
+
+def _jconv(fn, dflt):
+    def run(vm, o, p):
+        v = _args(p)[0]
+        try:
+            return _ret(p, fn(v) if v is not None else dflt)
+        except (TypeError, ValueError):
+            return _ret(p, dflt)
+    return run
+
+
+N.reg("BlueprintJsonLibrary.Conv_JsonValueToInteger")(_jconv(lambda v: int(v), 0))
+N.reg("BlueprintJsonLibrary.Conv_JsonValueToFloat")(_jconv(lambda v: float(v), 0.0))
+N.reg("BlueprintJsonLibrary.Conv_JsonValueToBool")(_jconv(lambda v: bool(v), False))
+N.reg("BlueprintJsonLibrary.Conv_JsonValueToString")(_jconv(lambda v: v if isinstance(v, str) else json.dumps(v), ""))
+N.reg("BlueprintJsonLibrary.Conv_JsonValueToArray")(_jconv(lambda v: list(v) if isinstance(v, list) else [], []))
+N.reg("BlueprintJsonLibrary.Conv_JsonValueToObject")(_jconv(lambda v: v if isinstance(v, dict) else {}, {}))
+N.reg("BlueprintJsonLibrary.Conv_JsonObjectToString")(_jconv(lambda v: json.dumps(v, separators=(",", ":")), "{}"))
+
+
+@N.reg("BlueprintJsonLibrary.Conv_StringToJsonObject")
+def _s2j(vm, o, p):
+    try:
+        v = json.loads(_args(p)[0] or "{}")
+    except ValueError:
+        v = {}
+    return _ret(p, v if isinstance(v, dict) else {})
+
+
+@N.reg("BlueprintJsonLibrary.JsonType")
+def _jtype(vm, o, p):
+    v = _args(p)[0]
+    # 取值顺序推测：None / Null / String / Number / Boolean / Array / Object
+    t = 1 if v is None else 2 if isinstance(v, str) else 4 if isinstance(v, bool) else 3 if isinstance(v, (int, float)) \
+        else 5 if isinstance(v, list) else 6
+    return _ret(p, t)
+
+
+# ---------------------------------------------------------------- 其余
+for _lit in ("Byte", "Int", "Double", "Float", "Name", "String", "Text", "Bool"):
+    N.reg("KismetSystemLibrary.MakeLiteral" + _lit)(lambda vm, o, p: _ret(p, _args(p)[0]))
+N.reg("BlueprintMapLibrary.Map_IsNotEmpty")(lambda vm, o, p: _ret(p, len(_args(p)[0] or {}) > 0))
+N.reg("BlueprintMapLibrary.Map_IsEmpty")(lambda vm, o, p: _ret(p, len(_args(p)[0] or {}) == 0))
+N.reg("FunctionLibrary.SetStaticCampaignName")(lambda vm, o, p: None)
+
+
+def _tags(o):
+    tags = (_card(o).get("GameplayTags") or {}).get("GameplayTags") or []
+    return [str(x.get("TagName") if isinstance(x, dict) else x) for x in tags]
+
+
+@N.reg("BaseCardObject.IsWeatherCard")
+def _weather(vm, o, p):
+    # 反汇编：GameplayTags 里 subtype 的子标签与 {rain, sunny, storm} 求交集，非空即是天气卡
+    subs = {t.split(".", 1)[1].split(".")[0] for t in _tags(o) if t.lower().startswith("subtype.")}
+    return _ret_first_out(p, bool(subs & {"rain", "sunny", "storm"}))
+
+
+@N.reg("BaseCardObject.HasBond")
+def _bond(vm, o, p):
+    # 推测（反汇编里有 "ability.bond" 标签与 customJson 的 "bond_removed"）：有该标签且没被移除
+    c = _card(o)
+    return _ret_first_out(p, any(t.lower() == "ability.bond" for t in _tags(o)) and "bond_removed" not in (c.get("customJson") or {}))
+
+
+@N.reg("BaseCardObject.ShouldGotchaTrigger")
+def _gotcha(vm, o, p):
+    """反汇编（docs/SIMULATOR.md 第 1.6 节）：
+    1. 触发卡是未揭示的隐蔽单位、且陷阱的 customName1 没有 canTargetCovert → 不触发；
+    2. 触发 = gotchaActivated > 0、陷阱在手牌、当前行动方不是陷阱所属方；
+    3. 所属方有 sideeffect.blockgotcha 副作用（cardFunction.DoesSideEffectTagExist）→ 不触发，并通知副作用已触发
+       （按签名推测是 NotifySideEffectTrigger）；
+    4. 任一卡（cardFunction.GetAllCards）的 customJson 有 stop_gotcha → 不触发。"""
+    c = _card(o)
+    trig = _args(p)[0]
+    if isinstance(trig, UObj):
+        t = trig.props
+        if not t.get("isRevealed") and t.get("hasCovert") and not custom_has(o, "canTargetCovert"):
+            return _ret_first_out(p, False)
+    playing = _side_query(vm, o, "GetPlayingSide")
+    ok = c.get("gotchaActivated", 0) > 0 and playing != c.get("side") and c.get("Location") in HAND_LOCS
+    cf = c.get("cardFunction")
+    if ok and isinstance(cf, UObj):
+        tag = {"TagName": "sideeffect.blockgotcha"}
+        _, outs = vm.call(cf, "DoesSideEffectTagExist", c.get("side"), tag)
+        if outs and list(outs.values())[-1]:
+            vm.call(cf, "NotifySideEffectTrigger", c.get("side"), tag)
+            ok = False
+    if ok and isinstance(cf, UObj):
+        _, outs = vm.call(cf, "GetAllCards")
+        for x in (list(outs.values())[-1] if outs else []) or []:
+            if isinstance(x, UObj) and "stop_gotcha" in (x.props.get("customJson") or {}):
+                ok = False
+                break
+    return _ret_first_out(p, ok)
+
+
+
+@N.reg("BaseCardObject.getHasVeteranUpgrade")
+def _has_vet(vm, o, p):
+    # 反汇编：卡名 + "_vet" 有没有对应的静态卡
+    nm = str(_card(o).get("Name") or "")
+    return _ret_first_out(p, (nm + "_vet_C") in vm.prog.classes)
+
+
+FORECAST = {"card_event_sunny1_blue_sky", "card_event_rain1_mist", "card_event_storm1_gale"}
+
+
+@N.reg("BaseCardObject.IsForecastCard")
+def _forecast(vm, o, p):
+    return _ret_first_out(p, str(_card(o).get("Name") or "") in FORECAST)
+
+
+@N.reg("BaseCardObject.UpdateExtraPlayTriggers")
+def _extra_play(vm, o, p):
+    # 反汇编：customJson["extra_play_triggers"] > 0 时减 1，返回是否 > 0
+    j = _card(o).get("customJson")
+    if not isinstance(j, dict) or "extra_play_triggers" not in j:
+        return _ret_first_out(p, False)
+    try:
+        n = int(j["extra_play_triggers"])
+    except (TypeError, ValueError):
+        n = 0
+    if n > 0:
+        j["extra_play_triggers"] = n - 1
+    return _ret_first_out(p, n > 0)
+
+
+@N.reg("BaseCardObject.ResetCardAttributes")
+def _reset_attrs(vm, o, p):
+    # 推测（实现体没取到）：按静态卡恢复卡面数值与关键字，重新初始化加密字段
+    st = static_card(vm, _card(o).get("Name"))
+    if st is None:
+        return None
+    from .vm import vcopy
+    keep = {"CardID", "side", "originalSide", "Location", "locationNumber", "cardFunction", "isGoldCard", "cardSeen", "isRevealed"}
+    for k, v in st.props.items():
+        if k not in keep and not k.startswith("_"):
+            _card(o)[k] = vcopy(v)
+    c = _card(o)
+    c["maxAttack"], c["maxDefense"] = c.get("attack", 0), c.get("defense", 0)
+    _init_enc(vm, o, p)
+    return None
+
+
+N.reg("BlueprintSetLibrary.Set_IsNotEmpty")(lambda vm, o, p: _ret(p, len(_args(p)[0] or ()) > 0))
+N.reg("BlueprintSetLibrary.Set_IsEmpty")(lambda vm, o, p: _ret(p, len(_args(p)[0] or ()) == 0))
+
+
+
+@N.reg("BaseCardObject.getStaticVeteranUpgrade")
+def _static_vet(vm, o, p):
+    # 老兵版静态卡：卡名 + "_vet"（同 getHasVeteranUpgrade）
+    return _ret_first_out(p, static_card(vm, str(_card(o).get("Name") or "") + "_vet"))
+
+
+@N.reg("BaseCardObject.hasActivePincerEffect")
+def _pincer(vm, o, p):
+    # 推测（反汇编里是 customJson 的 pincer_givers / pincer_receiver）：任一键非空
+    j = _card(o).get("customJson") or {}
+    return _ret_first_out(p, bool(j.get("pincer_givers")) or bool(j.get("pincer_receiver")))
+
+
+@N.reg("BaseCardObject.hasActiveCountdownEffect")
+def _countdown(vm, o, p):
+    j = _card(o).get("customJson") or {}
+    return _ret_first_out(p, bool(j.get("countdown_timer")))

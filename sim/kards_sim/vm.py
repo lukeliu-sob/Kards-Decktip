@@ -91,7 +91,7 @@ class TempCell:
 
 
 class Frame:
-    __slots__ = ("func", "obj", "locals", "flow")
+    __slots__ = ("func", "obj", "locals", "flow", "pc_off")
 
     def __init__(self, func, obj, locs):
         self.func, self.obj, self.locals, self.flow = func, obj, locs, []
@@ -106,6 +106,7 @@ class VM:
         self.strict = True               # 没实现的原生函数抛错（False = 记下后返回默认值）
         self.trace = None                # 回调 (事件, 详情)
         self.steps = 0
+        self.step_limit = None           # 步数上限（死循环保护）：steps 超过它就抛 VMError
         self.world = []                  # 全部对象（GetAllActorsOfClass 等用）
         self.refs = {}                   # 世界里的单例：gamestate / logic / matchcontroller（GetGameState 等用）
 
@@ -157,6 +158,22 @@ class VM:
         if t == "ArrayProperty" and isinstance(v, list):
             inner = p.inner()
             return [self.convert(x, inner) if inner else x for x in v]
+        if t == "MapProperty" and isinstance(v, list):          # 导出格式 [[键, 值], …]
+            kp, vp = p.inner()
+            out = {}
+            for kv in v:
+                if isinstance(kv, list) and len(kv) == 2:
+                    k = self.convert(kv[0], kp) if kp else kv[0]
+                    try:
+                        out[k] = self.convert(kv[1], vp) if vp else kv[1]
+                    except TypeError:                           # 不可哈希的键（结构体）：跳过
+                        pass
+            return out
+        if t == "SetProperty" and isinstance(v, list):
+            try:
+                return set(v)
+            except TypeError:
+                return set()
         return v
 
     def resolve_obj(self, sym):
@@ -220,19 +237,30 @@ class VM:
             return r, p
         vals, i = {}, 0
         for pp in f.params:
-            if pp.flags & CPF_OUT and not pp.flags & CPF_CONST and pp.name not in kw:
-                continue
+            if pp.flags & CPF_OUT and not pp.flags & CPF_CONST and not pp.flags & CPF_REF and pp.name not in kw:
+                continue                     # 纯输出参数；按引用传的输入（OutParm | ReferenceParm）照常按位置给
             if pp.name in kw:
                 vals[pp.name] = kw[pp.name]
             elif i < len(args):
                 vals[pp.name] = args[i]; i += 1
         return self.run_bp(f, obj, vals)
 
+    def uber_frame(self, obj, owner):
+        """对象在某个类上的事件图持久帧（第一次用到时按事件图函数的局部变量填默认值）"""
+        locs = obj.uber.get(owner)
+        if locs is None:
+            cls = self.prog.classes.get(owner)
+            f = cls.funcs.get("ExecuteUbergraph_" + owner[:-2] if owner.endswith("_C") else owner) if cls else None
+            if f is None and cls is not None:
+                f = next((g for n, g in cls.funcs.items() if n.startswith("ExecuteUbergraph_")), None)
+            locs = obj.uber[owner] = {p.name: self.default_of(p) for p in f.props} if f else {}
+        return locs
+
     def run_bp(self, f, obj, vals):
+        if self.trace:
+            self.trace("bp", (f.owner, f.name))
         if f.name.startswith("ExecuteUbergraph_"):
-            locs = obj.uber.get(f.owner)
-            if locs is None:
-                locs = obj.uber[f.owner] = {p.name: self.default_of(p) for p in f.props}
+            locs = self.uber_frame(obj, f.owner)
         else:
             locs = {p.name: self.default_of(p) for p in f.props}
         locs.update(vals)
@@ -275,11 +303,28 @@ class VM:
 
     # ------------------------------------------------------------ 执行
     def exec_frame(self, fr):
+        try:
+            self._exec(fr)
+        except Exception as ex:            # 给异常补上字节码调用链（类.函数+偏移），定位用
+            loc = getattr(ex, "kloc", None)
+            if loc is None:
+                loc = []
+                try:
+                    ex.kloc = loc
+                except AttributeError:
+                    raise
+            loc.append("%s.%s+%s" % (fr.func.owner, fr.func.name, getattr(fr, "pc_off", "?")))
+            raise
+
+    def _exec(self, fr):
         st, index = fr.func.code
         pc, n = 0, len(st)
         while pc < n:
             self.steps += 1
+            if self.step_limit is not None and self.steps > self.step_limit:
+                raise VMError("step limit exceeded")
             off, s = st[pc]
+            fr.pc_off = off
             pc += 1
             k = s[0]
             if k == "let":
@@ -308,7 +353,7 @@ class VM:
             elif k in ("return", "end"):
                 return
             elif k == "letp":
-                fr.obj.uber.setdefault(fr.func.owner, {})[s[1]] = vcopy(self.eval(s[2], fr))
+                self.uber_frame(fr.obj, fr.func.owner)[s[1]] = vcopy(self.eval(s[2], fr))
             elif k == "setarray":
                 self.lv(s[1], fr).set([vcopy(self.eval(x, fr)) for x in s[2]])
             elif k == "setset":
