@@ -72,8 +72,8 @@ app_cpp\build.cmd package    构建 + 自检 + 打包 → dist\Kards-Decktip-V<�
   ```
   `bump_version.py` 会拒绝不大于当前的版本号、README 与 CMake 不一致、“未发布”段为空的情况。
 - 推送 tag（`git push origin main v2.19`）后，CI 按 `toolchain.ini` 装好锁定版本的 Build Tools，构建、自检、打包，
-  并建一个**草稿** Release（zip + CHANGELOG 对应段落 + exe 的 SHA-256）。核对草稿里的哈希与本地测过的
-  `app_cpp\bin\KardsTip.exe` 一致（`Get-FileHash`），再在 GitHub 上点发布。
+  并建一个**草稿** Release（zip + CHANGELOG 对应段落；发布说明不附哈希）。核对 CI 运行摘要里的 exe SHA-256 与本地测过的
+  `app_cpp\bin\KardsTip.exe` 一致（`Get-FileHash`），再在 GitHub 上点发布。发布包里随附 `CHANGELOG.md`。
 - 想先演练一遍：GitHub → Actions → CI → Run workflow，勾选“发版预演”（或 `gh workflow run ci.yml -f pinned_build=true`），
   走同样的安装锁定工具链 + 打包流程，只输出哈希，不建 Release。
 

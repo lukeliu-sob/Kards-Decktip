@@ -98,7 +98,7 @@ exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `|
 - 完成面向用户的功能 / 修复后，汇报时提示是否推进版本号并给出建议（如 V2.4 → V2.5）；用户同意后运行
   `python app_cpp/tools/bump_version.py <新版本>`（一起改 CMakeLists / README / CHANGELOG / BACKLOG），不要自行或手改版本号。
 - 发版：`bump_version.py` → 本地 `build.cmd package` 并实测 → 提交 → 推送 `v*` tag → CI 建草稿 Release →
-  核对草稿 exe 的 SHA-256 与本地 `app_cpp\bin\KardsTip.exe` 一致 → 由用户在 GitHub 上点发布（不要替用户发布）。
+  核对 CI 运行摘要里 exe 的 SHA-256 与本地 `app_cpp\bin\KardsTip.exe` 一致（发布说明里不附哈希） → 由用户在 GitHub 上点发布（不要替用户发布）。
 
 ## 需求与更新日志
 

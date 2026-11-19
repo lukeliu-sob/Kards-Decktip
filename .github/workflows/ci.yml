@@ -3,7 +3,7 @@
 #           摘要列出 cl 版本是否等于 toolchain.ini 锁定的 CL_VERSION（不等时哈希不可与本地比对，不算失败）。
 #   release 推送 v* tag，或手动运行并勾选“发版预演”：按 toolchain.ini 安装锁定版本的 VS Build Tools，
 #           严格模式（KARDS_STRICT_TOOLCHAIN=1）构建 + 自检 + 打包，exe 与本地同版本工具链编出的逐字节相同；
-#           tag 时再建草稿 Release（zip + CHANGELOG 段落 + exe SHA-256），预演只输出哈希。
+#           tag 时再建草稿 Release（zip + CHANGELOG 段落；exe 哈希只写进 CI 摘要），预演只输出哈希。
 name: CI
 
 on:
@@ -109,11 +109,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $zip  = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
-          $hash = (Get-FileHash app_cpp/bin/KardsTip.exe -Algorithm SHA256).Hash
-          Add-Content -Encoding utf8 notes.md "`n---`nKardsTip.exe SHA-256：``$hash``"
           $ver  = $env:GITHUB_REF_NAME.ToUpper()
           $head = "下载下面的 ``Kards-Decktip-$ver.zip``，整个解压到任意文件夹，双击 ``KardsTip.exe`` 即可使用。`n" +
-                  "使用方法见压缩包里的 ``使用说明.txt``（也可以[在线查看](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/使用说明.txt)）。`n`n---`n`n"
+                  "使用方法见压缩包里的 ``使用说明.txt``（也可以[在线查看](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/使用说明.txt)），历次更新内容见压缩包里的 ``CHANGELOG.md``。`n`n---`n`n"
           Set-Content -Encoding utf8 notes.md ($head + (Get-Content -Raw -Encoding utf8 notes.md))
           gh release create $env:GITHUB_REF_NAME $zip.FullName --draft --title "记牌器$ver" --notes-file notes.md
           if ($LASTEXITCODE) { exit 1 }

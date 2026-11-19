@@ -142,9 +142,11 @@ if(Python3_FOUND)
     add_test(NAME codemap COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/app_cpp/tools/codemap.py --check)
 endif()
 
-# ---- 发布包：Kards-Decktip-V<版本>.zip，含 exe、使用说明.txt 与 assets/cards
+# ---- 发布包：Kards-Decktip-V<版本>.zip，含 exe、使用说明.txt、CHANGELOG.md 与 assets/cards
 #      包名用 ASCII：GitHub 上传 Release 附件时会去掉非 ASCII 字符（“记牌器V2.8.zip”变成“V2.8.zip”）
 install(TARGETS KardsTip RUNTIME DESTINATION .)
+# 更新日志：随包附上，玩家不用上 GitHub 也能看历次更新
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/CHANGELOG.md DESTINATION .)
 install(DIRECTORY ${APP_DIR}/assets/cards DESTINATION assets)
 # 竞技场评分文件格式：随包附上，方便玩家用其他工具生成 / 迁移评分文件
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/docs/ARENA_RATINGS.md DESTINATION docs)
