@@ -616,6 +616,112 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                 return 1;
             }
         }
+        if (wcscmp(argv[i], L"--diag-sim-trace") == 0) {
+            // 模拟器研究记录（B-054）：对局中把随机流种子、动作流原值与完整局面（含对方手牌、双方牌库顺序）写进
+            // live/simtrace/<match_id>.jsonl，供离线重放定位分歧。含隐藏信息，只用于本地研究：不显示、不进 snapshot.json / 对局记录
+            const int mins = (i + 1 < argc && iswdigit(argv[i + 1][0])) ? _wtoi(argv[i + 1]) : 180;
+            if (g_live_dir.empty()) init_data_dirs();
+            const std::wstring dir = g_live_dir + L"\\simtrace";
+            CreateDirectoryW(g_live_dir.c_str(), nullptr);
+            CreateDirectoryW(dir.c_str(), nullptr);
+            auto js = [](const std::string& s) {
+                std::string r = "\"";
+                for (char c : s) { if (c == '"' || c == '\\') r += '\\'; if ((unsigned char)c >= 0x20) r += c; }
+                return r + "\"";
+            };
+            auto kvs = [&](const std::vector<ActionKV>& v) {
+                std::string r = "[";
+                for (size_t k = 0; k < v.size(); ++k)
+                    r += std::string(k ? "," : "") + "[" + js(v[k].name) + "," + std::to_string(v[k].value) + "," + js(v[k].text) + "]";
+                return r + "]";
+            };
+            auto zone_js = [&](const Zone& z) {
+                std::string r = "[";
+                for (size_t k = 0; k < z.size(); ++k) {
+                    const ZoneCard& c = z[k];
+                    r += std::string(k ? "," : "") + "{\"id\":" + std::to_string(c.id) + ",\"n\":" + js(c.name) + ",\"slot\":" + std::to_string(c.slot)
+                       + ",\"atk\":" + std::to_string(c.max_attack) + ",\"def\":" + std::to_string(c.max_defense)
+                       + ",\"ac\":" + std::to_string(c.attack_count) + ",\"cost\":" + std::to_string(c.cost) + ",\"cb\":" + std::to_string(c.cost_buff)
+                       + ",\"seen\":" + (c.seen ? "1" : "0") + ",\"rev\":" + (c.revealed ? "1" : "0") + ",\"sp\":" + std::to_string(c.spawner) + "}";
+                }
+                return r + "]";
+            };
+            Reader r;
+            bool attached = false;
+            std::ofstream f;
+            long long cur_match = -1;
+            int32_t last_seed = 0; bool have_seed = false;
+            std::map<int32_t, std::string> act_seen;
+            std::string last_state;
+            const ULONGLONG t0 = GetTickCount64();
+            ULONGLONG last_snap = 0;
+            Snapshot s;
+            printf("sim trace -> %s (%d min)\n", narrow(dir).c_str(), mins);
+            fflush(stdout);
+            while (GetTickCount64() - t0 < (ULONGLONG)mins * 60000) {
+                try {
+                    if (!attached) { r.attach(); attached = true; printf("attached pid=%u\n", r.pid_of()); fflush(stdout); }
+                    const ULONGLONG now = GetTickCount64();
+                    const bool snap_due = now - last_snap >= POLL_MS;
+                    if (snap_due) { s = r.take_snapshot(); last_snap = now; }
+                    if (s.local_side < 0 || s.match_id <= 0) {
+                        if (f.is_open()) { f.close(); printf("match %lld closed\n", cur_match); fflush(stdout); }
+                        cur_match = -1; Sleep(500); continue;
+                    }
+                    if (s.match_id != cur_match) {
+                        if (f.is_open()) f.close();
+                        cur_match = s.match_id; have_seed = false; act_seen.clear(); last_state.clear();
+                        const std::wstring path = dir + L"\\" + std::to_wstring(cur_match) + L".jsonl";
+                        f.open(path, std::ios::binary | std::ios::app);
+                        f << "{\"t\":" << (now - t0) << ",\"ev\":\"header\",\"match_id\":" << cur_match << ",\"local_side\":" << s.local_side
+                          << ",\"game_build\":" << js(s.exe_digest.substr(0, 16)) << ",\"match_type\":" << js(s.match_type)
+                          << ",\"unix_ms\":" << (long long)time(nullptr) * 1000 << "}\n";
+                        printf("match %lld -> %s\n", cur_match, narrow(path).c_str()); fflush(stdout);
+                    }
+                    int32_t init = 0, seed = 0;
+                    if (r.read_card_rng(cur_match, init, seed) && (!have_seed || seed != last_seed)) {
+                        f << "{\"t\":" << (now - t0) << ",\"ev\":\"rng\",\"init\":" << init << ",\"seed\":" << seed << "}\n";
+                        last_seed = seed; have_seed = true;
+                    }
+                    if (snap_due) {
+                        for (const MatchAction& a : s.actions) {
+                            std::string line = "{\"idx\":" + std::to_string(a.idx) + ",\"aid\":" + std::to_string(a.action_id) + ",\"type\":" + js(a.type)
+                                             + ",\"player\":" + std::to_string(a.player) + ",\"data\":" + kvs(a.data) + ",\"subs\":[";
+                            for (size_t k = 0; k < a.subs.size(); ++k) line += std::string(k ? "," : "") + "[" + js(a.subs[k].name) + "," + kvs(a.subs[k].values) + "]";
+                            line += "]}";
+                            auto it = act_seen.find(a.idx);
+                            if (it != act_seen.end() && it->second == line) continue;
+                            act_seen[a.idx] = line;
+                            f << "{\"t\":" << (now - t0) << ",\"ev\":\"action\",\"seed\":" << seed << ",\"a\":" << line << "}\n";
+                        }
+                        std::string st = "\"turn\":" + std::to_string(s.turn) + ",\"finished\":" + (s.finished ? "1" : "0")
+                                       + ",\"deck_l\":" + zone_js(s.deck_ids_left) + ",\"deck_r\":" + zone_js(s.deck_ids_right) + ",\"zones\":[";
+                        for (int sd = 0; sd < 2; ++sd) {
+                            st += std::string(sd ? "," : "") + "[";
+                            for (int z = 0; z < 8; ++z) st += std::string(z ? "," : "") + zone_js(s.zones[sd][z]);
+                            st += "]";
+                        }
+                        st += "],\"dmg\":[";
+                        for (size_t k = 0; k < s.damage.size(); ++k) {
+                            const DamageEntry& d = s.damage[k];
+                            st += std::string(k ? "," : "") + "[" + std::to_string(d.id) + "," + std::to_string(d.amount) + "," + (d.heal ? "1" : "0") + ","
+                                + std::to_string(d.new_value) + "," + std::to_string(d.attacker) + "]";
+                        }
+                        st += "],\"fatigue\":[" + std::to_string(s.fatigue[0]) + "," + std::to_string(s.fatigue[1]) + "],\"winner\":" + std::to_string(s.winner_side);
+                        if (st != last_state) {
+                            f << "{\"t\":" << (now - t0) << ",\"ev\":\"state\",\"seed\":" << seed << "," << st << "}\n";
+                            last_state = st;
+                        }
+                        f.flush();
+                    }
+                } catch (const ReaderError& e) {
+                    const bool alive = attached && r.process_alive();
+                    if (!alive) { attached = false; r.detach(); printf("detached: %s\n", e.what()); fflush(stdout); Sleep(3000); }
+                }
+                Sleep(50);
+            }
+            return 0;
+        }
         if (wcscmp(argv[i], L"--diag-poll") == 0) {
             // 按记牌器的节奏（250ms）连续取快照 N 秒（默认 180）：打印每次读取出错 / 重连与耗时，每 10 秒一行状态（查周期性断开用）
             const int secs = (i + 1 < argc && iswdigit(argv[i + 1][0])) ? _wtoi(argv[i + 1]) : 180;

@@ -2657,6 +2657,95 @@ public:
             } catch (...) { r = "\"flags\":\"\""; }
             return r + ",\"props\":" + props_json(fn);
         };
+        // 类默认对象的属性值 → JSON（离线虚拟机初始化对象用；原始字节里的 FName / 字符串 / 数组离线解析不了）
+        std::function<std::string(uint64_t, uint64_t, int)> val_json = [&](uint64_t a, uint64_t f, int depth) -> std::string {
+            const std::string t = field_type(f);
+            try {
+                if (t == "IntProperty") return std::to_string(i32(a));
+                if (t == "UInt32Property") return std::to_string(u32(a));
+                if (t == "Int64Property" || t == "UInt64Property") return std::to_string((long long)u64(a));
+                if (t == "Int16Property") { int16_t v; if (!read(a, &v, 2)) return "null"; return std::to_string(v); }
+                if (t == "ByteProperty") return std::to_string(u8(a));
+                if (t == "EnumProperty") { int32_t sz = i32(f + 0x34); return std::to_string(sz == 1 ? (int)u8(a) : sz == 2 ? (int)(u32(a) & 0xFFFF) : i32(a)); }
+                if (t == "BoolProperty") { uint8_t m = u8(f + 0x73); return (u8(a + u8(f + 0x71) - 0) & (m ? m : 0xFF)) ? "true" : "false"; }
+                if (t == "FloatProperty") { float v; uint32_t b = u32(a); memcpy(&v, &b, 4); char s[40]; snprintf(s, sizeof s, "%.9g", std::isfinite(v) ? v : 0.f); return s; }
+                if (t == "DoubleProperty") { double v; uint64_t b = u64(a); memcpy(&v, &b, 8); char s[40]; snprintf(s, sizeof s, "%.17g", std::isfinite(v) ? v : 0.0); return s; }
+                if (t == "NameProperty") return js(fname(u32(a), u32(a + 4)));
+                if (t == "StrProperty") {
+                    uint64_t d = u64(a); int32_t n = i32(a + 8);
+                    if (!d || n <= 0 || n > 4096) return "\"\"";
+                    std::vector<wchar_t> w((size_t)n);
+                    if (!read(d, w.data(), (size_t)n * 2)) return "null";
+                    const int wl = (int)wcsnlen(w.data(), (size_t)n);
+                    std::string u((size_t)wl * 3 + 1, '\0');
+                    const int ul = WideCharToMultiByte(CP_UTF8, 0, w.data(), wl, u.data(), (int)u.size(), nullptr, nullptr);
+                    u.resize(ul > 0 ? (size_t)ul : 0);
+                    return js(u);
+                }
+                if (t == "ObjectProperty" || t == "ClassProperty" || t == "WeakObjectProperty" || t == "InterfaceProperty") {
+                    uint64_t q = u64(a);
+                    if (!q || !all.count(q)) return "null";
+                    return js(class_of(q) + " " + obj_full(q));
+                }
+                if (t == "StructProperty" && depth < 6) {
+                    uint64_t st = safe_u64(f + 0x70);
+                    if (!st) return "null";
+                    std::string r = "{";
+                    int g = 0;
+                    for (uint64_t c = safe_u64(st + 0x50); c && g < 512; c = safe_u64(c + 0x18), ++g) {
+                        std::string nm; try { nm = fname(u32(c + 0x20), u32(c + 0x24)); } catch (...) { continue; }
+                        r += (g ? "," : "") + js(nm) + ":" + val_json(a + (uint64_t)i32(c + 0x44), c, depth + 1);
+                    }
+                    return r + "}";
+                }
+                if (t == "ArrayProperty" && depth < 6) {
+                    uint64_t inner = 0;
+                    for (int k = 0; k < 2 && !inner; ++k) {
+                        uint64_t q = safe_u64(f + 0x70 + 8 * k);
+                        std::string it = q ? field_type(q) : "";
+                        if (it.size() >= 8 && it.compare(it.size() - 8, 8, "Property") == 0) inner = q;
+                    }
+                    uint64_t d = u64(a); int32_t n = i32(a + 8);
+                    if (!inner || n <= 0) return "[]";
+                    if (n > 512) n = 512;
+                    int32_t es = i32(inner + 0x34);
+                    std::string r = "[";
+                    for (int32_t k = 0; k < n; ++k) r += (k ? "," : "") + val_json(d + (uint64_t)k * es, inner, depth + 1);
+                    return r + "]";
+                }
+            } catch (...) { return "null"; }
+            return "null";
+        };
+        // 整条继承链上的属性值，只写与父类类默认对象不同的（父类没有类默认对象时全写）；原生父类记进 native_supers
+        std::map<uint64_t, std::map<std::string, std::string>> dcache;
+        std::set<uint64_t> native_supers;
+        std::function<const std::map<std::string, std::string>&(uint64_t)> chain_vals = [&](uint64_t cls) -> const std::map<std::string, std::string>& {
+            auto it = dcache.find(cls);
+            if (it != dcache.end()) return it->second;
+            auto& m = dcache[cls];
+            auto c = cdo_of.find(cls);
+            if (c == cdo_of.end()) return m;
+            for_each_property(cls, [&](const std::string& nm, const PropInfo& p) {
+                if (p.offset >= 0 && !m.count(nm)) m[nm] = val_json(c->second + (uint64_t)p.offset, p.field, 0);
+                return false;
+            });
+            return m;
+        };
+        auto defaults_json = [&](uint64_t cls, uint64_t) {
+            uint64_t sp = safe_u64(cls + 0x40);
+            for (uint64_t s = sp; s; s = safe_u64(s + 0x40)) if (!is_bp(s)) { native_supers.insert(s); break; }
+            const auto& mine = chain_vals(cls);
+            static const std::map<std::string, std::string> none;
+            const auto& base = sp ? chain_vals(sp) : none;
+            std::string r = "{";
+            bool f1 = true;
+            for (const auto& [k, v] : mine) {
+                auto b = base.find(k);
+                if (b != base.end() && b->second == v) continue;
+                r += (f1 ? "" : ",") + js(k) + ":" + v; f1 = false;
+            }
+            return r + "}";
+        };
         std::map<uint64_t, std::string> sym;
         o << "{\"classes\":{";
         bool first = true;
@@ -2677,6 +2766,7 @@ public:
             if (c != cdo_of.end() && psize > 0 && psize <= 1 << 20) {
                 std::vector<uint8_t> b((size_t)psize);
                 if (read(c->second, b.data(), b.size())) o << ",\"cdo\":\"" << hexs(b) << "\"";
+                o << ",\"defaults\":" << defaults_json(cls, c->second);
             }
             o << ",\"funcs\":{";
             int guard = 0; bool ff = true;
@@ -2728,6 +2818,29 @@ public:
             }
             o << "}}";
         }
+        o << "\n},\"native_classes\":{";
+        first = true;
+        {
+            std::set<uint64_t> todo = native_supers, done2;
+            while (!todo.empty()) {
+                uint64_t nc = *todo.begin(); todo.erase(todo.begin());
+                if (!done2.insert(nc).second) continue;
+                std::string nm; try { nm = object_name(nc); } catch (...) { continue; }
+                uint64_t sp = safe_u64(nc + 0x40);
+                std::string sup; if (sp) try { sup = object_name(sp); todo.insert(sp); } catch (...) {}
+                int32_t psize = -1; try { psize = i32(nc + 0x58); } catch (...) {}
+                o << (first ? "" : ",") << "\n" << js(nm) << ":{\"super\":" << js(sup) << ",\"size\":" << psize << ",\"props\":" << props_json(nc);
+                if (cdo_of.count(nc)) {
+                    const auto& mv = chain_vals(nc);
+                    o << ",\"defaults\":{";
+                    bool f1 = true;
+                    for (const auto& [k, v] : mv) { o << (f1 ? "" : ",") << js(k) << ":" << v; f1 = false; }
+                    o << "}";
+                }
+                o << "}";
+                first = false;
+            }
+        }
         o << "\n},\"natives\":{";
         first = true;
         for (uint64_t fn : native_fn) {
@@ -2754,6 +2867,37 @@ public:
         char hx[24];
         for (auto& [q, nm] : sym) { snprintf(hx, sizeof hx, "%llx", (unsigned long long)q); o << (first ? "" : ",") << "\n\"" << hx << "\":" << js(nm); first = false; }
         o << "\n}}\n";
+    }
+
+    // 模拟器研究记录（B-054，--diag-sim-trace）：BP_CardFunctions_C.cardsRandomStream {InitialSeed, Seed}。
+    // 对局里有多个实例（菜单里也有一个），取 InitialSeed == match_id 的那个；没有对上的取 InitialSeed 非零的。
+    // 种子是隐藏信息（能推出抽牌顺序），只给本地研究记录用，不进任何记牌器输出（SIMULATOR.md 第 0 节）
+    bool read_card_rng(long long match_id, int32_t& init, int32_t& seed) {
+        if (!rng_cls_) {
+            rng_cls_ = find_class("BP_CardFunctions_C");
+            if (!rng_cls_) return false;
+            rng_off_ = find_property(rng_cls_, "cardsRandomStream").offset;
+        }
+        if (rng_off_ < 0) return false;
+        auto rd = [&](uint64_t o, int32_t& a, int32_t& b) {
+            try { a = i32(o + rng_off_); b = i32(o + rng_off_ + 4); return true; } catch (...) { return false; }
+        };
+        if (rng_obj_ && is_instance_of(rng_obj_, rng_cls_, "BP_CardFunctions_C") && rd(rng_obj_, init, seed)
+            && (long long)(uint32_t)init == (match_id & 0xFFFFFFFFLL))
+            return true;
+        const ULONGLONG now = GetTickCount64();
+        if (now - rng_scan_ms_ < 2000) return rng_obj_ && rd(rng_obj_, init, seed);
+        rng_scan_ms_ = now;
+        uint64_t best = 0, any = 0;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            UObjectHead u;
+            if (best || !uobject(ptr, u) || u.cls != rng_cls_) return;
+            int32_t a = 0, b = 0;
+            if (!rd(ptr, a, b) || a == 0) return;
+            if ((long long)(uint32_t)a == (match_id & 0xFFFFFFFFLL)) best = ptr; else if (!any) any = ptr;
+        });
+        rng_obj_ = best ? best : any;
+        return rng_obj_ && rd(rng_obj_, init, seed);
     }
 
     // 诊断：在所有类（含蓝图 / 控件蓝图类）自身声明的属性里按名字子串搜索，输出 “类.属性 offset type”
@@ -3895,6 +4039,7 @@ private:
     std::map<int32_t, int64_t> card_first_;      // 卡牌 id → 第一次出现在卡牌表的帧（-1 = 开始读日志时已存在）
     // 竞技场选牌界面（随 find_logic 的扫描一起找；不在对局时 find_logic 每帧都扫）
     uint64_t draft_cls_ = 0, dcard_cls_ = 0;   // BP_DraftDeckCreation_C / BP_DraftingCard_C
+    uint64_t rng_cls_ = 0, rng_obj_ = 0; int32_t rng_off_ = -1; ULONGLONG rng_scan_ms_ = 0;   // read_card_rng
     std::vector<uint64_t> draft_objs_, dcard_objs_;
     struct DraftLayout {
         bool main = false, card = false;       // 两个类的字段已解析

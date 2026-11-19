@@ -116,4 +116,5 @@
 | 自检 | `run_filter_selftest` | 用例按 `// ---- 主题 ----` 分段 |
 | 命令行 / 诊断参数 | `run_cli_console` `run_cli_gdi` | |
 | 截图渲染 | `save_png` | `--render-png` |
+| 模拟器研究记录 / 随机流种子 | `read_card_rng` `diag-sim-trace` | B-054；含隐藏信息，只写 `live/simtrace`，不进任何输出 |
 | 模拟器导出 / 离线模拟器数据 | `dump_sim_data` | B-054；命令行 `--dump-sim-data`，格式见 DATA_FORMATS.md 第 3 节，结论见 SIMULATOR.md |

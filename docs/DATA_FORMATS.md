@@ -247,9 +247,28 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 }
 ```
 
+类和 `native_classes`（类导出链上的原生父类）都带 `defaults`：类默认对象按属性类型解析好的值（FName / 字符串 / 数组 / 结构体 / 对象名）；
+蓝图类只写与父类类默认对象不同的属性，原生类写整条链。`cdo` 是同一对象的原始字节。
+
 属性：`{"name", "type", "offset", "size", "dim", "flags": "<PropertyFlags hex>", "bool": [ByteOffset, FieldMask], "x70": …, "x78": …}`。
 `x70` / `x78` 是 FProperty 之后的两个指针：指向 UObject 时写“类型 完整名”（结构体 / 对象类 / 枚举 / 委托签名），指向 FField 时递归写内层属性
 （数组元素、映射的键值）。参数用 `flags` 区分：`0x80` 参数、`0x100` 输出、`0x400` 返回值。只读类、函数、结构体与类默认对象，不读对局实例。
+
+### 模拟器研究记录 `live/simtrace/<match_id>.jsonl`（`--diag-sim-trace`，B-054，不入库）
+
+**含隐藏信息（对方手牌、双方牌库顺序、随机流种子），只用于本地离线研究**，不进任何记牌器输出。每行一个事件，`t` 是录制开始后的毫秒数：
+
+```jsonc
+{"t":46906,"ev":"header","match_id":1346285245,"local_side":1,"game_build":"eecda7efaba911a6","match_type":"battle","unix_ms":0}
+{"t":46906,"ev":"rng","init":1346285245,"seed":1346285245}          // BP_CardFunctions_C.cardsRandomStream 变化时（约 50ms 采样）
+{"t":66078,"ev":"action","seed":…,"a":{"idx":1,"aid":-1,"type":"XActionStartOfTurn","player":170274,
+   "data":[["键",数值,"文字"]…],"subs":[["ZActionChangeKredits",[["键",数值,"文字"]…]]…]}}   // 新动作或子动作有变化时
+{"t":66078,"ev":"state","seed":…,"turn":3,"finished":0,"deck_l":[卡牌],"deck_r":[卡牌],
+   "zones":[[左方 8 个牌区],[右方 8 个牌区]],"dmg":[[id,数值,治疗,结算后,攻击者]…],"fatigue":[l,r],"winner":0}   // 局面有变化时（250ms 采样）
+```
+
+卡牌：`{"id","n"(内部名),"slot","atk","def"(maxAttack / maxDefense),"ac"(本回合攻击次数),"cost","cb","seen","rev","sp"(生成者)}`；
+牌区下标同 `ZONE_*`，side 下标 0 = left。动作的 `seed` 是写下这一行时的种子，用 `rng.steps_between(match_id, seed)` 换算成第几步。
 
 ## 4. 运行时输出 `live/`
 
