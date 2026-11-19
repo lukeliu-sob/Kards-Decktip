@@ -289,8 +289,29 @@ def _tag(vm, o, p):
 @N.reg("FunctionLibrary.EnumCompareFaction", "FunctionLibrary.EnumCompareSide", "FunctionLibrary.EnumCompareCardLocation",
        "FunctionLibrary.EnumCompareType")
 def _enum_eq(vm, o, p):
+    # 反汇编：setne → 返回分支枚举，0 = 相等、1 = 不等（蓝图按 Branches 分支）
     a = _args(p)
-    return _ret_first_out(p, a[0] == a[1])
+    return _ret_first_out(p, 0 if a[0] == a[1] else 1)
+
+
+def static_card(vm, name):
+    """GetStaticCard：卡名 → 静态卡对象（全局表，每张卡一个）；类名 = 卡名 + _C"""
+    cache = vm.__dict__.setdefault("_static_cards", {})
+    if name not in cache:
+        cn = str(name) + "_C"
+        cache[name] = vm.new(cn, register=False, name="static_" + str(name)) if cn in vm.prog.classes else None
+    return cache[name]
+
+
+@N.reg("FunctionLibrary.GetStaticCard")
+def _static(vm, o, p):
+    return _ret(p, static_card(vm, _args(p)[0]))
+
+
+@N.reg("FunctionLibrary.GetStaticKredits")
+def _static_kr(vm, o, p):
+    c = static_card(vm, _args(p)[0])
+    return _ret_first_out(p, c.props.get("kredits", 0) if c else 0)
 
 
 # ---------------------------------------------------------------- kardsGameState（BP_GameState_Battle_C 的原生父类）
@@ -349,3 +370,53 @@ def _setup_sides(vm, o, p):
 def _other_side(vm, o, p):
     s = _args(p)[0]
     return _ret_first_out(p, 2 if s == 1 else 1 if s == 2 else 0)
+
+
+# ---------------------------------------------------------------- 引擎：对象与世界
+@N.reg("GameplayStatics.GetObjectClass")
+def _objcls(vm, o, p):
+    a = _args(p)[0]
+    return _ret(p, a.cls if isinstance(a, UObj) else None)
+
+
+@N.reg("GameplayStatics.SpawnObject")
+def _spawn(vm, o, p):
+    cls = _args(p)[0]
+    return _ret(p, vm.new(cls) if cls is not None and hasattr(cls, "chain") else None)
+
+
+@N.reg("GameplayStatics.GetGameState")
+def _getgs(vm, o, p):
+    return _ret(p, vm.refs.get("gamestate"))
+
+
+@N.reg("GameplayStatics.GetGameMode")
+def _getgm(vm, o, p):
+    return _ret(p, vm.refs.get("logic"))
+
+
+@N.reg("MatchControllerV2.GetMatchController")
+def _getmc(vm, o, p):
+    return _ret(p, vm.refs.get("matchcontroller"))
+
+
+
+# ---------------------------------------------------------------- 与规则无关、按空值处理的引擎 / 数据函数
+@N.reg("FunctionLibrary.GetStaticCampaignName")
+def _campaign_name(vm, o, p):
+    return _ret_first_out(p, "")          # 战役名：天梯里为空（TextIsEmpty 为真 → 不改 campaignName）
+
+
+@N.reg("SubsystemBlueprintLibrary.GetEngineSubsystem", "SubsystemBlueprintLibrary.GetGameInstanceSubsystem")
+def _subsystem(vm, o, p):
+    return _ret(p, None)                  # 日志 / 配置子系统：上下文为空，调用跳过
+
+
+@N.reg("KismetSystemLibrary.IsValidInterface")
+def _valid_iface(vm, o, p):
+    return _ret(p, _args(p)[0] is not None)
+
+
+@N.reg("DataTableFunctionLibrary.GetDataTableRowFromName")
+def _dt_row(vm, o, p):
+    return _ret(p, False)                 # 卡图等数据表：没导出，按“没找到”处理

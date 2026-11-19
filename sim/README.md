@@ -8,7 +8,9 @@
 - `kards_sim/natives.py`：原生函数表（UE 通用库）
 - `kards_sim/card_natives.py`：游戏原生函数（`BaseCardObject` / `kardsGameState` / `FunctionLibrary`），按反汇编结果重写（docs/SIMULATOR.md 第 1.6 节）
 - `kards_sim/rng.py`：UE `FRandomStream` 复刻（种子是隐藏信息，只用于离线重放）
+- `kards_sim/world.py`：对局世界（规则对象、互连、播种、按研究记录局面建卡）
 - `tools/native_coverage.py`：还没实现的原生函数，按用到的卡数排序
+- `tools/replay_probe.py`：用研究记录建局面，报告路径上缺的原生函数（研究记录含隐藏信息，只在本地用）
 
 ```
 python -m unittest discover -s sim/tests     # 没有 sim_data.json 时只跑不需要导出的用例

@@ -101,6 +101,24 @@ M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝�
   `BaseCardObject.IsSideActive` / `IsOwnedByClientSide` 经 `cardFunction` 调蓝图 `GetPlayingSide` / `GetClientSide`。
 - 战役专用的 `Campaign*` 在天梯里用不到，按空函数处理。没核对的：`ShouldGotchaTrigger`、`HasBond`、`getMaxPossibleKredits` 的值（暂按 12）。
 
+### 1.7 对局对象与动作处理路径（M1，2026-11-19 反汇编）
+
+- **对象互相查找**：`UtilityFunctions_C.GetCardFunctions` / `GetOnlineMatch` 用 `GetAllActorsOfClass` 取第一个实例；`GetGameState` 是引擎的
+  `GameplayStatics.GetGameState`（`BP_GameState_Battle_C`）；`GetLogic` 是 GameMode（`BP_Logic_C`）；`GetMatch` = `MatchController.match`。
+  模拟器只要提供一个“世界”，按类放好这几个对象。
+- **开局牌库顺序由服务器给**：`StartingMatchData.deck_left/right` 逐张 `CreateCardObject(名字, id, 牌库位置, side, locationNumber, …)` +
+  `GameStateRef.AddCardToDeckBySide`，客户端不洗。重放时牌库顺序用研究记录里的。
+- **每条动作**（`ExecuteUbergraph_BP_OnlineMatch`：`SetRandomStreamWithActionID`（空函数）→ 按 `XActionNameCompactToFull` 后的类型分派）：
+  `ExecuteXActionsWithLocalSubActions` = `MatchController.bUseLocalSubActions || 动作.player_id == 我方玩家 id`。
+  - 我方动作：`OpponentActionsPlayCard` / `…AttackCard` / `…MoveCardToLine` / `…StartTurn` / `…EndTurn` / `…HandTargetSelected` /
+    `…CardToDrawSelected` / `…StartGame`（名字有误导，是“本地执行”）：解析参数 → 调规则（`PlayCardFromHand`、`Logic.StartTurnBySide`、
+    `ExecuteEndOfTurnEvents` + `Logic.SwitchPlayingSide` + `GameStateRef.IncrementTurnNumber` …）→ 生成子动作 → `DoSubActions`。
+    记录里我方动作的子动作就是客户端当时这样生成的，可以拿来逐条比对。
+  - 对方动作：`ReceiveActionXAction*(参数, 子动作, …)`；服务器下发的对方动作不带子动作，结果也由客户端本地算（对方回合的随机取数发生在这里）。
+  - `ActionNewDeck` → `ReceiveActionNewDeck`，`ActionEndMatch` → `ReceiveActionEndMatch`。
+- 现状（`sim/kards_sim/world.py`）：建出上述对象并按属性类型互连、按 `match_id` 播种，用游戏自己的 `CreateCardObject` 字节码按研究记录的局面建卡
+  （第三局开局 80 张，建卡路径上没有缺失的原生函数）。下一步：按 1.7 节的路径喂动作，和下一条 `state` / 我方子动作比对。
+
 ## 2. 路线
 
 **选定：核心规则和卡牌效果都交给字节码虚拟机解释执行，手写的只有虚拟机和薄薄一层原生函数。**
@@ -176,7 +194,7 @@ sim/
 2. ~~随机结果从哪里来~~：按 `match_id` 播种的客户端随机流，见 1.4 节。剩下：`RandRange` 换算与取数顺序要靠重放校验确认；
    我方动作带服务器下发的子动作时，客户端是否仍按同样顺序消耗随机流。
 3. **客户端逻辑与服务器结算是否完全一致**：用重放校验拿我方子动作对照。
-4. 唯一反汇编失败的操作码 0xB3 是什么。`--dump-sim-data` 的 9067 个带字节码的函数里 `kismet.py` 解出 8963 个；核心规则类只有
+4. 唯一反汇编失败的操作码 0xB3 是什么（`app_cpp/tools/kismet.py` 的结果）。`sim/kards_sim/decode.py` 修正 `0x51 InterfaceContext`（只包一个表达式）后能解出全部 9067 个函数。`--dump-sim-data` 的 9067 个带字节码的函数里 `kismet.py` 解出 8963 个；核心规则类只有
    `BP_Logic_C.NotifyPlayerAsYourTurn` 和 `UtilityFunctions_C.GetNotificationText` 两个界面函数没解出；其余失败多是界面 / 关卡类，
    卡牌类只有 `card_location_british_scen4_C`（剧情关卡总部，操作码 0xE3）。
 

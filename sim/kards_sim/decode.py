@@ -85,9 +85,11 @@ class Decoder:
             nm = self.var(); return ("letp", nm, self.expr())
         if op == 0x11:
             self.ptr(); return ("const", self.u8())
-        if op in (0x12, 0x19, 0x1A, 0x51):
+        if op in (0x12, 0x19, 0x1A):
             o = self.expr(); self.i32(); self.ptr(); inner = self.expr()
             return ("ctx", o, inner)
+        if op == 0x51:                                         # InterfaceContext：只包一个表达式（对象 → 接口）
+            return ("icast", self.expr())
         if op == 0x13:
             c = self.ptr(); return ("metacast", c, self.expr())
         if op == 0x2E:

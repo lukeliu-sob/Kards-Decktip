@@ -107,6 +107,7 @@ class VM:
         self.trace = None                # 回调 (事件, 详情)
         self.steps = 0
         self.world = []                  # 全部对象（GetAllActorsOfClass 等用）
+        self.refs = {}                   # 世界里的单例：gamestate / logic / matchcontroller（GetGameState 等用）
 
     # ------------------------------------------------------------ 值与对象
     def default_of(self, p, depth=0):

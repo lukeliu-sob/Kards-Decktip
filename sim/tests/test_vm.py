@@ -37,10 +37,10 @@ class VMTest(unittest.TestCase):
         from kards_sim.natives import N
         self.vm = VM(prog(), N)
 
-    def test_decode_all_rule_functions(self):
+    def test_decode_all_functions(self):
         bad = []
-        for cn in ("BP_CardFunctions_C", "BP_GameState_Battle_C", "BP_OnlineMatch_C"):
-            for f in prog().classes[cn].funcs.values():
+        for cn, c in prog().classes.items():
+            for f in c.funcs.values():
                 try:
                     f.code
                 except Exception as ex:   # noqa: BLE001
@@ -81,6 +81,17 @@ class VMTest(unittest.TestCase):
         vm.call(c, "setAndEncryptDefense", 0, 3, 5, 0)
         self.assertTrue(out("IsDamaged"))
         self.assertEqual(out("getTotalDefense"), 0)
+
+
+    def test_world_create_card(self):
+        from kards_sim.world import World
+        w = World(prog(), 1346269535, 1)
+        c = w.create_card("card_unit_routed_troops", 7, 1, 3, 0)
+        self.assertIsNotNone(c)
+        self.assertEqual((c.props["CardID"], c.props["side"], c.props["Location"], c.props["maxDefense"]), (7, 1, 3, 1))
+        self.assertIs(c.props["cardFunction"], w.cf)
+        found = w.vm.call(w.gs, "FetchCardFromCardID", 7)[1]
+        self.assertIs(next(iter(found.values())), c)
 
 
 if __name__ == "__main__":
