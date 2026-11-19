@@ -230,6 +230,27 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 `BaseCardObject.draftBaseWeight` / `draftAllyWeight`（竞技场出牌权重，全部卡都 > 0，**不表示是否在竞技场卡池**，见 MAINTENANCE.md 第 7 节）。没有函数的类（如老兵卡 `*_vet`）`funcs` 为 `{}`。
 `names` 的细节以 `Reader::dump_card_data` 和 `tools/extract_generators.py` 的 `load_dump` 为准。只读类与类默认对象，不读对局实例。
 
+### 模拟器导出 `--dump-sim-data`（B-054，不入库）
+
+`Reader::dump_sim_data`：卡牌类 + 核心规则类（`BP_CardFunctions_C` / `BP_Logic_C` / `BP_GameState_Battle_C` / `BP_OnlineMatch_C` /
+`UtilityFunctions_C`），再加上字节码里引用到的全部蓝图类及其蓝图父类（传递闭包，会带进不少界面类；当前约 2100 个类、40 MB）。
+
+```jsonc
+{
+  "classes": { "<类>": { "super": "…", "size": 1234,          // PropertiesSize
+      "props": [ /* 属性，见下 */ ], "cdo": "<类默认对象原始字节 hex，长度 = size>",
+      "funcs": { "<函数>": { "flags": "<FunctionFlags hex>", "nparms": 3, "parms_size": 9, "ret": 8,   // ret = 65535 表示没有返回值
+                             "props": [ /* 参数与局部变量 */ ], "hex": "<字节码>", "names": { /* 偏移 → FName */ } } } } },
+  "natives": { "<所属类.函数>": { "flags": "…", "nparms": 1, "parms_size": 1, "ret": 65535, "props": [ … ] } },  // 被调用的原生函数，只有签名
+  "structs": { "<包.结构体>": { "size": 16, "props": [ … ] } },     // StructProperty 引用到的结构体（递归）
+  "sym": { "<指针 hex>": "<符号名>" }                                // 同 --dump-card-data
+}
+```
+
+属性：`{"name", "type", "offset", "size", "dim", "flags": "<PropertyFlags hex>", "bool": [ByteOffset, FieldMask], "x70": …, "x78": …}`。
+`x70` / `x78` 是 FProperty 之后的两个指针：指向 UObject 时写“类型 完整名”（结构体 / 对象类 / 枚举 / 委托签名），指向 FField 时递归写内层属性
+（数组元素、映射的键值）。参数用 `flags` 区分：`0x80` 参数、`0x100` 输出、`0x400` 返回值。只读类、函数、结构体与类默认对象，不读对局实例。
+
 ## 4. 运行时输出 `live/`
 
 目录：exe 旁有 `assets/` 时为 exe 旁的 `live/`；在 `app_cpp/bin/` 里运行时为 `app_cpp/live/`（`g_live_dir`）。

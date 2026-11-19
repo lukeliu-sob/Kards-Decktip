@@ -566,6 +566,7 @@ start /wait /b app_cpp\bin\KardsTip.exe --filter-selftest
 | `--export-report <记录.jsonl> [输出.txt]` | 不需要游戏：把一局对局记录整理成可读战报（与对局记录页“导出战报”相同）；不给输出路径时打印到控制台 |
 | `--diag-draft-pool` | 收藏界面只勾“竞技场卡池”筛选时，把游戏筛选出的卡与内置卡池（`data/draft_pool.json`）比对，列出差异（返回 0 一致 / 2 有差异 / 1 筛选条件不对） |
 | `--dump-draft-pool [输出.json]` | 开发端发版前用：收藏界面只勾“竞技场卡池”筛选时导出游戏卡池（内部名），交给 `tools/build_draft_pool.py --from-game`；其余筛选没清空时报错不写 |
+| `--dump-sim-data [输出.json]` | 离线模拟器用（B-054）：卡牌类 + 核心规则类及其引用到的蓝图类的属性布局、类默认对象、函数签名与字节码，原生函数签名与结构体布局（默认 `sim_data.json`，格式见 DATA_FORMATS.md） |
 | `--dump-card-data [输出.json]` | 导出全部卡牌类的类默认对象属性与函数字节码（`tools/extract_generators.py` 的输入，默认 `card_data.json`） |
 | `--diag-battle [秒]` | 打印 Logic / GameState / 场上卡牌的对局字段候选值；带秒数时每 250ms 只打印变化（只读全局字段与总部区 / 前线的牌） |
 

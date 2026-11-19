@@ -439,6 +439,22 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                 return 1;
             }
         }
+        if (wcscmp(argv[i], L"--dump-sim-data") == 0) {
+            // 模拟器导出（B-054）：卡牌类 + 核心规则类及其引用到的蓝图类的属性布局、类默认对象、函数签名与字节码 → JSON
+            std::wstring path = (i + 1 < argc) ? argv[i + 1] : L"sim_data.json";
+            Reader r;
+            try {
+                r.attach();
+                std::ofstream f(path, std::ios::binary);
+                if (!f) { printf("cannot write %s\n", narrow(path).c_str()); return 1; }
+                r.dump_sim_data(f, {"BP_CardFunctions_C", "BP_Logic_C", "BP_GameState_Battle_C", "BP_OnlineMatch_C", "UtilityFunctions_C"});
+                printf("wrote %s\n", narrow(path).c_str());
+                return 0;
+            } catch (const ReaderError& e) {
+                printf("ReaderError: %s\n", e.what());
+                return 1;
+            }
+        }
         if (wcscmp(argv[i], L"--diag-script") == 0) {
             // 开发 / 诊断用：蓝图类函数字节码里引用的对象 / 属性（--diag-script <类> [Script 偏移] [hex]）
             std::string cls = (i + 1 < argc) ? narrow(argv[i + 1]) : "card_event_blitz_doctrine_C";

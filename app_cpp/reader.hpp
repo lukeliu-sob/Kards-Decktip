@@ -23,6 +23,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <algorithm>
+#include <functional>
 #include <iostream>
 
 #pragma comment(lib, "bcrypt.lib")
@@ -2557,6 +2558,196 @@ public:
                 }
             }
             o << "}}";
+        }
+        o << "\n},\"sym\":{";
+        first = true;
+        char hx[24];
+        for (auto& [q, nm] : sym) { snprintf(hx, sizeof hx, "%llx", (unsigned long long)q); o << (first ? "" : ",") << "\n\"" << hx << "\":" << js(nm); first = false; }
+        o << "\n}}\n";
+    }
+
+    // 模拟器导出（B-054 M1，--dump-sim-data）：卡牌类 + 核心规则类（BP_CardFunctions_C / BP_Logic_C / BP_GameState_Battle_C …）
+    // 以及字节码里引用到的全部蓝图类（传递闭包）。每个类：父类、自身属性布局（名字 / 类型 / 偏移 / 大小 / 标志 / 内层类型）、
+    // 类默认对象的原始字节、每个函数的标志与参数 / 局部变量布局和字节码。被调用的原生函数只导出签名；
+    // StructProperty 引用到的结构体导出字段布局。UFunction: FunctionFlags @+0xB0、NumParms u8 @+0xB4、
+    // ParmsSize u16 @+0xB6、ReturnValueOffset u16 @+0xB8；FProperty: ArrayDim @+0x30、PropertyFlags u64 @+0x38。
+    // 只读类、函数、结构体与类默认对象，不读任何对局实例。
+    void dump_sim_data(std::ostream& o, const std::vector<std::string>& seeds) {
+        if (!layout_.resolved) resolve_layout();
+        std::set<uint64_t> all;
+        std::map<uint64_t, uint64_t> cdo_of;                 // 类 → 类默认对象
+        std::vector<uint64_t> queue;
+        std::set<uint64_t> bp_set, native_fn, structs;
+        auto is_bp = [&](uint64_t c) {
+            try { const std::string& cn = class_name_cached(c); return cn == "BlueprintGeneratedClass"; } catch (...) { return false; }
+        };
+        std::vector<std::pair<uint64_t, uint64_t>> defaults;  // (对象, 类)
+        for_each_object([&](int32_t, uint64_t ptr) {
+            all.insert(ptr);
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls) return;
+            std::string nm;
+            try { nm = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (nm.rfind("Default__", 0) == 0) defaults.push_back({ptr, u.cls});
+            if (class_name_cached(u.cls) != "BlueprintGeneratedClass") return;
+            bool seed = nm.rfind("card_", 0) == 0;
+            for (const auto& s : seeds) if (nm == s) seed = true;
+            if (seed && bp_set.insert(ptr).second) queue.push_back(ptr);
+        });
+        for (auto& [ob, c] : defaults) if (!cdo_of.count(c)) cdo_of[c] = ob;
+        auto js = [](const std::string& s) {
+            std::string r = "\"";
+            for (char c : s) { if (c == '"' || c == '\\') r += '\\'; if ((unsigned char)c >= 0x20) r += c; }
+            return r + "\"";
+        };
+        static const char* HX = "0123456789abcdef";
+        auto hexs = [&](const std::vector<uint8_t>& b) { std::string h; h.reserve(b.size() * 2); for (uint8_t x : b) { h += HX[x >> 4]; h += HX[x & 15]; } return h; };
+        auto obj_full = [&](uint64_t q) {
+            std::string nm = object_name(q), on;
+            UObjectHead u;
+            if (uobject(q, u) && u.outer) try { on = object_name(u.outer); } catch (...) {}
+            return (on.empty() ? "" : on + ".") + nm;
+        };
+        auto field_type = [&](uint64_t f) {
+            uint64_t fc = safe_u64(f + 0x08);
+            if (!fc) return std::string();
+            try { return fname(u32(fc), u32(fc + 4)); } catch (...) { return std::string(); }
+        };
+        // 属性 → JSON；内层（ArrayProperty 的元素、Map 的键值等）递归，深度有限
+        std::function<std::string(uint64_t, int)> prop_json = [&](uint64_t f, int depth) -> std::string {
+            std::string t = field_type(f), nm;
+            try { nm = fname(u32(f + 0x20), u32(f + 0x24)); } catch (...) {}
+            std::string r = "{\"name\":" + js(nm) + ",\"type\":" + js(t);
+            try {
+                r += ",\"offset\":" + std::to_string(i32(f + 0x44)) + ",\"size\":" + std::to_string(i32(f + 0x34))
+                   + ",\"dim\":" + std::to_string(i32(f + 0x30));
+                char b[32]; snprintf(b, sizeof b, "%llx", (unsigned long long)u64(f + 0x38));
+                r += ",\"flags\":\"" + std::string(b) + "\"";
+            } catch (...) {}
+            if (t == "BoolProperty") try { r += ",\"bool\":[" + std::to_string(u8(f + 0x71)) + "," + std::to_string(u8(f + 0x73)) + "]"; } catch (...) {}
+            for (int k = 0; k < 2 && depth < 3; ++k) {
+                uint64_t q = safe_u64(f + 0x70 + 8 * k);
+                if (q < 0x10000 || (q >> 48)) continue;
+                std::string key = k ? "x78" : "x70";
+                if (all.count(q)) {
+                    try {
+                        r += ",\"" + key + "\":" + js(class_of(q) + " " + obj_full(q));
+                        if (t == "StructProperty" && k == 0) structs.insert(q);
+                    } catch (...) {}
+                } else {
+                    std::string it = field_type(q);
+                    if (it.size() >= 8 && it.compare(it.size() - 8, 8, "Property") == 0) r += ",\"" + key + "\":" + prop_json(q, depth + 1);
+                }
+            }
+            return r + "}";
+        };
+        auto props_json = [&](uint64_t st) {
+            std::string r = "[";
+            int guard = 0;
+            for (uint64_t f = safe_u64(st + 0x50); f && guard < 4096; f = safe_u64(f + 0x18), ++guard) r += (guard ? "," : "") + prop_json(f, 0);
+            return r + "]";
+        };
+        auto fn_head = [&](uint64_t fn) {
+            std::string r;
+            try {
+                char b[64];
+                snprintf(b, sizeof b, "\"flags\":\"%x\",\"nparms\":%u,\"parms_size\":%u,\"ret\":%u", u32(fn + 0xB0), (unsigned)u8(fn + 0xB4),
+                         (unsigned)(u32(fn + 0xB4) >> 16), (unsigned)(u32(fn + 0xB8) & 0xFFFF));
+                r = b;
+            } catch (...) { r = "\"flags\":\"\""; }
+            return r + ",\"props\":" + props_json(fn);
+        };
+        std::map<uint64_t, std::string> sym;
+        o << "{\"classes\":{";
+        bool first = true;
+        for (size_t qi = 0; qi < queue.size(); ++qi) {
+            uint64_t cls = queue[qi];
+            std::string cn;
+            try { cn = object_name(cls); } catch (...) { continue; }
+            o << (first ? "" : ",") << "\n" << js(cn) << ":{";
+            first = false;
+            uint64_t sp = safe_u64(cls + 0x40);
+            std::string sup;
+            if (sp) try { sup = object_name(sp); } catch (...) {}
+            if (sp && is_bp(sp) && bp_set.insert(sp).second) queue.push_back(sp);
+            int32_t psize = -1;
+            try { psize = i32(cls + 0x58); } catch (...) {}
+            o << "\"super\":" << js(sup) << ",\"size\":" << psize << ",\"props\":" << props_json(cls);
+            auto c = cdo_of.find(cls);
+            if (c != cdo_of.end() && psize > 0 && psize <= 1 << 20) {
+                std::vector<uint8_t> b((size_t)psize);
+                if (read(c->second, b.data(), b.size())) o << ",\"cdo\":\"" << hexs(b) << "\"";
+            }
+            o << ",\"funcs\":{";
+            int guard = 0; bool ff = true;
+            for (uint64_t fn = safe_u64(cls + 0x48); fn && guard < 1024; fn = safe_u64(fn + 0x28), ++guard) {
+                std::string fnm;
+                try { UObjectHead u; if (!uobject(fn, u)) break; fnm = fname(u.name_idx, u.name_num); } catch (...) { break; }
+                o << (ff ? "" : ",") << js(fnm) << ":{" << fn_head(fn);
+                ff = false;
+                uint64_t data = 0; int32_t n = 0;
+                try { data = u64(fn + 0x60); n = i32(fn + 0x68); } catch (...) {}
+                std::vector<uint8_t> b;
+                if (data && n > 0 && n <= 1 << 20) { b.resize((size_t)n); if (!read(data, b.data(), b.size())) b.clear(); }
+                o << ",\"hex\":\"" << hexs(b) << "\",\"names\":{";
+                bool nf = true;
+                for (int k = 0; k + 13 <= (int)b.size(); ++k) {
+                    if (b[k] != 0x21 && b[k] != 0x1B && b[k] != 0x45) continue;
+                    uint32_t ci, num; memcpy(&ci, b.data() + k + 1, 4); memcpy(&num, b.data() + k + 9, 4);
+                    if (num > 64) continue;
+                    try {
+                        std::string nm = fname(ci, num);
+                        if (nm.empty() || nm.size() >= 128) continue;
+                        o << (nf ? "" : ",") << "\"" << (k + 1) << "\":" << js(nm);
+                        nf = false;
+                    } catch (...) {}
+                }
+                o << "}}";
+                for (int k = 0; k + 8 <= (int)b.size(); ++k) {
+                    uint64_t q; memcpy(&q, b.data() + k, 8);
+                    if (q < 0x10000 || (q >> 48) || sym.count(q)) continue;
+                    if (all.count(q)) {
+                        try {
+                            UObjectHead u; if (!uobject(q, u)) continue;
+                            std::string cc = class_of(q);
+                            sym[q] = cc + " " + obj_full(q);
+                            if (cc == "Function" && u.outer) {
+                                if (is_bp(u.outer)) { if (bp_set.insert(u.outer).second) queue.push_back(u.outer); }
+                                else native_fn.insert(q);
+                            } else if (cc == "BlueprintGeneratedClass" && bp_set.insert(q).second) queue.push_back(q);
+                            else if (cc == "ScriptStruct" || cc == "UserDefinedStruct") structs.insert(q);
+                        } catch (...) {}
+                    } else {
+                        try {
+                            std::string t = field_type(q);
+                            if (t.size() < 8 || t.compare(t.size() - 8, 8, "Property") != 0) continue;
+                            sym[q] = "[" + t + "] " + fname(u32(q + 0x20), u32(q + 0x24));
+                        } catch (...) {}
+                    }
+                }
+            }
+            o << "}}";
+        }
+        o << "\n},\"natives\":{";
+        first = true;
+        for (uint64_t fn : native_fn) {
+            try { o << (first ? "" : ",") << "\n" << js(obj_full(fn)) << ":{" << fn_head(fn) << "}"; first = false; } catch (...) {}
+        }
+        o << "\n},\"structs\":{";
+        first = true;
+        std::set<uint64_t> done;
+        while (true) {                                    // 结构体字段里还会引用别的结构体
+            std::vector<uint64_t> todo;
+            for (uint64_t s : structs) if (!done.count(s)) todo.push_back(s);
+            if (todo.empty()) break;
+            for (uint64_t s : todo) {
+                done.insert(s);
+                try {
+                    std::string pj = props_json(s);
+                    o << (first ? "" : ",") << "\n" << js(obj_full(s)) << ":{\"size\":" << i32(s + 0x58) << ",\"props\":" << pj << "}";
+                    first = false;
+                } catch (...) {}
+            }
         }
         o << "\n},\"sym\":{";
         first = true;

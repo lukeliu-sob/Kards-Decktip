@@ -14,6 +14,7 @@
 ## 1. 调研结论（M0，2026-11-16）
 
 数据：`app_cpp/live/card_data.json`（`--dump-card-data`，只含 `card_*` 类），以及用 `--diag-script <类>` 列出的核心类函数表。
+M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝图类：属性布局、类默认对象、函数签名与字节码、原生函数签名、结构体布局；格式见 DATA_FORMATS.md 第 3 节）。
 复现：`python app_cpp/tools/sim_api_survey.py app_cpp/live/card_data.json <funcs 目录>`（用法见脚本开头）。
 
 ### 1.1 卡牌逻辑全部在蓝图字节码里
@@ -59,8 +60,26 @@
 3. 实测（B-052，2026-11-16 战斗代码一局）：游戏重连后换了新的对局对象，**1.3 秒内只靠动作流把第 14～37 回合重建出来**；
    重建前后的战斗日志（186 条）和动作流（235 条）同序号的条目完全一致。
 
-结论：游戏本身就是“动作流 → 局面”的确定性模拟器。按游戏字节码搭的模拟器，理论上可以逐步复现真实对局；
-还剩随机结果的来源没弄清（见第 6 节）。
+结论：游戏本身就是“动作流 → 局面”的确定性模拟器。按游戏字节码搭的模拟器，理论上可以逐步复现真实对局。
+
+### 1.4 随机数：按对局编号播种的随机流（M1，2026-11-19）
+
+- 开局时 `BP_OnlineMatch_C` 的事件图调用 `BP_CardFunctions_C.SetRandomStreamByMatchID(match.match_id)`：
+  `cardsRandomStream = MakeRandomStream(MatchID)`，并把它复制一份给 `encryptionStream`（加密用，与卡牌随机无关）。
+- 卡牌的全部随机（`GetRandomCard` 182 处、`GiveRandomCombatKeyword`、`DiscardRandomCardFromHand`、`ShuffleDeckBySide` 等）
+  都从 `cardsRandomStream` 取：`RandomIntFromRangeWithStream(min, max)` 先取 `RandRange(1, 10)` 次数 N，空取 N 次 `RandRange(0, 1)`，
+  再取 `RandRange(min, max)`；洗牌用 `Array_ShuffleFromStream`。`SetRandomStreamWithActionID` 在这个版本里是空函数。
+- 实测（一局完整对局，每秒采样 `cardsRandomStream`）：`InitialSeed` = `match.match_id`（1346269535），
+  其后每个 `Seed` 都恰好落在 UE `FRandomStream` 的线性同余序列上（`Seed = Seed × 196314165 + 907633515`，全局第 4 → 293 步）。
+- 对局记录 header 已有 `match_id`，所以**重放时随机结果可以按种子逐步复现**，前提是取数顺序与游戏完全一致（包括上面的空取）。
+  `RandRange` 到具体结果的换算（`FRandomStream::RandHelper`）还没拿真实随机效果对过，留给 M1 的重放校验。
+- 种子按第 0 节处理：只用于离线重放，不进记牌器任何输出（它连同牌库内容能推出抽牌顺序）。
+
+### 1.5 延迟节点只在流程控制里（M1，2026-11-19）
+
+卡牌类与 `BP_CardFunctions_C` 的字节码里没有 `Delay` / `DelayUntilNextTick` 等延迟（latent）调用；
+`Delay` 只出现在 `BP_OnlineMatch_C` / `BP_Logic_C` 的事件图里（等动画队列、等会话、界面计时、AI 出牌间隔）。
+模拟器直接按动作调用 `ReceiveActionX*` / `Handle*` 这一层，卡牌效果同步执行，虚拟机不需要支持“暂停后继续”。
 
 ## 2. 路线
 
@@ -117,7 +136,7 @@ sim/
 | 阶段 | 内容 | 完成标准 | 状态 |
 | --- | --- | --- | --- |
 | M0 调研 | 卡牌字节码的接口统计；核心类是否在蓝图里；确定性证据 | 定下路线 | **已完成**（第 1、2 节） |
-| M1 导出与白板规则 | `--dump-card-data` 扩展到核心类（`BP_CardFunctions_C` / `BP_Logic_C` / `BP_GameState_Battle_C` 等）；虚拟机能跑核心规则；重放框架 | 只涉及白板单位攻防的回合 100% 复现 | 待办 |
+| M1 导出与白板规则 | 核心类导出（`--dump-sim-data`，已完成）；虚拟机能跑核心规则；重放框架 | 只涉及白板单位攻防的回合 100% 复现 | 进行中 |
 | M2 卡牌效果 | 原生函数表补齐到覆盖目标卡池 | 覆盖范围内回合级一致率 ≥ 95% | 待办 |
 | M3 基线智能体 | 随机、贪心，以及“采样对方手牌（确定化）+ MCTS” | 贪心对随机胜率 > 90%，MCTS 稳定胜过贪心 | 待办 |
 | M4 学习 | 策略 / 价值网络；对局记录行为克隆热启动，再自我对局 | 在真实记录上预测胜负明显好于统计基线 | 待办 |
@@ -133,11 +152,13 @@ sim/
 
 ## 6. 待确认
 
-1. **核心类字节码里有没有延迟节点**（Delay / 等动画的 latent 节点）：有的话虚拟机要支持“暂停后继续”。需要 M1 的完整导出。
-2. **随机结果从哪里来**：动作流里带着（如开发 / 随机的结果作为子动作下发），还是靠随机流种子在客户端算。决定重放时能否逐步完全一致；
-   做不到逐步复现，就退回从记录里读随机结果。
+1. ~~核心类字节码里有没有延迟节点~~：卡牌效果里没有，见 1.5 节。
+2. ~~随机结果从哪里来~~：按 `match_id` 播种的客户端随机流，见 1.4 节。剩下：`RandRange` 换算与取数顺序要靠重放校验确认；
+   我方动作带服务器下发的子动作时，客户端是否仍按同样顺序消耗随机流。
 3. **客户端逻辑与服务器结算是否完全一致**：用重放校验拿我方子动作对照。
-4. 唯一反汇编失败的操作码 0xB3 是什么。
+4. 唯一反汇编失败的操作码 0xB3 是什么。`--dump-sim-data` 的 9067 个带字节码的函数里 `kismet.py` 解出 8963 个；核心规则类只有
+   `BP_Logic_C.NotifyPlayerAsYourTurn` 和 `UtilityFunctions_C.GetNotificationText` 两个界面函数没解出；其余失败多是界面 / 关卡类，
+   卡牌类只有 `card_location_british_scen4_C`（剧情关卡总部，操作码 0xE3）。
 
 ## 7. 风险
 
