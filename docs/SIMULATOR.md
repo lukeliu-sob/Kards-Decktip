@@ -123,7 +123,18 @@ M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝�
   回合数照抄，缩写动作名用导出的 `XActionNamesFullToCompact` 换算。**2026-11-19 第三局（1346295327）前 20 条动作（约 10 回合：抽牌、
   出牌、移动、升老兵、手牌目标选择）之后逐张卡与记录一致**；整局能跑完，第一处分歧在 #21 攻击：
   卡牌事件 `OnCardDealDamage_ModifyDamageDealt` 没有蓝图覆盖时要走 `BaseCardObject` 的原生默认实现（BlueprintNativeEvent，应原样返回伤害），
-  模拟器里还没有。下一步：导出原生类的函数表（签名 + 原生入口），反汇编这类事件的默认实现。
+  模拟器里还没有。
+- **2026-11-19 进展：第三局（88 条动作）、第五局（66 条）整局零分歧**，包括全部随机事件（随机生成、随机弃牌）；第一局对到 #42、第二局对到 #14、
+  第四局对到 #46。补上的关键点：
+  - **BlueprintNativeEvent 默认实现**：`--dump-sim-data` 导出原生类的函数表（签名 + UFunction 地址），`native_disasm.py` 经虚表取
+    `_Implementation` 反汇编。`BaseCardObject` 的 24 个里，`OnCardDealDamage_ModifyDamageDealt` 原样返回伤害、`OnOtherCardAttackSwitchTarget`
+    目标不变、`OnBeforeOtherCardGainDefense` 加值不变、`CanPlayFromHand` / `CanBeTargetted` 等默认为真，其余输出清零。
+    纯蓝图事件（无 FUNC_Native）没覆盖时什么也不做。
+  - **卡牌映射的遍历顺序决定随机选牌的候选顺序**（`GetAllCards` → `GetRandomCard` 按下标取）。开局建卡顺序（`HandleStartingData`）：
+    左方起手手牌 → 右方起手手牌 → 左方总部 → 右方总部 → 左方牌库 → 右方牌库，各按服务器给的数组顺序；取研究记录最早的局面（调度前）。
+  - **调度换牌模型**（不进动作流）：换出的牌回牌库，换进的是调度前牌库顶同样数量的牌，占用换出那几张的位置号（五局十个样本全部符合）；
+    换哪几张取记录里第一次有牌从手牌回到牌库的局面，调度后的牌库顺序也取那条局面。
+  - 总部要 `SetLocationCardBySide`；动作参数里的卡名用两字母卡组代码标识（`CardLibrary.TryGetCardTypeFromDeckCode`，表用 `data/import_ids.json`）。
 
 ## 2. 路线
 

@@ -30,14 +30,16 @@ class Replayer:
         self.match_id = self.head["match_id"]
         # 起点：第一条真实动作（XStartOfGame 之后那条）之前的最后一条局面。研究记录的第一条局面可能在调度换牌之前，
         # 而调度不进动作流（MAINTENANCE.md“对局动作流”）
-        acts = [i for i, e in enumerate(self.ev) if e["ev"] == "action"]
-        first_real = next((i for i in acts if self.ev[i]["a"]["type"] != "XStartOfGame"), len(self.ev))
-        self.start = max((i for i in range(first_real) if self.ev[i]["ev"] == "state"), default=None)
+        # 起点：对局最早的一条局面（调度换牌之前）。从它到第一条真实动作之间只有调度（不进动作流），
+        # 由 apply_mulligans 按模型补上；不用“第一条动作前的最后一条局面”，因为那可能是调度中途的快照
+        self.start = next(i for i, e in enumerate(self.ev) if e["ev"] == "state")
         self.w = World(prog, self.match_id, 1 if self.head["local_side"] == 0 else 2)
         self.vm = self.w.vm
-        self.cards = self.w.load_state(self.ev[self.start])
+        first = next(e for e in self.ev if e["ev"] == "state")
+        self.cards = self.w.load_state(self.ev[self.start], World.creation_order(first))
         self.om = self.w.o["onlinematch"]
         self.vm.call(self.om, "XActionNamesGenerateCompactMap")
+        self.mulligans = self.apply_mulligans(first)
         f = self.om.cls.funcs["OpponentActionsPlayCard"]
         av = next(p for p in f.params if p.name == "ActionData").inner()
         self.av_fields = [p.name for p in self.vm.prog.structs.get(av.struct_name(), [])]
@@ -62,6 +64,8 @@ class Replayer:
     def apply(self, a):
         """喂一条动作；返回 (全名, 走的函数)。我方 = 本地生成的动作（aid == -1）"""
         name = a["type"]
+        if name == "XStartOfGame":                 # 起点已在开局之后（StartOfGameEffects 由起点局面体现）
+            return name, None
         if len(name) <= 3:
             name = self.full_name(name)
         data = self._values(a["data"])
@@ -84,6 +88,105 @@ class Replayer:
             fn = recv
         self.vm.run_latent()
         return name, fn
+
+    # ---------------------------------------------------------------- 调度换牌（不进动作流）
+    def sync_mulligan(self, st):
+        """调度换牌不进动作流（MAINTENANCE.md“对局动作流”），后手的调度可能在第一条动作之后才完成。
+        前两个回合里每条动作之前调用：只要记录里某张卡在手牌 / 牌库之间换了位置，就照记录改模拟器（位置、位置号、牌库顺序）。
+        返回改了几张。"""
+        if st is None or st.get("turn", 99) > 2:
+            return 0
+        n = 0
+        for si, side in ((0, 1), (1, 2)):
+            want = {}
+            for c in st["zones"][si][0]:
+                want[c["id"]] = (3 if side == 1 else 4, c.get("slot", 0))
+            for c in st["deck_l" if side == 1 else "deck_r"]:
+                want[c["id"]] = (1 if side == 1 else 2, c.get("slot", 0))
+            for cid, (loc, slot) in want.items():
+                o = self.cards.get(cid)
+                if o is None or o.props.get("Location") not in (1, 2, 3, 4):
+                    continue
+                if o.props.get("Location") != loc or (loc in (3, 4) and o.props.get("locationNumber") != slot):
+                    o.props["Location"], o.props["locationNumber"] = loc, slot
+                    n += 1
+            if n:
+                key = "DeckCardIDs_Left" if side == 1 else "DeckCardIDs_Right"
+                self.w.gs.props[key] = [c["id"] for c in st["deck_l" if side == 1 else "deck_r"] if c["id"] in self.cards]
+        return n
+
+    def apply_mulligans(self, first):
+        """调度换牌不进动作流。模型（2026-11-19 五局研究记录实测）：被换掉的牌回牌库，换进来的是调度前牌库顶的同样数量的牌，
+        占用被换掉那几张的位置号。换哪几张（玩家的选择）取记录里第一次手牌集合变化的局面；调度后的牌库顺序也取那条局面
+        （期间若已抽牌，把抽走的牌放回牌库顶）。返回 {side: (换出, 换进)}"""
+        out = {}
+        start = self.ev[self.start]
+        sts = [e for e in self.ev if e["ev"] == "state"]
+        for si, side, dk in ((0, 1, "deck_l"), (1, 2, "deck_r")):
+            pre_hand = sorted(first["zones"][si][0], key=lambda c: c.get("slot", 0))
+            pre_ids = [c["id"] for c in pre_hand]
+            # 跳过调度中途的快照（手牌数一时变少、换出的牌还没回牌库）：取第一条确有牌从手牌回到牌库的局面
+            post = swapped = None
+            for s in sts:
+                if s.get("turn", 99) > 3:
+                    break
+                ph = {c["id"] for c in s["zones"][si][0]}
+                pd = {c["id"] for c in s[dk]}
+                sw = [x for x in pre_ids if x not in ph and x in pd]
+                if sw:
+                    post, swapped = s, sw
+                    break
+            if post is None:
+                continue
+            post_hand = {c["id"] for c in post["zones"][si][0]}
+            post_deck = [c["id"] for c in post[dk]]
+            pre_deck = [c["id"] for c in first[dk]]
+            inn = pre_deck[:len(swapped)]
+            hand_loc, deck_loc = (3, 1) if side == 1 else (4, 2)
+            slots = {c["id"]: c.get("slot", 0) for c in pre_hand}
+            for o_id, i_id in zip(swapped, inn):
+                o, i = self.cards.get(o_id), self.cards.get(i_id)
+                if o is None or i is None:
+                    continue
+                i.props["Location"], i.props["locationNumber"] = hand_loc, slots[o_id]
+                o.props["Location"], o.props["locationNumber"] = deck_loc, 0
+            drawn = [x for x in post_hand if x not in pre_ids and x not in inn and x < 1000]
+            deck = drawn + [x for x in post_deck if x not in drawn]
+            self.w.gs.props["DeckCardIDs_Left" if side == 1 else "DeckCardIDs_Right"] = [x for x in deck if x in self.cards]
+            out[side] = (swapped, inn)
+        return out
+
+    def is_mulligan(self, st):
+        """记录与模拟器的差异是不是调度换牌：前两个回合里某一方手牌数相同但手牌集合不同"""
+        if st is None or st.get("turn", 99) > 2:
+            return False
+        for si, side in ((0, 1), (1, 2)):
+            rec = {c["id"] for c in st["zones"][si][0]}
+            sim = {cid for cid, o in self.cards.items() if o.props.get("Location") == (3 if side == 1 else 4)}
+            if len(rec) == len(sim) and rec != sim:
+                return True
+        return False
+
+    def step(self, i):
+        """喂第 i 条事件（动作），返回 (全名, 走的函数, 下一条局面, 分歧列表, 调度同步张数)"""
+        a = self.ev[i]["a"]
+        name, fn = self.apply(a)
+        st = None
+        for x in self.ev[i + 1:]:
+            if x["ev"] == "action":
+                break
+            if x["ev"] == "state":
+                st = x
+        return name, fn, st, (self.diff_state(st) if st else []), 0
+
+    def state_before(self, i):
+        """第 i 条事件（动作）之前的最后一条局面"""
+        for j in range(i - 1, -1, -1):
+            if self.ev[j]["ev"] == "state":
+                return self.ev[j]
+            if self.ev[j]["ev"] == "action" and j < i - 1 and False:
+                break
+        return None
 
     # ---------------------------------------------------------------- 比对
     def card_view(self, c):

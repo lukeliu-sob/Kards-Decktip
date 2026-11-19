@@ -735,3 +735,89 @@ def _pincer(vm, o, p):
 def _countdown(vm, o, p):
     j = _card(o).get("customJson") or {}
     return _ret_first_out(p, bool(j.get("countdown_timer")))
+
+
+
+# ---------------------------------------------------------------- BaseCardObject 的 BlueprintNativeEvent 默认实现（卡牌蓝图没覆盖时走这里）
+# 反汇编（tools/native_disasm.py 经虚表取 _Implementation）：多数把输出清零；下面几个例外
+def _event_default(first_true=False, passthrough=None):
+    def run(vm, o, p, first_true=first_true, passthrough=passthrough):
+        sig = vm.prog.native_sigs.get("BaseCardObject." + run.name)
+        outs = [pp.name for pp in (sig.params if sig else []) if pp.flags & 0x100]
+        for i, nm in enumerate(outs):
+            if nm not in p:
+                continue
+            if passthrough and nm == passthrough[1]:
+                p[nm] = p.get(passthrough[0])
+            elif first_true and i == 0:
+                p[nm] = True
+            elif isinstance(p[nm], bool) or p[nm] is None:
+                p[nm] = False if not isinstance(p[nm], str) else p[nm]
+            elif isinstance(p[nm], int):
+                p[nm] = 0
+            elif isinstance(p[nm], list):
+                p[nm] = []
+        return None
+    return run
+
+
+_EVENTS = {
+    "OnCardDealDamage_ModifyDamageDealt": dict(passthrough=("Damage", "newDamage")),
+    "OnOtherCardAttackSwitchTarget": dict(passthrough=("oldDefender", "newDefender")),
+    "OnBeforeOtherCardGainDefense": dict(passthrough=("defenseToAdd", "newDefenseToAdd")),
+    "IsValidHandTarget": dict(first_true=True),
+    "FilterCardsToScry": dict(first_true=True),
+    "CanPlayFromHand": dict(first_true=True),
+    "CanOtherCardBeTargetted": dict(first_true=True),
+    "CanBeTargetted": dict(first_true=True),
+}
+for _ev in ["ShouldHighlightInHand", "OnSuppressed", "OnOtherCardDealDamageAddDamageAfterCalc", "OnOtherCardDealDamageAddDamage",
+            "OnOtherCardAttackSwitchTarget", "OnOtherCardAttacks", "OnDealDamageAddDamageAfterCalc", "OnCardDealDamage_ModifyDamageDealt",
+            "OnBeforeOtherCardLoseMobilize", "OnBeforeOtherCardGainDefenseAfterAdd", "OnBeforeOtherCardGainDefense",
+            "OnBeforeOtherCardDeploymentTrigger", "IsValidHandTarget", "GetPlayFromHandDamage", "GetPassiveDefenseBuff",
+            "GetChooseSpawnCards", "GetBeforeAttackDefenseBuff", "GetBeforeAttackDamage", "GetBeforeAttackAttackBuff",
+            "FilterCardsToScry", "CanPlayFromHand", "CanOtherCardBeTargetted", "CanBeTargetted", "BlockCardFromBeingPlayedFromHand"]:
+    _fn = _event_default(**_EVENTS.get(_ev, {}))
+    _fn.name = _ev
+    N.table["BaseCardObject." + _ev] = _fn
+    N.lower[("BaseCardObject." + _ev).lower()] = _fn
+
+
+
+# ---------------------------------------------------------------- CardLibrary：卡组代码里的两字母卡牌标识 ↔ 卡名
+# 动作参数里的卡名用两字母标识（如 "bQ"）；表来自仓库的 app_cpp/data/import_ids.json（卡名 → 标识）
+_IMPORT = None
+
+
+def _import_ids():
+    global _IMPORT
+    if _IMPORT is None:
+        import os
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "app_cpp", "data", "import_ids.json")
+        try:
+            with open(path, encoding="utf-8") as fp:
+                fwd = json.load(fp)
+        except OSError:
+            fwd = {}
+        _IMPORT = (fwd, {v: k for k, v in fwd.items()})
+    return _IMPORT
+
+
+@N.reg("CardLibrary.TryGetCardTypeFromDeckCode")
+def _code2card(vm, o, p):
+    a = _args(p)
+    name = _import_ids()[1].get(a[0])
+    ks = list(p)
+    if len(ks) > 1:
+        p[ks[1]] = name or ""
+    return _ret(p, name is not None)
+
+
+@N.reg("CardLibrary.TryGetDeckCodeFromCardType")
+def _card2code(vm, o, p):
+    a = _args(p)
+    code = _import_ids()[0].get(a[0])
+    ks = list(p)
+    if len(ks) > 1:
+        p[ks[1]] = code or ""
+    return _ret(p, code is not None)

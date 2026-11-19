@@ -95,36 +95,35 @@ class VMTest(unittest.TestCase):
 
 
 
-TRACE = os.path.join(ROOT, "app_cpp", "live", "simtrace", "1346295327.jsonl")
+TRACES = {mid: os.path.join(ROOT, "app_cpp", "live", "simtrace", mid + ".jsonl") for mid in ("1346295327", "1346304015")}
 
 
-@unittest.skipUnless(os.path.exists(DATA) and os.path.exists(TRACE), "no sim_data.json / research trace")
+@unittest.skipUnless(os.path.exists(DATA), "no sim_data.json")
 class ReplayTest(unittest.TestCase):
-    """研究记录（本地，含隐藏信息，不入库）：2026-11-19 第三局前 20 条动作（约 10 回合）应与记录逐张卡一致"""
+    """研究记录（本地，含隐藏信息，不入库）：2026-11-19 的两局整局重放，每条动作之后局面应与记录逐张卡一致"""
 
-    def test_first_actions_match(self):
+    def _replay(self, path):
         from kards_sim.replay import Replayer
-        r = Replayer(prog(), TRACE)
+        r = Replayer(prog(), path)
         r.vm.strict = False
-        ev = r.ev
         n = 0
-        for i in range(r.start, len(ev)):
-            if ev[i]["ev"] != "action":
+        for i, e in enumerate(r.ev):
+            if e["ev"] != "action" or i < r.start or e["a"]["type"] == "XStartOfGame":
                 continue
-            a = ev[i]["a"]
-            if a["idx"] > 20:
-                break
-            r.apply(a)
-            st = None
-            for x in ev[i + 1:]:
-                if x["ev"] == "action":
-                    break
-                if x["ev"] == "state":
-                    st = x
-            if st is not None:
-                self.assertEqual(r.diff_state(st), [], "action #%d" % a["idx"])
+            _, _, _, diffs, _ = r.step(i)
+            self.assertEqual(diffs, [], "action #%d" % e["a"]["idx"])
             n += 1
-        self.assertGreaterEqual(n, 20)
+        return n
+
+    def test_full_matches(self):
+        done = 0
+        for mid, path in TRACES.items():
+            if os.path.exists(path):
+                with self.subTest(match=mid):
+                    self.assertGreater(self._replay(path), 50)
+                    done += 1
+        if not done:
+            self.skipTest("no research traces")
 
 
 if __name__ == "__main__":

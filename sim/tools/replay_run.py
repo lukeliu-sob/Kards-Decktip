@@ -24,7 +24,7 @@ def main():
     evs = r.ev
     n = 0
     for i, e in enumerate(evs):
-        if e["ev"] != "action" or i < r.start:
+        if e["ev"] != "action" or i < r.start or e["a"]["type"] == "XStartOfGame":
             continue
         a = e["a"]
         n += 1
@@ -32,20 +32,21 @@ def main():
             break
         before = set(r.vm.missing)
         steps0 = r.vm.steps
+        synced = 0
         try:
-            name, fn = r.apply(a)
+            name, fn, st, diffs, synced = r.step(i)
             err = ""
         except Exception as ex:                  # noqa: BLE001
             name, fn, err = a["type"], "?", "%s: %s @ %s" % (type(ex).__name__, ex, " <- ".join(getattr(ex, "kloc", [])[:6]))
-        nxt = next((x for x in evs[i + 1:] if x["ev"] in ("state", "action") and x["ev"] == "state"), None)
-        # 下一条动作之前的最后一条 state
-        st = None
-        for x in evs[i + 1:]:
-            if x["ev"] == "action":
-                break
-            if x["ev"] == "state":
-                st = x
-        diffs = r.diff_state(st) if st else []
+            st = None
+            for x in evs[i + 1:]:
+                if x["ev"] == "action":
+                    break
+                if x["ev"] == "state":
+                    st = x
+            diffs = r.diff_state(st) if st else []
+        if synced:
+            print("      (mulligan sync: %d cards)" % synced)
         want_step = steps_between(r.match_id, st["seed"]) if st else None
         print("#%d %-26s via %-40s vm_steps=%-7d rng sim=%s rec=%s diffs=%d %s" % (
             a["idx"], name, fn, r.vm.steps - steps0, r.rng_step(), want_step, len(diffs), err))

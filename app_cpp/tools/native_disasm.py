@@ -55,6 +55,9 @@ def main():
             props.setdefault(p["offset"], p["name"])
         c = d["native_classes"][c].get("super")
     addr = {v.split(".", 1)[1]: int(k, 16) for k, v in d["sym"].items() if v.startswith("Function " + cls + ".")}
+    for fn, f in (d.get("native_classes", {}).get(cls, {}).get("funcs") or {}).items():   # 原生类自己的函数表（含没被字节码直接引用的事件）
+        if f.get("addr"):
+            addr.setdefault(fn, int(f["addr"], 16))
     m = Mem(find_pid())
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 
@@ -94,12 +97,55 @@ def main():
                 pass
         return "%x %s %s" % (i.address, i.mnemonic, s)
 
+    # 虚表：BlueprintNativeEvent 的 thunk 经虚表调 _Implementation（call [rax + 偏移]）。蓝图类与原生父类共用 C++ 虚表，
+    # 取符号表里任意一个该类（或其蓝图子类）的对象读虚表指针
+    vtable = None
+    for k, v in d["sym"].items():
+        if " " in v and "Default__" in v and v.split(" ", 1)[0] in d.get("classes", {}):
+            c = v.split(" ", 1)[0]
+            ok = False
+            while c:
+                if c == cls:
+                    ok = True
+                    break
+                c = (d["classes"].get(c) or d.get("native_classes", {}).get(c) or {}).get("super")
+            if ok:
+                try:
+                    vtable = m.u64(int(k, 16))
+                    break
+                except IOError:
+                    pass
+    if vtable is None:
+        # 退路：在类对象（UClass）里找类默认对象指针——指向的对象的 ClassPrivate（UObject +0x10）就是这个类
+        cls_ptr = next((int(k, 16) for k, v in d["sym"].items() if v.endswith("." + cls) and v.split(" ", 1)[0] in ("Class",)), None)
+        if cls_ptr:
+            blob = m.rd(cls_ptr, 0x400)
+            for off in range(0, 0x400, 8):
+                q = struct.unpack_from("<Q", blob, off)[0]
+                if q < 0x10000 or q >> 48:
+                    continue
+                try:
+                    if m.u64(q + 0x10) == cls_ptr:
+                        vtable = m.u64(q)
+                        break
+                except IOError:
+                    continue
+    print("vtable", hex(vtable) if vtable else None, file=sys.stderr)
+
+    def virt_target(fa):
+        for i in dis(m.u64(fa + 0xD8), 1200, 200, True):
+            mm = re.match(r"qword ptr \[r(?:ax|dx|cx|8|9|10|11) \+ (0x[0-9a-f]+)\]$", i.op_str)
+            if i.mnemonic == "call" and mm and vtable:
+                return m.u64(vtable + int(mm.group(1), 16))
+        return None
+
     names = sorted(addr) if want == "ALL" else want.split(",")
     res = {}
     for nm in names:
         if nm not in addr:
             continue
-        tgt = [c2 for c2 in calls_of(addr[nm]) if c2 not in helpers]
+        vt = virt_target(addr[nm])          # 有虚表调用（BlueprintNativeEvent → _Implementation）时以它为准
+        tgt = [vt] if vt else [c2 for c2 in calls_of(addr[nm]) if c2 not in helpers]
         res[nm] = [ann(i) for i in dis(tgt[-1])] if tgt else []
     if outp:
         json.dump(res, open(outp, "w", encoding="utf-8"), indent=1, ensure_ascii=False)

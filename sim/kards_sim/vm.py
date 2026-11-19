@@ -218,8 +218,12 @@ class VM:
             if f is not None:
                 return f
             key = "%s.%s" % (c.name, name)
-            if key in self.prog.native_sigs or key in self.natives.table:
+            if key in self.natives.table:
                 return key
+            sig = self.prog.native_sigs.get(key)
+            if sig is not None:
+                # FUNC_Native（0x400）才有原生实现；纯蓝图事件（BlueprintImplementableEvent）没覆盖时 UE 什么也不做
+                return key if sig.flags & 0x400 else None
         return None
 
     # ------------------------------------------------------------ 调用

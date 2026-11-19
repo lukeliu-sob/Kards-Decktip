@@ -2859,6 +2859,19 @@ public:
                 std::string sup; if (sp) try { sup = object_name(sp); todo.insert(sp); } catch (...) {}
                 int32_t psize = -1; try { psize = i32(nc + 0x58); } catch (...) {}
                 o << (first ? "" : ",") << "\n" << js(nm) << ":{\"super\":" << js(sup) << ",\"size\":" << psize << ",\"props\":" << props_json(nc);
+                // 原生类自己的函数（签名 + UFunction 地址）：蓝图按名字调用的事件（BlueprintNativeEvent 的默认实现要反汇编）
+                o << ",\"funcs\":{";
+                {
+                    int g2 = 0; bool ff2 = true;
+                    for (uint64_t fn = safe_u64(nc + 0x48); fn && g2 < 2048; fn = safe_u64(fn + 0x28), ++g2) {
+                        std::string fnm;
+                        try { UObjectHead u; if (!uobject(fn, u)) break; if (class_of(fn) != "Function") continue; fnm = fname(u.name_idx, u.name_num); } catch (...) { break; }
+                        char ad[32]; snprintf(ad, sizeof ad, "%llx", (unsigned long long)fn);
+                        o << (ff2 ? "" : ",") << js(fnm) << ":{" << fn_head(fn) << ",\"addr\":\"" << ad << "\"}";
+                        ff2 = false;
+                    }
+                }
+                o << "}";
                 if (cdo_of.count(nc)) {
                     const auto& mv = chain_vals(nc);
                     o << ",\"defaults\":{";

@@ -3,6 +3,7 @@
 对象怎么互相找到、开局怎么建牌库，见 docs/SIMULATOR.md 第 1.7 节。界面类对象（棋盘、手牌显示、计时器……）不建：
 蓝图里对它们的调用因为上下文为空而跳过（UE 里是 “Accessed None” 警告）。
 """
+from .data import ClassInfo
 from .natives import N
 from .vm import VM, UObj
 
@@ -25,6 +26,10 @@ class World:
         self.vm = vm = VM(prog, N)
         self.o = {k: vm.new(cn) for k, cn in CORE.items() if cn in prog.classes}
         vm.refs.update(self.o)
+        # CardLibrary 是纯原生类（导出里没有）：放一个占位对象，蓝图对它的调用（卡组代码 ↔ 卡名）走原生函数表
+        if "CardLibrary" not in prog.classes:
+            prog.classes["CardLibrary"] = ClassInfo("CardLibrary", {}, True, prog.sym)
+        self.o["cardlibrary"] = vm.new("CardLibrary")
         self._wire()
         lg, gs, mc = self.o["logic"], self.o["gamestate"], self.o["matchcontroller"]
         other = 2 if local_side == 1 else 1
@@ -67,26 +72,52 @@ class World:
         _, outs = self.vm.call(self.cf, "CreateCardObject", name, card_id, side, location, loc_num, gold, salvage)
         return outs.get("cardObject")
 
-    def load_state(self, st):
-        """按研究记录的一条 state 建卡：牌库按顺序 AddCardToDeckBySide，其余牌区按位置放好；回合数照抄。返回 {id: 卡牌对象}"""
+    @staticmethod
+    def creation_order(first):
+        """开局建卡顺序（= AllCardsInBattle 插入顺序，决定 GetAllCards 的遍历顺序）。反汇编 HandleStartingData：
+        左方起手手牌 → 右方起手手牌 → 左方总部 → 右方总部 → 左方牌库 → 右方牌库，各按服务器给的数组顺序。
+        first 取对局最早的一条局面（调度换牌之前）：手牌按位置号、牌库按记录顺序。"""
+        z = first["zones"]
+        order = []
+        for si in (0, 1):
+            order += [c["id"] for c in sorted(z[si][0], key=lambda c: c.get("slot", 0))]
+        for si in (0, 1):
+            order += [c["id"] for c in z[si][2]]
+        order += [c["id"] for c in first["deck_l"]] + [c["id"] for c in first["deck_r"]]
+        return order
+
+    def load_state(self, st, order=None):
+        """按研究记录的一条 state 建卡；回合数照抄。返回 {id: 卡牌对象}
+
+        建卡顺序 = GameState.AllCardsInBattle 的插入顺序，它决定 GetAllCards 等的遍历顺序，进而决定随机选牌的候选顺序
+        （GetRandomCard 按下标取）。order 给出开局卡的顺序（creation_order）；不在其中的（局内生成）按 id 升序排在后面。
+        牌库再按记录的顺序 AddCardToDeckBySide。"""
         cards = {}
         if st.get("turn", -1) >= 0:
             self.gs.props["CurrentTurnNumberInBattle"] = st["turn"]
+        todo = []
         for side_idx, side in ((0, 1), (1, 2)):
             for zone, locs in ZONE_LOC.items():
                 if zone == 1:
                     continue
                 for c in st["zones"][side_idx][zone]:
-                    if not c.get("n"):
-                        continue
-                    obj = self.create_card(c["n"], c["id"], side, locs[side_idx], c.get("slot", 0))
-                    if obj is not None:
-                        cards[c["id"]] = obj
+                    if c.get("n"):
+                        todo.append((c["id"], c["n"], side, locs[side_idx], c.get("slot", 0)))
             for c in st["deck_l" if side == 1 else "deck_r"]:
-                if not c.get("n"):
-                    continue
-                obj = self.create_card(c["n"], c["id"], side, 1 if side == 1 else 2, c.get("slot", 0))
-                if obj is not None:
-                    cards[c["id"]] = obj
+                if c.get("n"):
+                    todo.append((c["id"], c["n"], side, 1 if side == 1 else 2, c.get("slot", 0)))
+        rank = {cid: i for i, cid in enumerate(order or [])}
+        todo.sort(key=lambda t: (0, rank[t[0]]) if t[0] in rank else (1, t[0]))
+        for cid, n, side, loc, slot in todo:
+            obj = self.create_card(n, cid, side, loc, slot)
+            if obj is not None:
+                cards[cid] = obj
+        for side in (1, 2):
+            for c in st["deck_l" if side == 1 else "deck_r"]:
+                if c.get("id") in cards:
                     self.vm.call(self.gs, "AddCardToDeckBySide", side, c["id"], False, -1)
+        # 总部：游戏开局在 HandleStartingData 里 SetLocationCardBySide（GetLocationCardBySide / Left_HQ_Card_Ref 等靠它）
+        for cid, obj in cards.items():
+            if obj.props.get("Type") == 1 and obj.props.get("Location") in (5, 6):
+                self.vm.call(self.gs, "SetLocationCardBySide", obj.props.get("side"), obj)
         return cards

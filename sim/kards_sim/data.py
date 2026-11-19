@@ -95,7 +95,7 @@ class Program:
         self.sym = {int(k, 16): v for k, v in d["sym"].items()}
         self.classes = {}
         for nm, c in d.get("native_classes", {}).items():
-            self.classes[nm] = ClassInfo(nm, c, True, self.sym)
+            self.classes[nm] = ClassInfo(nm, {k: v for k, v in c.items() if k != "funcs"}, True, self.sym)   # 原生函数只进 native_sigs
         for nm, c in d["classes"].items():
             self.classes[nm] = ClassInfo(nm, c, False, self.sym)
         for c in self.classes.values():
@@ -107,6 +107,10 @@ class Program:
             self.native_sigs["%s.%s" % (owner, fn)] = Func(owner, fn, f, self.sym)
         # 枚举：名字 → {值: 项名}（--dump-sim-data 的 enums；位标志枚举的值可能很大，所以不用列表）
         self.enums = {nm: {val: it for it, val in items} for nm, items in d.get("enums", {}).items()}
+        # 原生类自己的函数（BlueprintNativeEvent 等）：签名并入 native_sigs，键 "类.函数"
+        for cn, c in d.get("native_classes", {}).items():
+            for fn, f in (c.get("funcs") or {}).items():
+                self.native_sigs.setdefault("%s.%s" % (cn, fn), Func(cn, fn, f, self.sym))
         self.structs = {}
         for full, s in d.get("structs", {}).items():
             self.structs[full] = [Prop(p) for p in s["props"]]
