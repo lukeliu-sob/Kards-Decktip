@@ -15,6 +15,7 @@ CORE = {
     "matchcontroller": "MatchController_C",
     "notifier": "U_CardFunctionsNotifier_C",
     "playermoves": "BP_PlayerMoves_C",
+    "gameinstance": "BP_KardsGameInstance_C",
 }
 
 # 牌区下标（研究记录 zones[side][k]，同记牌器 ZONE_*）→ ECardLocationEnum
@@ -44,13 +45,46 @@ class World:
             m["player_id_left"], m["player_id_right"] = player_ids
         vm.call(gs, "SetupSidesInBattle", local_side, other)
         vm.call(self.o["cardfunctions"], "SetRandomStreamByMatchID", match_id)
+        self._load_static_cards()
+
+    def _load_static_cards(self):
+        """静态卡库：游戏开局 BP_Logic_C.LoadAllStaticCards 遍历 CardsClassList（卡名 → 卡牌类，运行时才填）建静态卡、
+        按名字排序写进 GameState.AllStaticCardsSortedByName（GetAllActiveStaticCards 等候选池用）。
+        这里用导出的全部 card_* 类构造 CardsClassList，再执行游戏自己的 LoadAllStaticCards"""
+        lg, vm = self.o["logic"], self.vm
+        ccl = {}
+        for cn, c in sorted(vm.prog.classes.items()):
+            if cn.startswith("card_") and cn.endswith("_C") and not c.native and "Name" in c.defaults:
+                ccl[cn[:-2]] = c
+        lg.props["CardsClassList"] = ccl
+        strict, vm.strict = vm.strict, False
+        try:
+            vm.call(lg, "LoadAllStaticCards")
+        finally:
+            vm.strict = strict
+
+    def _implements(self, o, iface):
+        """对象的类（蓝图）实现了接口的大部分函数，就算实现了该接口（导出里没有接口实现表）"""
+        ic = self.vm.prog.classes.get(iface)
+        names = set(ic.funcs) if ic else set()
+        if not names:
+            return False
+        have = set()
+        for c in o.cls.chain():
+            have |= set(c.funcs)
+        return len(names & have) * 2 >= len(names)
 
     def _wire(self):
-        """按属性的对象类把世界里的对象互相连上（Logic.GameStateRef、CardFunctions.CardFunctionsNotifier ……）"""
+        """按属性的对象类把世界里的对象互相连上（Logic.GameStateRef、CardFunctions.CardFunctionsNotifier ……）；
+        接口属性（通知器的 OnlineMatchReceiver / BP_Logic_Receiver …）连到实现了该接口的对象"""
         by_cls = {o.cls.name: o for o in self.o.values()}
         for o in self.o.values():
             for c in o.cls.chain():
                 for p in c.props:
+                    if p.type == "InterfaceProperty" and isinstance(p.x70, str):
+                        iface = p.x70.rsplit(".", 1)[-1]
+                        o.props[p.name] = next((t for t in self.o.values() if t is not o and self._implements(t, iface)), None)
+                        continue
                     if p.type != "ObjectProperty" or not isinstance(p.x70, str):
                         continue
                     target = p.x70.rsplit(".", 1)[-1]

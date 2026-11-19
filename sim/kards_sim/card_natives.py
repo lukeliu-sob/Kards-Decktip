@@ -298,6 +298,10 @@ def _enum_eq(vm, o, p):
 
 def static_card(vm, name):
     """GetStaticCard：卡名 → 静态卡对象（全局表，每张卡一个）；类名 = 卡名 + _C"""
+    lg = vm.refs.get("logic")
+    hit = (lg.props.get("StaticCards") or {}).get(name) if isinstance(lg, UObj) else None
+    if hit is not None:                      # 与 LoadAllStaticCards 建的静态卡是同一批对象
+        return hit
     cache = vm.__dict__.setdefault("_static_cards", {})
     if name not in cache:
         cn = str(name) + "_C"
@@ -785,7 +789,8 @@ for _ev in ["ShouldHighlightInHand", "OnSuppressed", "OnOtherCardDealDamageAddDa
 
 
 # ---------------------------------------------------------------- CardLibrary：卡组代码里的两字母卡牌标识 ↔ 卡名
-# 动作参数里的卡名用两字母标识（如 "bQ"）；表来自仓库的 app_cpp/data/import_ids.json（卡名 → 标识）
+# 动作参数里的卡名用两字母标识（如 "bQ"）。优先用游戏里读出的完整表 app_cpp/live/deck_codes.json
+# （tools/dump_deck_codes.py，含局内衍生的变体卡），没有时退回仓库的 app_cpp/data/import_ids.json（缺变体卡）
 _IMPORT = None
 
 
@@ -793,13 +798,19 @@ def _import_ids():
     global _IMPORT
     if _IMPORT is None:
         import os
-        path = os.path.join(os.path.dirname(__file__), "..", "..", "app_cpp", "data", "import_ids.json")
+        base = os.path.join(os.path.dirname(__file__), "..", "..", "app_cpp")
+        rev = {}
         try:
-            with open(path, encoding="utf-8") as fp:
-                fwd = json.load(fp)
+            with open(os.path.join(base, "data", "import_ids.json"), encoding="utf-8") as fp:
+                rev = {v: k for k, v in json.load(fp).items()}
         except OSError:
-            fwd = {}
-        _IMPORT = (fwd, {v: k for k, v in fwd.items()})
+            pass
+        try:
+            with open(os.path.join(base, "live", "deck_codes.json"), encoding="utf-8") as fp:
+                rev.update(json.load(fp))
+        except OSError:
+            pass
+        _IMPORT = ({v: k for k, v in rev.items()}, rev)
     return _IMPORT
 
 
@@ -821,3 +832,70 @@ def _card2code(vm, o, p):
     if len(ks) > 1:
         p[ks[1]] = code or ""
     return _ret(p, code is not None)
+
+
+
+@N.reg("KismetMathLibrary.MinOfIntArray", "KismetMathLibrary.MaxOfIntArray")
+def _minmax_arr(vm, o, p):
+    a = list(_args(p)[0] or [])
+    ks = list(p)
+    is_max = "IndexOfMaxValue" in p or "MaxValue" in p
+    if not a:
+        p[ks[1]], p[ks[2]] = -1, 0
+        return None
+    v = max(a) if is_max else min(a)
+    p[ks[1]], p[ks[2]] = a.index(v), v          # UE：取第一个最值的下标
+    return None
+
+
+@N.reg("KismetNodeHelperLibrary.GetValidValue")
+def _valid_enum(vm, o, p):
+    a = _args(p)
+    names = vm.prog.enums.get(_enum_of(a[0])) or {}
+    v = a[1]
+    return _ret(p, v if not names or v in names else 0)
+
+
+@N.reg("FunctionLibrary.GetOrSpawnActor")
+def _get_or_spawn(vm, o, p):
+    # 世界里已有该类的对象就返回它；没有就返回空（多是棋盘、特效等界面对象，调用会因上下文为空而跳过）
+    cls = _args(p)[1] if len(p) > 1 else None
+    nm = getattr(cls, "name", None)
+    hit = next((x for x in vm.world if nm and x.isa(nm)), None)
+    if hit is None and nm:
+        vm.missing["spawn:" + nm] = vm.missing.get("spawn:" + nm, 0) + 1
+    return _ret(p, hit)
+
+
+N.reg("FunctionLibrary.IsSimulatingInEditor")(lambda vm, o, p: _ret(p, False))
+N.reg("MatchControllerV2.EndMatch")(lambda vm, o, p: None)
+N.reg("FunctionLibrary.GetStaticText")(lambda vm, o, p: _ret_first_out(p, ""))
+
+
+@N.reg("BaseCardObject.SetExtraPlayTriggers")
+def _set_extra(vm, o, p):
+    # 反汇编里写 customJson["extra_play_triggers"]（同 UpdateExtraPlayTriggers 的键）
+    j = _card(o).setdefault("customJson", {})
+    if isinstance(j, dict):
+        j["extra_play_triggers"] = int(_args(p)[0] or 0)
+
+
+
+@N.reg("GameplayStatics.GetGameInstance")
+def _getgi(vm, o, p):
+    return _ret(p, vm.refs.get("gameinstance"))
+
+
+@N.reg("KardsGameInstance2.AddStaticCard")
+def _add_static(vm, o, p):
+    return None                           # 游戏实例里另存一份静态卡表；模拟器用 BP_Logic_C.StaticCards
+
+
+
+@N.reg("FunctionLibrary.SortCardsByName")
+def _sort_by_name(vm, o, p):
+    # 反汇编：Algo::IntroSort，比较对象 +0x50（Name）的 FName::Compare（不区分大小写的字典序）；卡名唯一，结果与算法无关
+    ks = list(p)
+    arr = list(p[ks[0]] or [])
+    arr.sort(key=lambda c: str(c.props.get("Name") if isinstance(c, UObj) else "").lower())
+    p[ks[0]] = arr

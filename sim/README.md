@@ -12,6 +12,7 @@
 - `tools/native_coverage.py`：还没实现的原生函数，按用到的卡数排序
 - `kards_sim/replay.py`：重放（逐条喂动作、与研究记录的局面比对）
 - `tools/replay_probe.py`：用研究记录建局面，报告路径上缺的原生函数（研究记录含隐藏信息，只在本地用）
+- `tools/disasm.py`：用 sim 的解码器把蓝图函数反汇编成伪代码（`类:函数`）
 - `tools/replay_run.py`：逐条重放一局，打印每条动作后的分歧、随机流步数和路径上缺的原生函数
 
 ```

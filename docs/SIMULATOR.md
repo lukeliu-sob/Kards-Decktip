@@ -134,7 +134,16 @@ M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝�
     左方起手手牌 → 右方起手手牌 → 左方总部 → 右方总部 → 左方牌库 → 右方牌库，各按服务器给的数组顺序；取研究记录最早的局面（调度前）。
   - **调度换牌模型**（不进动作流）：换出的牌回牌库，换进的是调度前牌库顶同样数量的牌，占用换出那几张的位置号（五局十个样本全部符合）；
     换哪几张取记录里第一次有牌从手牌回到牌库的局面，调度后的牌库顺序也取那条局面。
-  - 总部要 `SetLocationCardBySide`；动作参数里的卡名用两字母卡组代码标识（`CardLibrary.TryGetCardTypeFromDeckCode`，表用 `data/import_ids.json`）。
+  - 总部要 `SetLocationCardBySide`；动作参数里的卡名用两字母卡组代码标识（`CardLibrary.TryGetCardTypeFromDeckCode`）。完整表是 `CardLibrary`
+    实例 +0x5B0 的 `TMap<FString, FString>`（2483 项，含局内衍生的变体卡），`tools/dump_deck_codes.py` 从游戏读出到 `live/deck_codes.json`；
+    没有时退回 `data/import_ids.json`（1629 项，缺变体卡）。
+  - 通知器（`U_CardFunctionsNotifier_C`）经接口属性 `OnlineMatchReceiver` / `BP_Logic_Receiver` 把子动作交给 OnlineMatch / Logic，世界要连上；
+    静态卡库要在开局执行 `BP_Logic_C.LoadAllStaticCards`（`CardsClassList` 用导出的全部 `card_*` 类构造），候选池（`GetAllActiveStaticCards`）靠它；
+    `SortCardsByName` = 按 FName（不区分大小写）升序。
+- **2026-11-19 五局现状**：第三、四、五局整局零分歧（第四局随机流也全程一致）；第一局对到 #42（#43 起只差一张因手牌已满进弃牌堆的卡的位置号：
+  游戏里这条规则在界面层 `BP_Deck_C` 的抽牌动画里调用 `DiscardOnDrawingWithFullHands`）；第二局对到 #59，随机流从 #2 起少 5 步：
+  候选池要过 `IsCardReserved`，它先看会话 `KardsSession.cards_reserve_changes`（服务器下发的卡池轮换计划：将进入保留 / 回归的卡与生效日期），
+  没有时才用卡面 `isReserved`——模拟器没有会话数据，候选池比游戏少 5 张。下一步：游戏登录状态下把轮换计划（以及 `BP_Logic_C.blacklistedCards`）导出。
 
 ## 2. 路线
 
