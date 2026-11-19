@@ -66,6 +66,7 @@ FField:          ClassPrivate(FFieldClass*) @+0x08（类型名 = fname(u32@*ptr)
 FProperty:       ElementSize @+0x34   Offset_Internal @+0x44
 FBoolProperty:   ByteOffset @+0x71    FieldMask @+0x73
 FProperty:       ArrayDim @+0x30   PropertyFlags u64 @+0x38；+0x70 / +0x78 为子类字段（结构体 / 对象类 / 数组元素等）
+BaseCardObject:  攻击 / 防御（当前血量）/ 费用及加成加密存放在 0x55C 起（反射里没有），见 SIMULATOR.md 第 1.6 节
 UFunction:       Script TArray @+0x60   FunctionFlags @+0xB0   NumParms u8 @+0xB4   ParmsSize u16 @+0xB6   ReturnValueOffset u16 @+0xB8   原生入口 @+0xD8
 UObject:         flags 含 0x18000（Unreachable）时拒收
 ```

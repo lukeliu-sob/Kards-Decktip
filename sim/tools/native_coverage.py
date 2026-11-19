@@ -28,7 +28,8 @@ def walk(e, out):
 
 def implemented(key):
     name = key.rsplit(".", 1)[-1]
-    return key in N.table or name in N.by_name or generic(name) is not None or _is_noop(key)
+    return (key in N.table or key.lower() in N.lower or name in N.by_name or name.lower() in N.by_name
+            or generic(name) is not None or _is_noop(key))
 
 
 def main():

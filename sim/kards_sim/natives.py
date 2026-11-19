@@ -43,20 +43,23 @@ class Natives:
         self.table = {}
         self.noop = set()
         self.by_name = {}
+        self.lower = {}
 
     def reg(self, *keys):
         def deco(fn):
             for k in keys:
                 self.table[k] = fn
+                self.lower[k.lower()] = fn
                 self.by_name.setdefault(k.rsplit(".", 1)[-1], fn)
+                self.by_name.setdefault(k.rsplit(".", 1)[-1].lower(), fn)
             return fn
         return deco
 
     def call(self, vm, key, obj, p, sig):
-        fn = self.table.get(key)
+        fn = self.table.get(key) or self.lower.get(key.lower())     # FName 不区分大小写（字节码里有 max / Max 两种写法）
         name = key.rsplit(".", 1)[-1]
         if fn is None:
-            fn = self.by_name.get(name)
+            fn = self.by_name.get(name) or self.by_name.get(name.lower())
         if fn is None:
             fn = generic(name)
         if fn is None:
@@ -145,7 +148,7 @@ def _conv(name):
 
 def _is_noop(key):
     k = key.rsplit(".", 1)[-1]
-    return bool(re.match(r"^(Print|Notify|Play|Spawn.*Emitter|Set(Visibility|Text|Color|Brush|Material|Actor|Render|Relative|World|Hidden)|K2_Set|Show|Hide|Update.*Visual|Log|Report|Debug|Draw)", k))
+    return k.startswith("Campaign") or bool(re.match(r"^(Print|Notify|Play|Spawn.*Emitter|Set(Visibility|Text|Color|Brush|Material|Actor|Render|Relative|World|Hidden)|K2_Set|Show|Hide|Update.*Visual|Log|Report|Debug|Draw)", k))
 
 
 # ---------------------------------------------------------------- KismetMathLibrary
@@ -498,3 +501,6 @@ def _impl(vm, o, p): return _ret(p, _args(p)[0] is not None)
 
 @N.reg("Object.ExecuteUbergraph")
 def _uber(vm, o, p): return None
+
+
+from . import card_natives  # noqa: E402,F401  注册 BaseCardObject / FunctionLibrary 的原生函数

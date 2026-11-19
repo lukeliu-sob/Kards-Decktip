@@ -127,6 +127,7 @@ Kards-Decktip/
     tools/build_draft_pool.py      卡池更新时：assets/arena_pool.json（中文卡名的竞技场卡池）→ data/draft_pool.json（需要 --dump-card-data 的导出；--from-game 先按 --dump-draft-pool 的导出重写 arena_pool.json）
     tools/extract_unit_pool.py     一次性：--dump-card-data 之后，单位卡池、乌拉尔类来源卡与卡池里的反制（data/unit_pool.json）
     tools/kismet.py / kismet_pools.py  蓝图字节码反汇编 / 候选池解释（extract_generators.py 用）
+    tools/native_disasm.py         离线模拟器研究（B-054）：游戏运行中反汇编原生函数的实现（需要 capstone 和同一次运行的 --dump-sim-data）
     tools/extract_hq_nations.py    --dump-card-data 之后：总部卡 → 国家（data/hq_nations.json，选牌提示的国家评分用）
     tools/extract_import_ids.py    仓库外 ../kards/data/cards.db → 卡组代码标识（data/import_ids.json，“复制代码”用；新扩展后重跑）
     tools/check_doc_anchors.py     ctest doc_anchors：文档引用的代码分节注释（// ---- …）在源码里都存在

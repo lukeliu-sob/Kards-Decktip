@@ -5,7 +5,8 @@
 - `kards_sim/data.py`：读 `--dump-sim-data` 的导出（默认 `app_cpp/live/sim_data.json`）
 - `kards_sim/decode.py`：Kismet 字节码精确解码
 - `kards_sim/vm.py`：解释器（对象模型、按值拷入拷出的输出参数、事件图持久帧、延迟节点排队）
-- `kards_sim/natives.py`：原生函数表（UE 通用库 + 游戏原生函数）
+- `kards_sim/natives.py`：原生函数表（UE 通用库）
+- `kards_sim/card_natives.py`：游戏原生函数（`BaseCardObject` / `kardsGameState` / `FunctionLibrary`），按反汇编结果重写（docs/SIMULATOR.md 第 1.6 节）
 - `kards_sim/rng.py`：UE `FRandomStream` 复刻（种子是隐藏信息，只用于离线重放）
 - `tools/native_coverage.py`：还没实现的原生函数，按用到的卡数排序
 

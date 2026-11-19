@@ -81,6 +81,26 @@ M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝�
 `Delay` 只出现在 `BP_OnlineMatch_C` / `BP_Logic_C` 的事件图里（等动画队列、等会话、界面计时、AI 出牌间隔）。
 模拟器直接按动作调用 `ReceiveActionX*` / `Handle*` 这一层，卡牌效果同步执行，虚拟机不需要支持“暂停后继续”。
 
+### 1.6 原生函数的实际语义（M1，2026-11-19 反汇编，game_build eecda7efaba911a6）
+
+方法：`python app_cpp/tools/native_disasm.py <sim_data.json> <类> [函数…]`（游戏运行中；UFunction 原生入口 @+0xD8 是参数解析 thunk，
+实现体是 thunk 调用的非共用函数），对象偏移标成属性名、rip 相对地址的字符串常量读出。实现在 `sim/kards_sim/card_natives.py`。
+
+- **攻防与费用加密存放**：攻击 / 攻击加成 / **防御（= 当前血量）** / 费用 / 费用加成都在 `BaseCardObject` 尾部（0x55C 起，反射里没有），
+  值 = `(明文 × key1 + key2) ^ 对象密钥`，另有校验和，校验失败经 `cardFunction` 上报。蓝图只用 `getAndDecrypt*` /
+  `setAndEncrypt*(值, key1, key2, FrameCount)` 读写（`provideKeysAndFrameCount` 给 key）。`CreateCardObject` 里 `InitializeEncryption` 初始化；
+  未初始化时读出攻击 -100、防御 / 费用 100。`getTotalAttack` / `getTotalKreditCost` = clamp(值 + 加成, 0, 99)，`getTotalDefense` = clamp(防御, 0, 99)，
+  `IsDamaged` = 防御 < `maxDefense`。记牌器一直没找到的“当前血量”就是这个加密防御。
+- **类型判断不读 `Type`**：比较 `hash("1939_" + 类型名) ^ 对象密钥` 与加密存放的类型；等价于按 `Type` 判断。`IsUnit` = {3..10}、
+  `IsGroundUnit` = {3,6,7,8,9,10}、`IsAirUnit` = {4,5}；`IsTank` / `IsInfantry` / `IsArtillery` / `IsFighter` / `IsBomber` 另认
+  `customName1`（`;` 分隔、不区分大小写）里的 `isAlsoTank` 等。
+- **关键字**：`getHasGuard` 等 = 卡面布尔字段，或 `receivedAbilitiesFromCards["guard"]` 的给予者数组非空（键：guard / blitz / ambush / alpine /
+  fury / shock / smokescreen / immune）。`IsVeteran` 看 `customJson` 的 `veteran` 键（参数为假且被压制时为假）。
+- **牌区**：`IsLocatedOnBoard` = Location ∈ {5,6,7}，手牌 {3,4}，牌库 {1,2}。`GetOppositeSide` 1↔2。
+- **`kardsGameState`**：双方费用 / 费用槽各自加密（同上）；本地方 / 对方 / 行动方各一个字节（+0x38C / +0x38D / +0x38E）。
+  `BaseCardObject.IsSideActive` / `IsOwnedByClientSide` 经 `cardFunction` 调蓝图 `GetPlayingSide` / `GetClientSide`。
+- 战役专用的 `Campaign*` 在天梯里用不到，按空函数处理。没核对的：`ShouldGotchaTrigger`、`HasBond`、`getMaxPossibleKredits` 的值（暂按 12）。
+
 ## 2. 路线
 
 **选定：核心规则和卡牌效果都交给字节码虚拟机解释执行，手写的只有虚拟机和薄薄一层原生函数。**
@@ -136,7 +156,7 @@ sim/
 | 阶段 | 内容 | 完成标准 | 状态 |
 | --- | --- | --- | --- |
 | M0 调研 | 卡牌字节码的接口统计；核心类是否在蓝图里；确定性证据 | 定下路线 | **已完成**（第 1、2 节） |
-| M1 导出与白板规则 | 核心类导出（`--dump-sim-data`，已完成）；研究记录 `--diag-sim-trace`（已完成）；`sim/` 虚拟机（已能执行随机流相关字节码）；原生函数；重放框架 | 只涉及白板单位攻防的回合 100% 复现 | 进行中 |
+| M1 导出与白板规则 | 核心类导出（`--dump-sim-data`，已完成）；研究记录 `--diag-sim-trace`（已完成）；`sim/` 虚拟机（已能执行随机流相关字节码）；原生函数（`BaseCardObject` / `kardsGameState` 主要部分已按反汇编实现，见 1.6 节）；重放框架 | 只涉及白板单位攻防的回合 100% 复现 | 进行中 |
 | M2 卡牌效果 | 原生函数表补齐到覆盖目标卡池 | 覆盖范围内回合级一致率 ≥ 95% | 待办 |
 | M3 基线智能体 | 随机、贪心，以及“采样对方手牌（确定化）+ MCTS” | 贪心对随机胜率 > 90%，MCTS 稳定胜过贪心 | 待办 |
 | M4 学习 | 策略 / 价值网络；对局记录行为克隆热启动，再自我对局 | 在真实记录上预测胜负明显好于统计基线 | 待办 |

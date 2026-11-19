@@ -67,5 +67,21 @@ class VMTest(unittest.TestCase):
                          ("card_unit_routed_troops", 1, 1, 1))
 
 
+    def test_card_natives(self):
+        vm = self.vm
+        c = vm.new("card_unit_routed_troops_C")
+        c.props.update(Location=7, side=1, maxDefense=1)     # maxDefense 运行时才赋值，类默认对象里是 0
+        out = lambda name, *a: list(vm.call(c, name, *a)[1].values())[-1]   # noqa: E731  判断函数的结果在最后一个输出参数
+        vm.call(c, "InitializeEncryption")
+        self.assertTrue(out("IsUnit"))
+        self.assertTrue(out("IsLocatedOnBoard"))
+        self.assertEqual(out("GetOppositeSide"), 2)
+        self.assertEqual(out("getTotalAttack"), 1)
+        self.assertFalse(out("IsDamaged"))
+        vm.call(c, "setAndEncryptDefense", 0, 3, 5, 0)
+        self.assertTrue(out("IsDamaged"))
+        self.assertEqual(out("getTotalDefense"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
