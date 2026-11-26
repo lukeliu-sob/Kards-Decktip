@@ -125,8 +125,8 @@ class ReplayBase:
     def sim_cards(self):
         """模拟器里的全部卡（CardID > 0）：{id: 卡牌对象}"""
         out = {}
-        for o in self.vm.world:
-            if isinstance(o, UObj) and "CardID" in o.props and o.cls.isa("BaseCardObject") and o.props.get("CardID", 0) > 0:
+        for o in self.vm.actors_of("BaseCardObject"):
+            if o.props.get("CardID", 0) > 0:
                 out[o.props["CardID"]] = o
         return out
 

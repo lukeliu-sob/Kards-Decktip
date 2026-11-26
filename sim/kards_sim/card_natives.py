@@ -11,7 +11,7 @@ import math
 import re
 
 from .natives import N, _ret, _args
-from .vm import UObj, vcopy
+from .vm import UObj, USet, vcopy
 
 # ETypeEnum：1 location 2 order 3 tank 4 fighter 5 bomber 6 infantry 7 artillery 8 antiair 9 antitank 10 tankdestroyer 11 gotcha
 UNIT_TYPES = {3, 4, 5, 6, 7, 8, 9, 10}
@@ -596,7 +596,7 @@ def _lchop(vm, o, p):
 
 @N.reg("BlueprintSetLibrary.Set_Clear")
 def _sclr(vm, o, p):
-    p[list(p)[0]] = set()
+    p[list(p)[0]] = USet()
 
 
 @N.reg("MatchControllerV2.IsReconnectMatch")
@@ -811,7 +811,7 @@ def _extra_play(vm, o, p):
     except (TypeError, ValueError):
         n = 0
     if n > 0:
-        j["extra_play_triggers"] = n - 1
+        _card(o)["customJson"] = dict(j, extra_play_triggers=n - 1)
     return _ret_first_out(p, n > 0)
 
 
@@ -976,7 +976,8 @@ def _get_or_spawn(vm, o, p):
     # 世界里已有该类的对象就返回它；没有就返回空（多是棋盘、特效等界面对象，调用会因上下文为空而跳过）
     cls = _args(p)[1] if len(p) > 1 else None
     nm = getattr(cls, "name", None)
-    hit = next((x for x in vm.world if nm and x.isa(nm)), None)
+    hit = vm.actors_of(nm) if nm else ()
+    hit = hit[0] if hit else None
     if hit is None and nm:
         vm.missing["spawn:" + nm] = vm.missing.get("spawn:" + nm, 0) + 1
     return _ret(p, hit)
@@ -990,9 +991,9 @@ N.reg("FunctionLibrary.GetStaticText")(lambda vm, o, p: _ret_first_out(p, ""))
 @N.reg("BaseCardObject.SetExtraPlayTriggers")
 def _set_extra(vm, o, p):
     # 反汇编里写 customJson["extra_play_triggers"]（同 UpdateExtraPlayTriggers 的键）
-    j = _card(o).setdefault("customJson", {})
-    if isinstance(j, dict):
-        j["extra_play_triggers"] = int(_args(p)[0] or 0)
+    j = _card(o).get("customJson")
+    if j is None or isinstance(j, dict):     # 写时复制：建新字典写回（虚拟机里容器共享，见 VM 类说明）
+        _card(o)["customJson"] = dict(j or {}, extra_play_triggers=int(_args(p)[0] or 0))
 
 
 
@@ -1196,18 +1197,18 @@ def _enum_value_at(vm, o, p):
 
 @N.reg("BlueprintSetLibrary.Set_Remove")
 def _set_remove(vm, o, p):
-    ks = list(p); s = set(p[ks[0]] or ()); ok = p[ks[1]] in s; s.discard(p[ks[1]]); p[ks[0]] = s
+    ks = list(p); s = USet(p[ks[0]] or ()); ok = p[ks[1]] in s; s.discard(p[ks[1]]); p[ks[0]] = s
     return _ret(p, ok)
 
 
 @N.reg("BlueprintSetLibrary.Set_RemoveItems")
 def _set_remove_items(vm, o, p):
-    ks = list(p); s = set(p[ks[0]] or ()); s.difference_update(p[ks[1]] or ()); p[ks[0]] = s
+    ks = list(p); s = USet(p[ks[0]] or ()); s.difference_update(p[ks[1]] or ()); p[ks[0]] = s
 
 
 @N.reg("BlueprintSetLibrary.Set_AddItems")
 def _set_add_items(vm, o, p):
-    ks = list(p); s = set(p[ks[0]] or ()); s.update(p[ks[1]] or ()); p[ks[0]] = s
+    ks = list(p); s = USet(p[ks[0]] or ()); s.update(p[ks[1]] or ()); p[ks[0]] = s
 
 
 @N.reg("KismetMathLibrary.FMod")

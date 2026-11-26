@@ -8,7 +8,7 @@ import math
 import re
 
 from .rng import to_i32, RandomStream
-from .vm import NativeMissing, UObj, vcopy
+from .vm import NativeMissing, UObj, USet, vcopy
 
 
 def _args(p):
@@ -44,6 +44,7 @@ class Natives:
         self.noop = set()
         self.by_name = {}
         self.lower = {}
+        self.cache = {}              # 键 → (实现, 函数名)；表在 import 时注册完，之后只读
 
     def reg(self, *keys):
         def deco(fn):
@@ -55,13 +56,20 @@ class Natives:
             return fn
         return deco
 
-    def call(self, vm, key, obj, p, sig):
+    def resolve(self, key):
         fn = self.table.get(key) or self.lower.get(key.lower())     # FName 不区分大小写（字节码里有 max / Max 两种写法）
         name = key.rsplit(".", 1)[-1]
         if fn is None:
             fn = self.by_name.get(name) or self.by_name.get(name.lower())
         if fn is None:
             fn = generic(name)
+        return fn, name
+
+    def call(self, vm, key, obj, p, sig):
+        hit = self.cache.get(key)
+        if hit is None:
+            hit = self.cache[key] = self.resolve(key)
+        fn, name = hit
         if fn is None:
             if key in self.noop or name in self.noop or _is_noop(key):
                 return None
@@ -259,10 +267,35 @@ def _anempty(vm, o, p): return _ret(p, len(_arr(p)) > 0)
 @N.reg("KismetArrayLibrary.Array_IsValidIndex")
 def _avalid(vm, o, p): a = _arr(p); i = _args(p)[1]; return _ret(p, 0 <= i < len(a))
 
+def _zero_like(v):
+    """同类型的零值（UE 越界取数组元素时 InnerProp->InitializeValue：整数 0、对象空、结构体各字段清零）"""
+    t = type(v)
+    if t is bool:
+        return False
+    if t is int:
+        return 0
+    if t is float:
+        return 0.0
+    if t is str:
+        return ""
+    if t is list:
+        return []
+    if t is USet:
+        return USet()
+    if t is dict:
+        return {k: _zero_like(x) for k, x in v.items()}
+    return None
+
+
 @N.reg("KismetArrayLibrary.Array_Get")
 def _aget(vm, o, p):
+    # 越界：UE 打警告并把输出初始化成元素类型的零值；类型取输出变量当前的值（蓝图局部变量按声明类型初始化过）
     a = _arr(p); ks = list(p); i = p[ks[1]]
-    p[ks[2]] = vcopy(a[i]) if 0 <= i < len(a) else None
+    if isinstance(i, int) and 0 <= i < len(a):
+        p[ks[2]] = vcopy(a[i])
+    else:
+        cur = p[ks[2]]
+        p[ks[2]] = _zero_like(cur if cur is not None or not a else a[0])
     return None
 
 @N.reg("KismetArrayLibrary.Array_Set")
@@ -317,7 +350,7 @@ def _afind(vm, o, p):
 
 @N.reg("KismetArrayLibrary.Array_Append")
 def _aapp(vm, o, p):
-    ks = list(p); p[ks[0]] = list(_arr(p)) + vcopy(list(p[ks[1]] or []))
+    ks = list(p); p[ks[0]] = list(_arr(p)) + list(p[ks[1]] or [])
 
 @N.reg("KismetArrayLibrary.Array_Swap")
 def _aswap(vm, o, p):
@@ -351,7 +384,8 @@ def _aid(vm, o, p): a = _args(p); return _ret(p, a[0] == a[1])
 @N.reg("BlueprintMapLibrary.Map_Find")
 def _mfind(vm, o, p):
     ks = list(p); m = p[ks[0]] or {}; k = p[ks[1]]
-    ok = k in m; p[ks[2]] = vcopy(m.get(k)) if ok else None
+    ok = k in m
+    p[ks[2]] = vcopy(m[k]) if ok else _zero_like(p[ks[2]])      # 找不到：UE 把输出初始化成零值
     return _ret(p, ok)
 
 @N.reg("BlueprintMapLibrary.Map_Contains")
@@ -368,7 +402,7 @@ def _mrem(vm, o, p):
 def _mkeys(vm, o, p): ks = list(p); p[ks[1]] = list((p[ks[0]] or {}).keys())
 
 @N.reg("BlueprintMapLibrary.Map_Values")
-def _mvals(vm, o, p): ks = list(p); p[ks[1]] = vcopy(list((p[ks[0]] or {}).values()))
+def _mvals(vm, o, p): ks = list(p); p[ks[1]] = list((p[ks[0]] or {}).values())
 
 @N.reg("BlueprintMapLibrary.Map_Length")
 def _mlen(vm, o, p): return _ret(p, len(_args(p)[0] or {}))
@@ -377,7 +411,7 @@ def _mlen(vm, o, p): return _ret(p, len(_args(p)[0] or {}))
 def _mclr(vm, o, p): p[list(p)[0]] = {}
 
 @N.reg("BlueprintSetLibrary.Set_Add")
-def _sadd(vm, o, p): ks = list(p); s = set(p[ks[0]] or ()); s.add(p[ks[1]]); p[ks[0]] = s
+def _sadd(vm, o, p): ks = list(p); s = USet(p[ks[0]] or ()); s.add(p[ks[1]]); p[ks[0]] = s
 
 @N.reg("BlueprintSetLibrary.Set_Contains")
 def _scont(vm, o, p): ks = list(p); return _ret(p, p[ks[1]] in (p[ks[0]] or ()))
@@ -534,14 +568,14 @@ def _realtime(vm, o, p):
 def _allactors(vm, o, p):
     ks = list(p); cls = p.get("ActorClass", p[ks[1]] if len(ks) > 1 else None)
     nm = getattr(cls, "name", None)
-    out = [x for x in vm.world if nm and x.isa(nm)]
-    p[ks[-1]] = out
+    p[ks[-1]] = list(vm.actors_of(nm)) if nm else []
 
 @N.reg("GameplayStatics.GetActorOfClass")
 def _oneactor(vm, o, p):
     ks = list(p); cls = p.get("ActorClass", p[ks[1]] if len(ks) > 1 else None)
     nm = getattr(cls, "name", None)
-    return _ret(p, next((x for x in vm.world if nm and x.isa(nm)), None))
+    hit = vm.actors_of(nm) if nm else ()
+    return _ret(p, hit[0] if hit else None)
 
 @N.reg("KismetSystemLibrary.DoesImplementInterface")
 def _impl(vm, o, p): return _ret(p, _args(p)[0] is not None)

@@ -16,9 +16,12 @@
 - `tools/replay_run.py`：逐条重放一局，打印每条动作后的分歧、随机流步数和路径上缺的原生函数
 - `kards_sim/record.py` / `kards_sim/record_replay.py`：普通对局记录（只有可见信息）→ 原始动作、确定化重放与隐藏顺序推断（docs/SIMULATOR.md 3.1）
 - `tools/record_run.py` / `tools/record_all.py`：用普通对局记录重放一局 / 批量汇总
-- `kards_sim/game.py`：自我对局接口（开局、按游戏规则函数枚举合法动作、执行）；`tools/legal_check.py`：用研究记录检查合法动作枚举
+- `kards_sim/game.py`：自我对局接口（开局、按游戏规则函数枚举合法动作、执行、`fork()` 深拷贝对局）；`tools/legal_check.py`：用研究记录检查合法动作枚举
+- `kards_sim/fast.py`：热点纯查询蓝图函数的原生快速实现（性能，docs/SIMULATOR.md 1.9 节；`KARDS_SIM_NO_FAST=1` 关掉）
+- `tools/perf_check.py`：固定种子跑几局自我对局，打印耗时与指纹；`--compare` 与关掉快速实现的结果逐局比对
 
 ```
 python -m unittest discover -s sim/tests     # 没有 sim_data.json 时只跑不需要导出的用例
 python sim/tools/native_coverage.py
+python sim/tools/perf_check.py --compare      # 改虚拟机 / fast.py 后跑：结果必须与解释执行逐局相同
 ```

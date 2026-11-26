@@ -8,11 +8,14 @@
   这些函数以 Logic.mySide 为视角：枚举时临时切到行动方。待选状态（开发 / 预报选牌、选手牌目标）时只给对应的选择。
 - 动作格式同 record.Record.to_raw（研究记录 a.data 的键位），执行走 ReplayBase.apply（本地执行路径）。
 """
+import copy
 import random
 
 from .record import code_of
 from .replay import ReplayBase
-from .world import World
+from .world import World, prog_memo
+
+_FORK_MEMO = {}          # 静态卡库首个对象的 id → fork 用的 deepcopy memo（同一局的各个 fork 共用静态卡库）
 
 HAND_LOC = {1: 3, 2: 4}
 DECK_LOC = {1: 1, 2: 2}
@@ -200,6 +203,14 @@ class Game(ReplayBase, Rules):
         self.w.o["logic"].props.update(mySide=side, enemySide=3 - side, LocalPlayerSide=side)
         self.apply(a)
         self.history.append(a)
+
+    def fork(self):
+        """深拷贝一份对局（搜索 / MCTS 用）：导出数据、原生函数表与静态卡库（对局里只读）共用，不复制"""
+        key = id(self.w.static_objs[0]) if self.w.static_objs else id(self.vm.prog)
+        base = _FORK_MEMO.get(key)
+        if base is None:
+            base = _FORK_MEMO[key] = prog_memo(self.vm.prog, *self.w.static_objs)
+        return copy.deepcopy(self, dict(base))
 
     def step(self, act):
         """执行一条动作；回合结束时自动开始下一回合。返回胜负（0 = 没结束）"""

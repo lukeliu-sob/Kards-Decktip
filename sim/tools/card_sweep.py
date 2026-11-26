@@ -86,7 +86,7 @@ def _cid(a):
 
 
 def run_card(base, memo, name):
-    g = copy.deepcopy(base, memo)
+    g = copy.deepcopy(base, dict(memo))           # memo 每次复制：deepcopy 会往里记已拷贝的对象
     vm = g.vm
     pr = Probe(vm)
     res = {"card": name, "errors": [], "missing": {}, "played": None, "variants": 0, "steps": 0}
@@ -132,7 +132,7 @@ def run_card(base, memo, name):
     res["variants"] = len(variants)
     # 其余目标：各从基准副本单独打一次
     for a in variants[1:MAX_VARIANTS]:
-        g2 = copy.deepcopy(g, memo)
+        g2 = copy.deepcopy(g, dict(memo))
         g, g2 = g2, g
         if act(a, "play variant"):
             resolve()

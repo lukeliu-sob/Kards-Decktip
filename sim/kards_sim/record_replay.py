@@ -18,23 +18,32 @@
   （opp_hidden），模拟器少了就记下多抽到的牌，search_order 下一轮把它放进对方开局手牌。
 - 打出的单位攻防与记录（move 的 atk / def）不同：手牌里的随机加成给了别的牌，同样按建卡顺序对调（候选是身上有加成的同方牌）。
 
+- 对方打出“手牌最左 / 最右时效果不同”的牌：对方手牌顺序隐藏，按这条动作公开的伤害 / 摧毁试出位置（_infer_hand_position）。
+- 每条动作之后：我方从牌库拿走的牌、我方子动作的压制目标、伤害与摧毁和模拟器不同时，把 (记录的, 模拟器的) 交给建卡顺序推断
+  （按条件随机找牌 / 随机选目标的候选顺序跟着建卡顺序）。对方打出的单位攻防不对时还试对调初始牌库位置（deck_swaps）。
+
 比对（diff_visible）：每条 state 事件（回合开始的可见局面）对模拟器：双方总部 / 前线的 id、卡名、位置号、攻防，
 我方手牌，各区张数。
 """
 import copy
+import os
 from collections import Counter
 
 from .record import Record, code_of
 from .replay import ReplayBase, LOC_ZONE
+from .vm import UObj
 from .world import World, prog_memo
 
 ZONES = ("hand", "deck", "hq", "discard", "frontline")
+_DEBUG = bool(os.environ.get("RECORD_REPLAY_DEBUG"))
 
 
 class RecordReplayer(ReplayBase):
-    def __init__(self, prog, path, session=None, server_config=None, order_swaps=(), opp_in_hand=()):
-        """order_swaps：建卡顺序里要对调的 (id, id)；opp_in_hand：放进对方开局手牌的 id（都由 search_order 推断）"""
+    def __init__(self, prog, path, session=None, server_config=None, order_swaps=(), opp_in_hand=(), deck_swaps=()):
+        """order_swaps：建卡顺序里要对调的 (id, id)；opp_in_hand：放进对方开局手牌的 id；deck_swaps：对方初始牌库里
+        对调位置的 (id, id)（都由 search_order 推断）"""
         self.order_swaps = list(order_swaps)
+        self.deck_swaps = list(deck_swaps)
         self.opp_in_hand = list(opp_in_hand)
         self.extra_draws = []
         self.error = None
@@ -106,6 +115,7 @@ class RecordReplayer(ReplayBase):
         my_hq = st0["me"]["hq"][0]["id"]
         opp_hq = st0["opp"]["hq"][0]["id"]
         self.hq_name = {my_hq: st0["me"]["hq"][0]["card"], opp_hq: st0["opp"]["hq"][0]["card"]}
+        self.hq_ids = {"me": my_hq, "opp": opp_hq}
         my_ids = [i for i in range(my_hq + 1, my_hq + 40)]
         opp_ids = [i for i in range(opp_hq + 1, opp_hq + 40)]
         # 卡名：已知的 + 卡组清单里剩下的
@@ -143,6 +153,11 @@ class RecordReplayer(ReplayBase):
                     and e["id"] not in special:
                 special.append(e["id"])
         order = [i for i in order if i not in special] + special
+        # 对方牌库顺序的推断（“牌库顶的单位 +1+1”之类：打出时攻防与记录不同，加成给了模拟器牌库里的另一张）
+        for x, y in self.deck_swaps:
+            if x in order and y in order:
+                i, j = order.index(x), order.index(y)
+                order[i], order[j] = order[j], order[i]
         n_hand = st0["opp"].get("hand_count", 4)
         opp_hand, opp_deck = order[:n_hand], order[n_hand:]
         # 推断出“早就被普通抽牌抽走、一直没露面”的牌：放进开局手牌，换出一张同样没露面的
@@ -270,7 +285,7 @@ class RecordReplayer(ReplayBase):
         before = set(self.sim_cards())
         memo = prog_memo(self.vm.prog, self.R)
         for k in range(n):
-            trial = copy.deepcopy(self, memo)
+            trial = copy.deepcopy(self, dict(memo))       # memo 每次复制：deepcopy 会往里记已拷贝的对象
             try:
                 trial.apply(self.R.to_raw(dict(a, choice=k)))
             except Exception:                    # noqa: BLE001
@@ -279,6 +294,92 @@ class RecordReplayer(ReplayBase):
             if want <= got:
                 return k
         return None
+
+    _POS_FUNCS = ("WasLeftMostCardWhenPlayedFromHand", "WasRightMostCardWhenPlayedFromHand")
+    _pos_users = {}
+
+    def _uses_hand_position(self, name):
+        """卡牌类的字节码里判断“打出时是不是手牌最左 / 最右”（BP_CardFunctions_C.WasLeftMost… / WasRightMost…）"""
+        hit = RecordReplayer._pos_users.get(name)
+        if hit is None:
+            c = self.vm.prog.classes.get((name or "") + "_C")
+            hit = False
+            for f in (c.funcs.values() if c else ()):
+                if any(k in repr(f.code[0]) for k in self._POS_FUNCS):
+                    hit = True
+                    break
+            RecordReplayer._pos_users[name] = hit
+        return hit
+
+    def _outcome_want(self, pos, done):
+        """这条动作公开的结果：各卡防御变化（hp 事件）与被摧毁的卡（move destroyed）"""
+        want, dead = {}, set()
+        for f in self.R.ev[pos + 1:]:
+            if f["type"] == "action" and f.get("idx") not in done:
+                break
+            if f["type"] == "hp" and isinstance(f.get("id"), int) and f.get("change") is not None:
+                want[f["id"]] = want.get(f["id"], 0) + f["change"]
+            elif f["type"] == "move" and f.get("action") == "destroyed" and isinstance(f.get("id"), int):
+                dead.add(f["id"])
+        return want, dead
+
+    def _defense(self, o):
+        _, outs = self.vm.call(o, "getTotalDefense")
+        return list(outs.values())[-1] if outs else 0
+
+    def _infer_hand_position(self, pos, done, a):
+        """对方打出“手牌最左 / 最右时效果不同”的牌（如第 44 特混舰队：最左时 3 点伤害，否则 2 点）：对方手牌的排列是隐藏的。
+        在深拷贝上把这张牌分别放到最左 / 最右 / 中间（与那张牌对调手牌位置号）执行这条动作，取防御变化与摧毁结果
+        和记录一致的排法，对调保留到之后（对方手牌顺序是同一份隐藏信息）"""
+        if not self._uses_hand_position(a.get("card")):
+            return
+        want, dead = self._outcome_want(pos, done)
+        if not want and not dead:
+            return
+        hand_loc = 3 if self.side_enum["opp"] == 1 else 4
+        sim = self.sim_cards()
+        me = sim.get(a.get("id"))
+        hand = sorted((o for o in sim.values() if o.props.get("Location") == hand_loc and o.props.get("side") == self.side_enum["opp"]),
+                      key=lambda o: o.props.get("locationNumber", 0))
+        if me is None or me not in hand or len(hand) < 2:
+            return
+        others = [o for o in hand if o is not me]
+        cands = [None, hand[0], hand[-1]] + ([others[len(others) // 2]] if len(others) >= 2 else [])
+        memo = prog_memo(self.vm.prog, self.R)
+        raw = self.R.to_raw(a)
+        if raw is None:
+            return
+        best, best_score = None, None
+        tried = set()
+        for c in cands:
+            if c is me or (c is not None and id(c) in tried):
+                continue
+            if c is not None:
+                tried.add(id(c))
+            trial = copy.deepcopy(self, dict(memo))       # memo 每次复制：deepcopy 会往里记已拷贝的对象
+            ts = trial.sim_cards()
+            if c is not None:
+                x, y = ts[me.props["CardID"]], ts[c.props["CardID"]]
+                x.props["locationNumber"], y.props["locationNumber"] = y.props.get("locationNumber", 0), x.props.get("locationNumber", 0)
+            before = {i: trial._defense(ts[i]) for i in want if i in ts}
+            try:
+                trial.vm.step_limit = trial.vm.steps + 2_000_000
+                trial.apply(raw)
+            except Exception as ex:              # noqa: BLE001
+                if _DEBUG:
+                    print("hand_pos trial", c and c.props["CardID"], "error", ex)
+                continue
+            ts = trial.sim_cards()
+            if _DEBUG:
+                print("hand_pos trial", c and c.props["CardID"], {i: (before.get(i), trial._defense(ts[i])) for i in want if i in ts})
+            score = sum(1 for i, d in want.items() if i in before and trial._defense(ts[i]) - before[i] == d) + \
+                sum(1 for i in dead if i in ts and ts[i].props.get("Location") == 8)
+            if best_score is None or score > best_score:
+                best, best_score = c, score
+        if best is not None:
+            x, y = me, best
+            x.props["locationNumber"], y.props["locationNumber"] = y.props.get("locationNumber", 0), x.props.get("locationNumber", 0)
+            self.repairs.append(("hand_pos", me.props["CardID"], best.props["CardID"]))
 
     def _opp_choice(self, pos, a):
         """对方开发选中的牌：这条动作里公开生成的牌（move created，如天气牌选中后直接进弃牌堆）；opp_generated 给的生成牌 id
@@ -292,14 +393,39 @@ class RecordReplayer(ReplayBase):
                 if n:
                     return n
                 break
-        q = self.om.props.get("SelectCardToDrawPendingQueue") or []
-        for item in q:
-            for v in item.get("Values") or []:
-                if v.get("Name") == "spawnCards" and v.get("Text"):
-                    return v["Text"].split(";")[0]
+        for opts in self._pending_options():
+            n = next((x for x in opts if x and x != "None"), None)
+            if n:
+                return n
         # 队列里没有：对方的连续开发（如英国太平洋舰队的第二次）本地客户端不建待选（IsSideActive 只对本地方为真），
         # 结果由服务器动作给出。选中的牌我方看不到，用这张来源卡上一次的候选补一个合法的牌名
-        return self._last_options.get(a.get("id"))
+        n = self._last_options.get(a.get("id"))
+        return n if n else self._spawn_option(a.get("id"))
+
+    def _pending_options(self):
+        """模拟器里待选队列各项的候选卡名（SelectCardToDrawPendingQueue 的 spawnCards，分号分隔，可能有空位）"""
+        out = []
+        for item in self.om.props.get("SelectCardToDrawPendingQueue") or []:
+            for v in item.get("Values") or []:
+                if v.get("Name") == "spawnCards" and v.get("Text"):
+                    out.append(v["Text"].split(";"))
+        return out
+
+    def _spawn_option(self, cid):
+        """来源卡没有候选记录（如对方汉普郡团的部署选牌：对方的待选本地不建）：在深拷贝上调用它的 GetChooseSpawnCards，
+        取第一张有效的候选（选中的牌我方看不到，只要是合法牌名就不影响可见局面；深拷贝里调用，不动随机流）"""
+        o = self.sim_cards().get(cid)
+        if o is None or self.vm.find_func(o.cls, "GetChooseSpawnCards") is None:
+            return None
+        trial = copy.deepcopy(self, prog_memo(self.vm.prog, self.R))
+        try:
+            _, outs = trial.vm.call(trial.sim_cards()[cid], "GetChooseSpawnCards")
+        except Exception:                        # noqa: BLE001
+            return None
+        for c in outs.get("Cards") or []:
+            if isinstance(c, UObj) and c.props.get("Name") not in (None, "", "None"):
+                return c.props["Name"]
+        return None
 
     # ---------------------------------------------------------------- 重放
     def run(self, on_state=None):
@@ -314,6 +440,8 @@ class RecordReplayer(ReplayBase):
                 a = R.actions[idx]
                 if a.get("act") in ("start", "end_match"):
                     continue
+                if a.get("act") in ("play", "attack", "move") and not a.get("card") and self.names.get(a.get("id")):
+                    a = dict(a, card=self.names[a["id"]])    # 动作里缺卡名（对方回合开始生成的牌）：取别的事件里的卡名
                 started = True
                 draws, opp_full, opp_named, opp_delta = [], [], [], 0
                 opp_effect = False
@@ -329,6 +457,12 @@ class RecordReplayer(ReplayBase):
                             opp_named.append(f["id"])
                     elif f["type"] == "opp_hidden":
                         opp_delta += f.get("deck_delta") or 0
+                # 我方动作带子动作（DrawCardFromDeck）时按子动作的抽牌先后：move 事件的先后不一定对（抽到即打出的牌，
+                # 如“抵抗”抽到就打出再抽一张，记录里先写了后抽的那张 draw，再写它自己的 discard_from_deck）
+                sub_draws = [s.get("cardID") for s in e.get("subs") or []
+                             if s.get("name") == "DrawCardFromDeck" and s.get("side") == R.local_side and not s.get("spawnInHand")]
+                if sub_draws:            # move 事件可能排在下一条动作之后（同一时刻），子动作里的抽牌也算
+                    draws = sub_draws + [i for i in draws if i not in sub_draws]
                 self._arrange_draws(draws, "me")
                 # 对方：手牌满进弃牌堆的是普通抽牌，放牌库顶；露出 id 抽到手里的（按卡名找牌 / 自己抽自己）放在
                 # 这条动作的普通抽牌之后：普通抽牌张数 = 牌库减少的张数 - 露出 id 的张数
@@ -341,8 +475,15 @@ class RecordReplayer(ReplayBase):
                 for item in self.om.props.get("SelectCardToDrawPendingQueue") or []:
                     vals = {v.get("Name"): v for v in item.get("Values") or []}
                     if "spawnCards" in vals and vals["spawnCards"].get("Text"):
-                        self._last_options[vals.get("cardBeingPlayed", {}).get("Value")] = vals["spawnCards"]["Text"].split(";")[0]
+                        n = next((x for x in vals["spawnCards"]["Text"].split(";") if x and x != "None"), None)
+                        if n:
+                            self._last_options[vals.get("cardBeingPlayed", {}).get("Value")] = n
                 chosen = self._opp_choice(pos, a) if a.get("side") == "opp" and a.get("act") == "choose" else None
+                if chosen and a.get("choice") is None:
+                    # 选项下标与选中的牌对应（候选里可能有空位，如汉普郡团的第一项）
+                    k = next((opts.index(chosen) for opts in self._pending_options() if chosen in opts), None)
+                    if k is not None:
+                        a = dict(a, choice=k)
                 if a.get("side") == "opp" and a.get("act") == "choose":
                     mv = self._opp_created(pos, a)
                     opp_effect = mv is not None and mv.get("to") == "discard"
@@ -350,13 +491,16 @@ class RecordReplayer(ReplayBase):
                     k = self._choose_one_index(pos, a)
                     if k is not None:
                         a = dict(a, choice=k)
+                    self._infer_hand_position(pos, done, a)
                 raw = R.to_raw(a, chosen, opp_effect)
                 if raw is None or any(x[2] is None and x[0] != "playerID" for x in raw["data"]):
                     self.gaps.append((idx, a.get("act"), a.get("side")))
                     continue
                 self.vm.step_limit = self.vm.steps + 2_000_000
                 before = self._opp_hand_ids()
-                before_loc = {cid: o.props.get("Location") for cid, o in self.sim_cards().items()} if opp_full else {}
+                before_loc = {cid: o.props.get("Location") for cid, o in self.sim_cards().items()}
+                before_def = {cid: self._defense(o) for cid, o in self.sim_cards().items() if o.props.get("Location") in (5, 6, 7)}
+                before_pin = self._pinned()
                 try:
                     self.apply(raw)
                 except Exception as ex:                 # noqa: BLE001  执行出错（多半是动作引用的牌模拟器里没有）：报出来，停在这里
@@ -370,18 +514,93 @@ class RecordReplayer(ReplayBase):
                 if opp_full:
                     self._fix_opp_burn(opp_full, before_loc)
                 self._check_opp_deck(pos, done, before, idx)
+                d = self._check_my_draws(draws, before_loc) + self._check_damage(pos, done, before_def) + self._check_pins(e, before_pin)
                 if a.get("act") == "play":
-                    d = self._check_played_stats(pos, done, a)
-                    if d:
-                        out.append((idx, "play", d))
-                        if on_state:
-                            on_state(out[-1])
+                    d += self._check_played_stats(pos, done, a)
+                if d:
+                    out.append((idx, "play", d))
+                    if on_state:
+                        on_state(out[-1])
             elif e["type"] == "state" and started:
                 d = self.diff_visible(e)
                 out.append((getattr(self, "last_idx", None), e.get("turn"), d))
                 if on_state:
                     on_state(out[-1])
         return out
+
+    def _check_my_draws(self, draws, before_loc):
+        """这条动作里我方从牌库拿走的牌（记录的 move，可见）与模拟器不同：多半是按条件随机找牌（“从牌库随机抽一张命令”），
+        候选顺序跟着隐藏的建卡顺序。返回手牌分歧（记录有 X / 模拟器多了 Y），供 search_order 对调 X、Y"""
+        deck_loc = 1 if self.side_enum["me"] == 1 else 2
+        sim = self.sim_cards()
+        got = [cid for cid, o in sim.items() if before_loc.get(cid) == deck_loc and o.props.get("Location") != deck_loc]
+        want = [i for i in draws if before_loc.get(i) == deck_loc]
+        if set(got) == set(want):
+            return []
+        return [("me", "hand", x, self.names.get(x), None) for x in want if x not in got] + \
+               [("me", "hand", y, None, sim[y].props.get("Name")) for y in got if y not in want]
+
+    def _check_damage(self, pos, done, before_def):
+        """这条动作的防御变化（记录的 hp 事件、被摧毁的卡，可见）与模拟器不同，而且模拟器里变化的是记录里没变的卡：
+        多半是随机选目标（雷暴“随机一个敌方单位 5 点伤害”）的候选顺序跟着隐藏的建卡顺序。返回 (方, "damaged", X, [Y …])
+        供 search_order 对调 X、Y；只在“记录有 X 变、模拟器变的是别的卡”时报，避免记录漏事件时误报"""
+        want, dead = self._outcome_want(pos, done)
+        hqs = set((getattr(self, "hq_ids", None) or {}).values())
+        # 只比伤害与摧毁，不看总部（总部伤害记录里不一定有 hp 事件）与加防御（记录在 stats 事件里）
+        want = {i: d for i, d in want.items() if d < 0 and i not in hqs}
+        dead = {i for i in dead if i not in hqs}
+        if not want and not dead:
+            return []
+        sim = self.sim_cards()
+        got = {}
+        for cid, d0 in before_def.items():
+            o = sim.get(cid)
+            if o is None or cid in hqs:
+                continue
+            if o.props.get("Location") not in (5, 6, 7):
+                got[cid] = "dead"
+            else:
+                d1 = self._defense(o)
+                if d1 < d0:
+                    got[cid] = d1 - d0
+        miss = [x for x in set(want) | dead if (x in dead and got.get(x) != "dead") or
+                (x not in dead and x in before_def and got.get(x) not in (want[x], "dead"))]
+        extra = [y for y in got if y not in want and y not in dead]
+        if not miss or not extra:
+            return []
+        side = {1: "me" if self.side_enum["me"] == 1 else "opp", 2: "me" if self.side_enum["me"] == 2 else "opp"}
+        out = []
+        for x in sorted(miss):
+            ox = sim.get(x)
+            ys = [y for y in extra if sim.get(y) is not None and ox is not None and sim[y].props.get("side") == ox.props.get("side")]
+            if ys:
+                out.append((side.get(ox.props.get("side"), "?"), "damaged", x, sorted(ys)))
+        return out
+
+    def _pinned(self):
+        """场上被压制的卡（游戏自己的 IsPinned）"""
+        out = set()
+        for cid, o in self.sim_cards().items():
+            if o.props.get("Location") in (5, 6, 7):
+                _, outs = self.vm.call(o, "IsPinned")
+                if outs and list(outs.values())[-1]:
+                    out.add(cid)
+        return out
+
+    def _check_pins(self, e, before_pin):
+        """我方动作的子动作 PinUnit（压制了谁，可见）与模拟器新压制的卡不同：随机压制（“抵抗”压制随机一个友方单位）的
+        候选顺序跟着建卡顺序。返回 (方, "damaged", X, [Y …]) 供 search_order 对调"""
+        want = [s.get("cardID") for s in e.get("subs") or [] if s.get("name") == "PinUnit"]
+        if not want:
+            return []
+        got = self._pinned() - before_pin
+        miss = [x for x in want if x not in got and x not in before_pin]
+        extra = sorted(y for y in got if y not in want)
+        if not miss or not extra:
+            return []
+        sim = self.sim_cards()
+        who = lambda cid: "me" if sim.get(cid) is not None and sim[cid].props.get("side") == self.side_enum["me"] else "opp"
+        return [(who(x), "damaged", x, [y for y in extra if who(y) == who(x)]) for x in miss]
 
     def _base_stats(self, o):
         c = self.vm.prog.classes.get((o.props.get("Name") or "") + "_C")
@@ -504,8 +723,8 @@ class RecordReplayer(ReplayBase):
         return out
 
 
-def _swap_candidates(diffs):
-    """第一处分歧里“同一方同一牌区：记录有 X 模拟器没有 / 模拟器多了 Y”的 (X, Y) 对"""
+def _swap_candidates(diffs, hq_ids=None):
+    """第一处分歧里“同一方同一牌区：记录有 X 模拟器没有 / 模拟器多了 Y”的 (X, Y) 对；hq_ids：{"me" / "opp": 总部 id}"""
     miss, extra = {}, {}
     pairs = []
     # 同一方场上有两张以上攻防不对：随机分配（如“暴雨”把 6 点防御随机分给友方目标）的候选顺序跟着建卡顺序，两两对调试
@@ -515,12 +734,18 @@ def _swap_candidates(diffs):
             stat.setdefault(d[0], [])
             if d[2] not in stat[d[0]]:
                 stat[d[0]].append(d[2])
-    for ids in stat.values():
+    for who, ids in stat.items():
         pairs += [(ids[i], ids[j]) for i in range(len(ids)) for j in range(i + 1, len(ids))]
+        # 总部的防御值不参与比对：随机分配的另一半可能落在总部上，单位与本方总部对调也试
+        if hq_ids and hq_ids.get(who) is not None:
+            pairs += [(x, hq_ids[who]) for x in ids if x != hq_ids[who]]
     for d in diffs:
         who, z = d[0], d[1]
         if z == "played":
             pairs += [(d[2], y) for y in d[7]]
+            continue
+        if z == "damaged":                   # 随机选目标打错了：记录的目标 X 与模拟器打到的 Y 对调建卡顺序
+            pairs += [(d[2], y) for y in d[3]]
             continue
         if z == "hand" and len(d) == 5:
             (miss if d[4] is None else extra if d[3] is None else {}).setdefault((who, z), []).append(d[2])
@@ -541,8 +766,8 @@ def search_order(prog, path, session=None, server_config=None, max_iter=12, log=
     """反复重放，按第一处分歧推断隐藏信息（见模块说明）：对调建卡顺序，或把模拟器里多抽到的对方牌放进开局手牌。
     返回 (最好的 RecordReplayer, run 的结果, 采用的推断 {"swaps", "opp_in_hand"})"""
     rec = Record(path)
-    swaps, in_hand = [], []
-    best = RecordReplayer(prog, rec, session, server_config, swaps, in_hand)
+    swaps, in_hand, deck_sw = [], [], []
+    best = RecordReplayer(prog, rec, session, server_config, swaps, in_hand, deck_sw)
     best.vm.strict = False
     best_out = best.run()
     tried = set()
@@ -552,21 +777,24 @@ def search_order(prog, path, session=None, server_config=None, max_iter=12, log=
             break
         diffs = best_out[sc[0]][2]
         improved = False
-        cands = [("hand", x) for _, xs in best.extra_draws[:1] for x in xs] + [("swap", p) for p in _swap_candidates(diffs)]
+        cands = [("hand", x) for _, xs in best.extra_draws[:1] for x in xs] + [("swap", p) for p in _swap_candidates(diffs, getattr(best, "hq_ids", None))]
+        # 对方打出的单位攻防不对：加成也可能按牌库顺序给（沙利文兄弟号“牌库顶的单位 +1+1”），对调两张的初始牌库位置
+        cands += [("deck", (d[2], y)) for d in diffs if d[1] == "played" and d[0] == "opp" for y in d[7]]
         for kind, c in cands:
             if (kind, c) in tried:
                 continue
             tried.add((kind, c))
-            s2, h2 = (swaps + [c], in_hand) if kind == "swap" else (swaps, in_hand + [c])
-            r = RecordReplayer(prog, rec, session, server_config, s2, h2)
+            s2, h2, d2 = (swaps + [c], in_hand, deck_sw) if kind == "swap" else \
+                (swaps, in_hand, deck_sw + [c]) if kind == "deck" else (swaps, in_hand + [c], deck_sw)
+            r = RecordReplayer(prog, rec, session, server_config, s2, h2, d2)
             r.vm.strict = False
             out = r.run()
             if log:
                 log("try %s %s: %s -> %s" % (kind, c, sc, _score(out)))
             if _score(out) > sc:
-                swaps, in_hand = s2, h2
+                swaps, in_hand, deck_sw = s2, h2, d2
                 best, best_out, improved = r, out, True
                 break
         if not improved:
             break
-    return best, best_out, {"swaps": swaps, "opp_in_hand": in_hand}
+    return best, best_out, {"swaps": swaps, "opp_in_hand": in_hand, "deck_swaps": deck_sw}

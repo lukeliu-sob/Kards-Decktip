@@ -66,6 +66,7 @@ class ClassInfo:
         self.funcs = {fn: Func(name, fn, f, sym) for fn, f in d.get("funcs", {}).items()}
         self.super = None
         self._prop_index = None
+        self._anc = None             # 继承链上全部类名（isa 用；super 连好后第一次查询时建）
 
     def chain(self):
         c = self
@@ -74,7 +75,10 @@ class ClassInfo:
             c = c.super
 
     def isa(self, name):
-        return any(c.name == name for c in self.chain())
+        anc = self._anc
+        if anc is None:
+            anc = self._anc = frozenset(c.name for c in self.chain())
+        return name in anc
 
     def find_prop(self, name):
         if self._prop_index is None:

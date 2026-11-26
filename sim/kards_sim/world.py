@@ -5,7 +5,7 @@
 """
 from .data import ClassInfo
 from .natives import N
-from .vm import VM, UObj
+from .vm import VM, UObj, USet
 
 CORE = {
     "logic": "BP_Logic_C",
@@ -68,7 +68,10 @@ class World:
             m["player_id_left"], m["player_id_right"] = player_ids
         vm.call(gs, "SetupSidesInBattle", local_side, other)
         vm.call(self.o["cardfunctions"], "SetRandomStreamByMatchID", match_id)
+        n0 = len(vm.world)
         self._load_static_cards()
+        # 静态卡库的对象（约 2000 个）：建好后对局里只读，自我对局 fork 时共用不复制（Game.fork）
+        self.static_objs = vm.world[n0:]
 
     def _load_static_cards(self):
         """静态卡库：游戏开局 BP_Logic_C.LoadAllStaticCards 遍历 CardsClassList（卡名 → 卡牌类，运行时才填）建静态卡、
@@ -132,7 +135,7 @@ class World:
         s.props["server_time_on_logon"] = {"Ticks": UNIX_EPOCH_TICKS + int(unix_ms) * 10_000}
         s.props["cards_reserve_changes"] = [
             {"activation_date": dict(c.get("activation_date") or {"Ticks": 0}),
-             "to_be_reserved": set(c.get("to_be_reserved") or ()), "coming_back": set(c.get("coming_back") or ())}
+             "to_be_reserved": USet(c.get("to_be_reserved") or ()), "coming_back": USet(c.get("coming_back") or ())}
             for c in sess.get("cards_reserve_changes") or []]
         bl = [{"card_type": c.get("card_type", ""), "end_date": dict(c.get("end_date") or {"Ticks": 0})}
               for c in sess.get("cards_blacklist") or []]
