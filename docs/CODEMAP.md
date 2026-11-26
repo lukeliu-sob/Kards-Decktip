@@ -863,6 +863,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `ov::CNT_LINE` 全局 — 局内计数块：每行高 / 上下内边距 / 与下方间距
 - `ov::DET_W` 全局 — 卡牌详情窗：宽 / 头部高 / 最小高
 - `ov::MINI_W` 全局 — 最小化后的胶囊条
+- `ov::DOCK_SNAP` 全局 — 贴边：松手时离左 / 右边缘多近算贴边 / 收起后露出的细条宽
+- `ov::TUCK_DELAY` 全局 — 贴边：鼠标离开多久后收起（毫秒）
 - `ov::SLOTS_W` 全局 — 炸槽计数（信息卡）：每行高
 - `ov::ATK_W` 全局 — 场攻（计数器）
 - `ov::FAT_W` 全局 — 疲劳（计数器）
@@ -895,6 +897,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `OVP_SAVED` 全局 — 详情窗之前的窗保存位置
 - `ov_pill` 函数
 - `ov_minimizable` 函数 — 场攻 / 疲劳只有一行、选牌提示附在卡牌上，不需要最小化
+- `ov_dockable` 函数 — 选牌提示附在卡牌上、详情窗跟随点击处，不贴边
 - `OvBtn` 枚举 — 点击区（设计坐标，窗口内）：打开卡牌详情（card 或天气系别 wx），或详情窗的按钮
 - `OvItem` 结构体
 - `OvClick` 结构体
@@ -994,6 +997,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- 每窗的离屏画布与上屏`**
 
+- `ov_paint_tuck` 函数 — 贴边收起后的细条：面板底色 + 中间一段强调色竖条（没有按钮 / 拖动区，鼠标移上来即弹出）
 - `ov_paint` 函数
 - `ov_present` 函数
 - `ov_hide` 函数
@@ -1013,6 +1017,10 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - 全局：`HOTKEY_OVERLAY`
 - `find_game_window` 函数 — 进程 pid 的主窗口：可见、无 owner、客户区最大的顶层窗口
 - `ov_target` 函数 — 悬浮窗要贴合的区域（屏幕坐标）
+- `g_ov_cur_fake` 全局 — overlay-test：用 g_ov_cur 代替真实鼠标位置
+- 全局：`g_ov_cur`
+- `ov_dock_update` 函数
+- `ov_dock_snap` 函数 — 拖动松手：离左 / 右边缘 DOCK_SNAP 以内 = 贴到那一侧（先展开，鼠标离开后收起）
 - `overlay_tick` 函数 — 定时调用：redraw=true 时重新采集内容并重画
 
 **`// ---- 交互：拖动移动 / 拖底边调高 / 滚动 / 双击复位`**

@@ -18,6 +18,7 @@
 | 悬浮窗设置页 / 悬浮窗页 | `draw_overlay_page` `overlay_page_button` `kOvCats` | 主窗口第二页 |
 | 悬浮窗位置 / 布局保存 | `ov_save` `ov_load` `OV_KEY` | 存 `live/overlay.ini` |
 | 最小化 / 胶囊条 | `ov_paint_mini` `ov_minimizable` | |
+| 贴边 / 贴边自动隐藏 / 收起细条 | `OvWin::dock` `OvWin::tucked` `ov_dockable` `ov_dock_snap` `ov_dock_update` `ov_paint_tuck` | 拖到左 / 右边缘松手贴边，鼠标离开收起 |
 | 对方手牌条 / 对方手牌 | `OVP_HAND` `opp_hand_slots` `HandSlot` `ov_paint_hand` | 主窗口与悬浮窗共用 `opp_hand_slots` |
 | 牌库窗 / 我方牌库 / 对方牌库 | `OVP_MY` `OVP_OPP` `opp_deck_summary` `ov_paint_side` | |
 | 牌库情报 | `track_intel` `g_opp_intel` `ORDER_COPIERS` | 巨人计算机 / 直布罗陀巨岩 / 夜袭等复制对方卡组 |

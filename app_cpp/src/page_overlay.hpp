@@ -274,6 +274,7 @@ static LRESULT CALLBACK overlay_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             POINT s{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ClientToScreen(hwnd, &s);
             if (!g_ov_moved && std::abs(s.x - g_ov_down.x) + std::abs(s.y - g_ov_down.y) < 4) return 0;
+            if (!g_ov_moved && !g_ov_resizing) { p.dock = 0; p.tucked = false; }   // 拖离边缘：先取消贴边，松手时再判断
             g_ov_moved = true;
             if (g_ov_resizing) ov_resize_to(id, g_ov_h0 + (s.y - g_ov_down.y));
             else ov_drag_to(id, POINT{s.x - g_ov_grab.x, s.y - g_ov_grab.y});
@@ -291,6 +292,7 @@ static LRESULT CALLBACK overlay_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             bool moved = g_ov_moved, resizing = g_ov_resizing;
             g_ov_drag = -1;
             ReleaseCapture();
+            if (moved && !resizing) { ov_dock_snap(id); overlay_tick(false); }   // 拖到左 / 右边缘松手 = 贴边
             if (moved) ov_save();
             else if (!resizing) ov_click(id, design(lp));   // 标题区（手牌条整条）没有拖动 = 单击
             return 0;
@@ -309,7 +311,7 @@ static LRESULT CALLBACK overlay_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         break;
     }
     case WM_MOUSEWHEEL:
-        if (id != OVP_HAND && p.content > p.view) {   // 牌库窗 / 详情窗
+        if (id != OVP_HAND && !p.tucked && p.content > p.view) {   // 牌库窗 / 详情窗（收起的细条不滚动）
             p.scroll -= GET_WHEEL_DELTA_WPARAM(wp) / (float)WHEEL_DELTA * 48;
             p.scroll = std::max(0.f, std::min(p.scroll, p.content - p.view));
             ov_paint(id);

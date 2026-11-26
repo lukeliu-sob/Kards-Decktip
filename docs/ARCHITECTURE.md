@@ -194,8 +194,11 @@ app_cpp/
   `<0` = 默认）→ `ov_paint`（每窗自己的 32 位预乘 DIB，GDI+ 画在 1920×1080 设计坐标 × `g_ov_k`）→ `ov_present`
   （`UpdateLayeredWindow`，预乘 ARGB，`WS_EX_NOACTIVATE` 不抢焦点）。交互在 `overlay_proc`：拖标题移动、拖底边调高、滚轮、拖滚动条、
   双击复位、单击卡牌、标题栏“–”最小化成胶囊条（`ov_paint_mini`，单击还原），结束时 `ov_save`。
+  贴边自动隐藏：拖动松手时 `ov_dock_snap` 按离左 / 右边缘的距离设 `OvWin::dock`（拖动一开始就清掉）；每次 `overlay_tick` 先
+  `ov_dock_update` 按鼠标位置更新 `tucked`，`ov_layout` 的 `place` 把贴边窗贴到那一侧、收起时宽度换成 `TUCK_W`（高度不变，
+  依赖它位置的窗不受影响），`ov_paint` 画 `ov_paint_tuck`；`--overlay-test` 用 `g_ov_cur_fake` 模拟鼠标位置。
   `overlay_tick(true)` 由主窗口定时器 1（数据刷新）调用，`overlay_tick(false)` 由定时器 2（50ms，只跟随位置）调用。
-  状态存 `live/overlay.ini`：`fx fy fh`（只存前 `OVP_SAVED` 个窗），每窗另有 `<窗>_state` = `OvWin::enabled minimized`。
+  状态存 `live/overlay.ini`：`fx fy fh`（只存前 `OVP_SAVED` 个窗），每窗另有 `<窗>_state` = `OvWin::enabled minimized dock`。
   1920×1080 设计坐标 × `ov::ZOOM` 等比缩放；卡图用 `card_tile(..., scale=g_ov_k)`。
 
   各窗（`OvPanelId`，`g_ov[OVP_*]`；数据都在 `ov_collect` 里算进 `OvData`；“相关时才显示”的窗没有内容时隐藏）：

@@ -1572,6 +1572,60 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 pump(2);
                 check(!my.minimized, "restore from the settings page");
             }
+            // 5d) 贴边自动隐藏：拖到左 / 右边缘松手 → 贴边；鼠标离开一会儿 → 收成边缘细条；鼠标移到细条 → 弹出；
+            //     拖离边缘 → 不再贴边；双击复位 → 不贴边（用假鼠标位置，不动真实鼠标）
+            {
+                g_ov_detail.clear();
+                overlay_tick(false);
+                g_ov_cur_fake = true;
+                const POINT center{(G.left + G.right) / 2, (G.top + G.bottom) / 2};
+                auto at = [&](const RECT& r) { return POINT{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; };
+                auto drag_by = [&](int id, int dx) {
+                    g_ov_cur = at(g_ov[id].rc);            // 先移上去（收起的细条会弹出），再拖标题
+                    overlay_tick(false);
+                    send(id, WM_LBUTTONDOWN, gx, gy);
+                    send(id, WM_MOUSEMOVE, gx + dx, gy);
+                    send(id, WM_LBUTTONUP, gx + dx, gy);
+                    pump(2);
+                };
+                for (int id : {OVP_MY, OVP_OPP}) {
+                    OvWin& p = g_ov[id];
+                    const bool left = id == OVP_MY;
+                    const int side = left ? -1 : 1;
+                    const LONG h0 = H(p.rc), w0 = W(p.rc);
+                    const char* nm = left ? "left" : "right";
+                    char what[160];
+                    drag_by(id, side * 5000);
+                    snprintf(what, sizeof what, "dock %s: drag to the edge -> sticks to it, still open", nm);
+                    check(p.dock == side && !p.tucked && (left ? p.rc.left == G.left : p.rc.right == G.right) && std::abs(W(p.rc) - w0) <= 1, what);
+                    g_ov_cur = center;
+                    overlay_tick(false);
+                    check(!p.tucked, "dock: mouse just left -> not tucked yet");
+                    Sleep(ov::TUCK_DELAY + 60);
+                    overlay_tick(false);
+                    pump(1);
+                    snprintf(what, sizeof what, "dock %s: mouse away -> tucked to a thin strip at the edge", nm);
+                    check(p.tucked && p.shown && std::abs(W(p.rc) - lround(ov::TUCK_W * k)) <= 1 && H(p.rc) == h0
+                          && (left ? p.rc.left == G.left : p.rc.right == G.right) && p.clicks.empty(), what);
+                    g_ov_cur = POINT{left ? G.left : G.right - 1, (p.rc.top + p.rc.bottom) / 2};
+                    overlay_tick(false);
+                    snprintf(what, sizeof what, "dock %s: mouse to the edge -> pops out", nm);
+                    check(!p.tucked && std::abs(W(p.rc) - w0) <= 1 && (left ? p.rc.left == G.left : p.rc.right == G.right), what);
+                }
+                drag_by(OVP_MY, 300);
+                g_ov_cur = center;
+                Sleep(ov::TUCK_DELAY + 60);
+                overlay_tick(false);
+                check(my.dock == 0 && !my.tucked && my.rc.left > G.left + 200, "dock: drag away from the edge -> no longer docked");
+                g_ov_cur = at(opp.rc);                     // 移上去弹出，再双击标题
+                overlay_tick(false);
+                send(OVP_OPP, WM_LBUTTONDBLCLK, gx, gy);
+                pump(2);
+                check(opp.dock == 0 && !opp.tucked && std::abs(G.right - opp.rc.right - margin) <= 1, "dock: double-click reset -> undocked, default place");
+                send(OVP_MY, WM_LBUTTONDBLCLK, gx, gy);
+                pump(2);
+                g_ov_cur_fake = false;
+            }
             // 6) 退出对局 → 只留状态条，不显示任何牌
             { std::lock_guard<std::mutex> lk(g_app.mtx); g_app.view.in_match = false; }
             overlay_tick(true);

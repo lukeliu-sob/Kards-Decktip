@@ -33,6 +33,8 @@ static const float STATUS_W = 270, STATUS_H = 30;
 static const float CNT_LINE = 22, CNT_PAD = 6, CNT_GAP = 6;        // 局内计数块：每行高 / 上下内边距 / 与下方间距
 static const float DET_W = 340, DET_HEAD = 70, DET_MIN_H = 150;   // 卡牌详情窗：宽 / 头部高 / 最小高
 static const float MINI_W = 196, MINI_H = 32;                     // 最小化后的胶囊条
+static const float DOCK_SNAP = 16, TUCK_W = 6;                     // 贴边：松手时离左 / 右边缘多近算贴边 / 收起后露出的细条宽
+static const DWORD TUCK_DELAY = 400;                               // 贴边：鼠标离开多久后收起（毫秒）
 static const float SLOTS_W = PANEL_W, SLOTS_HEAD = CARD_HEAD, SLOTS_LINE = 24;   // 炸槽计数（信息卡）：每行高
 static const float ATK_W = COUNTER_W, ATK_H = COUNTER_H;          // 场攻（计数器）
 static const float FAT_W = COUNTER_W, FAT_H = COUNTER_H;          // 疲劳（计数器）
@@ -394,6 +396,7 @@ static_assert(OVP_COUNT <= BTN_OVMIN0 - BTN_OVW0 && OVP_COUNT <= BTN_OVRESET0 - 
               "overlay page button id ranges overlap: widen BTN_OVW0 / BTN_OVMIN0 / BTN_OVRESET0 / BTN_OVCAT0");
 static bool ov_pill(int id) { return id == OVP_ATK_MY || id == OVP_ATK_OPP || id == OVP_FAT_MY || id == OVP_FAT_OPP; }
 static bool ov_minimizable(int id) { return !ov_pill(id) && id != OVP_DRAFT; }   // 场攻 / 疲劳只有一行、选牌提示附在卡牌上，不需要最小化
+static bool ov_dockable(int id) { return id != OVP_DRAFT && id != OVP_DETAIL; }   // 选牌提示附在卡牌上、详情窗跟随点击处，不贴边
 
 // 点击区（设计坐标，窗口内）：打开卡牌详情（card 或天气系别 wx），或详情窗的按钮
 enum OvBtn { OVB_NONE = 0, OVB_CLOSE, OVB_BACK, OVB_MIN /* 最小化 */, OVB_RESTORE /* 还原 */, OVB_STAGE0 = 10 /* 多段开发分段：OVB_STAGE0 + 段号 */, OVB_STAGE_END = 18 };
@@ -408,6 +411,10 @@ struct OvWin {
     // 持久状态（相对游戏客户区的比例；<0 = 默认）
     float fx = -1, fy = -1;                  // 位置：手牌条为中心 x、上沿 y；牌库窗为左上角
     float fh = -1;                           // 牌库窗高度；<0 = 按内容（最多 FLOAT_MAX）
+    int dock = 0;                            // 贴边：-1 左、1 右、0 不贴边（拖到边缘松手时设置，拖离边缘清除）
+    // 贴边收起（运行时）：鼠标离开 TUCK_DELAY 后收成边缘的细条，鼠标移到细条上弹出
+    bool tucked = false;
+    DWORD away = 0;                          // 鼠标离开的时刻（0 = 在窗上）
     // 运行时
     float scroll = 0, content = 0, view = 0; // 设计坐标
     RECT rc{};                               // 屏幕矩形（设备像素）
@@ -1310,6 +1317,11 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
     OvLayout L;
     const float Wd = (G.right - G.left) / k, Hd = (G.bottom - G.top) / k;
     auto place = [&](int id, float x, float y, float w, float h) {
+        const OvWin& pw = g_ov[id];
+        if (pw.dock && ov_dockable(id)) {                     // 贴边：紧贴那一侧；收起时只留细条（高度不变）
+            if (pw.tucked) w = TUCK_W;
+            x = pw.dock < 0 ? 0 : Wd - w;
+        }
         x = std::max(0.f, std::min(x, Wd - w));
         y = std::max(0.f, std::min(y, Hd - h));
         L.rc[id] = {G.left + (LONG)lround(x * k), G.top + (LONG)lround(y * k),
@@ -1525,6 +1537,14 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
 }
 
 // ---- 每窗的离屏画布与上屏
+// 贴边收起后的细条：面板底色 + 中间一段强调色竖条（没有按钮 / 拖动区，鼠标移上来即弹出）
+static void ov_paint_tuck(Gdiplus::Graphics& g, OvWin& p, float W, float H) {
+    p.head = p.grip = p.sbar = p.thumb = Gdiplus::RectF();
+    p.clicks.clear();
+    fill_round(g, Gdiplus::RectF(0, 0, W, H), std::min(3.f, W / 2), ov::PANEL);
+    const float bh = std::min(80.f, std::max(16.f, H * 0.6f));
+    fill_round_grad(g, Gdiplus::RectF(W / 2 - 1.5f, (H - bh) / 2, 3, bh), 1.5f, ui::ACCENT2, ui::ACCENT);
+}
 static void ov_paint(int id) {
     OvWin& p = g_ov[id];
     int w = p.rc.right - p.rc.left, h = p.rc.bottom - p.rc.top;
@@ -1549,7 +1569,8 @@ static void ov_paint(int id) {
     gfx.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
     const float k = g_ov_k;
     gfx.ScaleTransform(k, k);
-    if (p.minimized) ov_paint_mini(gfx, id, p, w / k, h / k, g_ov_data);
+    if (p.tucked && p.dock) ov_paint_tuck(gfx, p, w / k, h / k);
+    else if (p.minimized) ov_paint_mini(gfx, id, p, w / k, h / k, g_ov_data);
     else if (id == OVP_HAND) ov_paint_hand(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_SLOTS) ov_paint_slots(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_ATK_MY || id == OVP_ATK_OPP) ov_paint_atk(gfx, id, p, w / k, h / k, g_ov_data);
@@ -1600,8 +1621,8 @@ static void ov_save() {
     }
     for (int i = 0; i < OVP_COUNT; ++i) {                        // 开关 / 最小化（“启用 最小化”，详情窗也保存）
         std::wstring key = std::wstring(OV_KEY[i]) + L"_state";
-        wchar_t buf[16];
-        swprintf(buf, 16, L"%d %d", g_ov[i].enabled ? 1 : 0, g_ov[i].minimized ? 1 : 0);
+        wchar_t buf[24];
+        swprintf(buf, 24, L"%d %d %d", g_ov[i].enabled ? 1 : 0, g_ov[i].minimized ? 1 : 0, g_ov[i].dock);
         WritePrivateProfileStringW(L"overlay", key.c_str(), buf, f.c_str());
     }
     WritePrivateProfileStringW(L"overlay", L"counter_exclude", g_cm_exclude.load() ? L"1" : L"0", f.c_str());
@@ -1624,8 +1645,10 @@ static void ov_load() {
         wchar_t buf[32] = {};
         std::wstring key = std::wstring(OV_KEY[i]) + L"_state";
         GetPrivateProfileStringW(L"overlay", key.c_str(), L"", buf, 32, f.c_str());
-        int e = 1, m = 0;
-        if (swscanf_s(buf, L"%d %d", &e, &m) == 2) { g_ov[i].enabled = e != 0; g_ov[i].minimized = m != 0; }
+        int e = 1, m = 0, dk = 0;
+        const int n = swscanf_s(buf, L"%d %d %d", &e, &m, &dk);
+        if (n >= 2) { g_ov[i].enabled = e != 0; g_ov[i].minimized = m != 0; }
+        g_ov[i].dock = n == 3 && ov_dockable(i) ? std::max(-1, std::min(1, dk)) : 0;   // 旧格式没有第三项：不贴边
     }
     g_cm_exclude.store(GetPrivateProfileIntW(L"overlay", L"counter_exclude", 1, f.c_str()) != 0);
     g_opp_intel.store(GetPrivateProfileIntW(L"overlay", L"opp_intel", 1, f.c_str()) != 0);
@@ -1679,6 +1702,42 @@ static bool ov_target(RECT& out) {
     return true;
 }
 
+// 贴边收起 / 弹出：每次 tick 按鼠标位置更新各贴边窗的 tucked（之后 ov_layout 按它给出细条或整窗）。
+// 收起时鼠标在细条上（向外放宽几像素，窗口模式下鼠标可能在游戏客户区外）即弹出；展开时鼠标离开整窗
+// （放宽几像素；从这个窗点开的详情窗也算在内）TUCK_DELAY 后收起。拖动 / 拖滚动条中不收起
+static bool g_ov_cur_fake = false;           // --overlay-test：用 g_ov_cur 代替真实鼠标位置
+static POINT g_ov_cur{};
+static void ov_dock_update() {
+    POINT c = g_ov_cur;
+    if (!g_ov_cur_fake) GetCursorPos(&c);
+    const DWORD now = GetTickCount();
+    const LONG pad = std::max(2L, lround(6 * g_ov_k));
+    for (int id = 0; id < OVP_COUNT; ++id) {
+        OvWin& p = g_ov[id];
+        if (!p.dock || !ov_dockable(id)) { p.tucked = false; p.away = 0; continue; }
+        if (g_ov_drag == id || g_ov_sdrag == id || !p.shown) { p.away = 0; continue; }
+        RECT r = p.rc;
+        InflateRect(&r, pad, p.tucked ? 0 : pad);
+        bool over = PtInRect(&r, c) != 0;
+        if (!over && !p.tucked && !g_ov_detail.empty() && g_ov_det_from == id && g_ov[OVP_DETAIL].shown)
+            over = PtInRect(&g_ov[OVP_DETAIL].rc, c) != 0;
+        if (over) { p.tucked = false; p.away = 0; }
+        else if (!p.tucked) {
+            if (!p.away) p.away = now ? now : 1;
+            else if (now - p.away >= ov::TUCK_DELAY) { p.tucked = true; p.away = 0; }
+        }
+    }
+}
+// 拖动松手：离左 / 右边缘 DOCK_SNAP 以内 = 贴到那一侧（先展开，鼠标离开后收起）；否则不贴边
+static void ov_dock_snap(int id) {
+    OvWin& p = g_ov[id];
+    p.tucked = false; p.away = 0;
+    if (!ov_dockable(id)) { p.dock = 0; return; }
+    const RECT& G = g_ov_game;
+    const float k = g_ov_k, x = (p.rc.left - G.left) / k, w = (p.rc.right - p.rc.left) / k, Wd = (G.right - G.left) / k;
+    p.dock = x <= ov::DOCK_SNAP ? -1 : Wd - (x + w) <= ov::DOCK_SNAP ? 1 : 0;
+}
+
 // 定时调用：redraw=true 时重新采集内容并重画；否则只在位置 / 尺寸变化时更新
 static void overlay_tick(bool redraw) {
     if (!g_ov[0].hwnd) return;
@@ -1694,6 +1753,7 @@ static void overlay_tick(bool redraw) {
     bool rescale = k != g_ov_k;
     g_ov_game = G;
     g_ov_k = k;
+    ov_dock_update();
     OvLayout L = ov_layout(G, k, g_ov_data);
     g_ov_hand_sw = L.hand_sw;
     for (int id = 0; id < OVP_COUNT; ++id) {
@@ -1787,6 +1847,7 @@ static bool ov_click(int id, Gdiplus::PointF q) {
 static void ov_reset(int id) {
     OvWin& p = g_ov[id];
     p.fx = p.fy = p.fh = -1; p.scroll = 0;
+    p.dock = 0; p.tucked = false; p.away = 0;
     ov_save();
     overlay_tick(false);
 }
