@@ -160,6 +160,12 @@ class World:
         cards = {}
         if st.get("turn", -1) >= 0:
             self.gs.props["CurrentTurnNumberInBattle"] = st["turn"]
+        # 开局时双方费用 / 费用槽为 0（游戏由开局数据设好；没设时原生读出 -100）。只在从开局建局时有效：
+        # 研究记录与对局记录的起点都是调度前的第一条局面，之后第一个回合开始把行动方的费用槽加到 1
+        if st.get("turn", 99) <= 1:
+            for side in (1, 2):
+                for f in ("slot", "kredit"):
+                    self.vm.call(self.gs, "setKreditSlotBySide" if f == "slot" else "setKreditBySide", side, 0, 0, 0, 0)
         todo = []
         for side_idx, side in ((0, 1), (1, 2)):
             for zone, locs in ZONE_LOC.items():

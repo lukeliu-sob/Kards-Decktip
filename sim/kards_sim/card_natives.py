@@ -353,7 +353,8 @@ N.reg("kardsGameState.setKreditSlotBySide")(_side_set("slot"))
 N.reg("kardsGameState.GetClientSide")(lambda vm, o, p: _ret_first_out(p, _gs(o).get("_client_side", 0)))
 N.reg("kardsGameState.GetOpponentSide")(lambda vm, o, p: _ret_first_out(p, _gs(o).get("_opponent_side", 0)))
 N.reg("kardsGameState.GetPlayingSide")(lambda vm, o, p: _ret_first_out(p, _gs(o).get("_playing_side", 0)))
-N.reg("kardsGameState.getMaxPossibleKredits")(lambda vm, o, p: _ret_first_out(p, _gs(o).get("_max_kredits", 12)))
+# 反汇编（2026-11-26）：返回 GameState +0x338，类默认对象里是 24（回合开始自然增长到 BP_Logic_C.MaxKreditsConst = 12 为止，效果最多到 24）
+N.reg("kardsGameState.getMaxPossibleKredits")(lambda vm, o, p: _ret_first_out(p, _gs(o).get("_max_kredits", 24)))
 N.reg("kardsGameState.GetEncryptionKey")(lambda vm, o, p: _ret_first_out(p, 0))
 N.reg("kardsGameState.setEncryptionKey")(lambda vm, o, p: None)
 

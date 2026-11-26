@@ -166,6 +166,24 @@ M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝�
     （`obj(Default__X_C).F()`），漏掉了 `DeckAndCollectionUtilityFunctions_C` 等 15 个蓝图函数库，现已补上（多 39 个类）。
   - **2026-11-26 五局整局零分歧**（随机流全程一致）。2026-11-19 的研究记录 header 里没有会话数据与服务器配置，用的是 2026-11-26 登录状态下的导出
     （同一游戏版本：两份导出的 9067 个函数解码后逐条相同、类默认值相同）；之后录的研究记录 header 自带对局当时的两份数据。
+- **费用（2026-11-26，研究记录重放加了费用比对后发现）**：① 开局双方费用 / 费用槽要先设成 0（游戏由开局数据设，没设时原生读出 -100），
+  否则一直少 1；② 出牌扣费在 `BP_CardFunctions_C.PayCardCost`，先判 `ErrorText` 为空文本才扣——模拟器的 `EqualEqual_TextText` 原来恒为假，
+  出牌从不扣费；③ `kardsGameState.getMaxPossibleKredits` 返回 GameState +0x338，类默认值 24（回合开始自然增长到 `MaxKreditsConst` 12 为止，
+  效果最多到 24），原来按 12。`Replayer.diff_kredits` 用我方子动作的 `ChangeKredits.newKredits` 比对，五局全部一致。
+- **客户端只维护自己的单位**：`BP_Logic_C.DoOnStartOfTurn` 只给 `IsOwnedByClientSide` 的单位重置攻击 / 行动次数，对方单位的次数在本地客户端不准
+  （以服务器动作为准）；对方的连续开发（英国太平洋舰队第二次）也不在本地建待选（`IsSideActive` 只对本地方为真）。
+- **待选队列**：界面层提交选牌时 `resolveSelectCardToDrawPendingQueue` 移除队首（本地执行路径没有这步，重放在选牌动作后补上，只在队首正是这张来源卡时）。
+
+### 1.8 自我对局接口（M3 基础，2026-11-26，`sim/kards_sim/game.py`）
+
+`Game(prog, 左方卡组, 右方卡组, seed)`：每方总部 + 39 张，牌库按 seed 洗，先手起手 4 张、后手 5 张，不调度。`legal_actions()` 全部用游戏的判断函数：
+出牌 `BP_Logic_C.CanPlayCardFromHand`，要选目标的牌（`selectTargetOnPlayedFromHand`，418 张）用 `cardsCheckFunctions_C.CanSelectAsTarget`，
+攻击 `cardsCheckFunctions_C.CanAttack`，移动按 `CanCardDoAnything` 的条件；待选（开发 / 预报选牌、选手牌目标）时只给对应的选择。
+判断函数以 `Logic.mySide` 为视角，执行时也把本地客户端（`SetupSidesInBattle` + `mySide`）切到行动方，相当于双方各用自己的客户端。
+`step(动作)` 执行（回合结束自动开始下一回合），返回胜方。`game.legal_for(重放对象, side)` 对研究记录 / 对局记录的重放也能枚举。
+
+校验：`sim/tools/legal_check.py` 在五局研究记录上检查本地玩家的 154 条真实动作全部在当时的合法动作里（指令牌与移动的位置号不比：
+指令的位置号是弃牌堆位置，移动的位置号客户端不受前线张数限制）。随机对随机能下完整局（约 30 秒一局，还没优化）。
 
 ## 2. 路线
 
@@ -246,7 +264,7 @@ sim/
 | M0 调研 | 卡牌字节码的接口统计；核心类是否在蓝图里；确定性证据 | 定下路线 | **已完成**（第 1、2 节） |
 | M1 导出与白板规则 | 核心类导出（`--dump-sim-data`，已完成）；研究记录 `--diag-sim-trace`（已完成）；`sim/` 虚拟机（已能执行随机流相关字节码）；原生函数（`BaseCardObject` / `kardsGameState` 主要部分已按反汇编实现，见 1.6 节）；重放框架（`sim/kards_sim/replay.py`，五局研究记录整局零分歧，见 1.7 节） | 只涉及白板单位攻防的回合 100% 复现 | 进行中 |
 | M2 卡牌效果 | 原生函数表补齐到覆盖目标卡池 | 覆盖范围内回合级一致率 ≥ 95% | 待办 |
-| M3 基线智能体 | 随机、贪心，以及“采样对方手牌（确定化）+ MCTS” | 贪心对随机胜率 > 90%，MCTS 稳定胜过贪心 | 待办 |
+| M3 基线智能体 | 随机、贪心，以及“采样对方手牌（确定化）+ MCTS”；自我对局接口 `game.py` 已有（1.8 节） | 贪心对随机胜率 > 90%，MCTS 稳定胜过贪心 | 进行中 |
 | M4 学习 | 策略 / 价值网络；对局记录行为克隆热启动，再自我对局 | 在真实记录上预测胜负明显好于统计基线 | 待办 |
 
 起步卡池建议用竞技场卡池（`data/draft_pool.json`）：范围固定、名单现成；第一个落地用途可以是用模拟对局评估卡牌强度，与现在的人工评分对照。

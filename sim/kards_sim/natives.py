@@ -456,9 +456,21 @@ def _s2f(vm, o, p):
     except ValueError:
         return _ret(p, 0.0)
 
-@N.reg("KismetTextLibrary.Format", "KismetTextLibrary.TextIsEmpty", "KismetTextLibrary.EqualEqual_TextText")
+@N.reg("KismetTextLibrary.Format")
 def _text_misc(vm, o, p):
-    return _ret(p, "")
+    return _ret(p, "")                    # 界面文字，规则里只拿来判空 / 比较
+
+
+@N.reg("KismetTextLibrary.TextIsEmpty")
+def _text_empty(vm, o, p): return _ret(p, not (_args(p)[0] or ""))
+
+
+@N.reg("KismetTextLibrary.EqualEqual_TextText")
+def _text_eq(vm, o, p): a = _args(p); return _ret(p, str(a[0] or "") == str(a[1] or ""))
+
+
+@N.reg("KismetTextLibrary.NotEqual_TextText")
+def _text_ne(vm, o, p): a = _args(p); return _ret(p, str(a[0] or "") != str(a[1] or ""))
 
 # ---------------------------------------------------------------- 系统
 @N.reg("KismetSystemLibrary.IsValid", "KismetSystemLibrary.IsValidClass")

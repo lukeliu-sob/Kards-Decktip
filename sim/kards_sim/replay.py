@@ -80,6 +80,12 @@ class ReplayBase:
             self.vm.call(self.om, recv, data, [], *tail)
             fn = recv
         self.vm.run_latent()
+        if name == "XActionCardToDrawSelected":
+            # 界面层提交选择时 resolveSelectCardToDrawPendingQueue 把队首移除（其余是给下一个待选准备界面）；本地执行路径没有这步
+            q = self.om.props.get("SelectCardToDrawPendingQueue")
+            src = next((d.get("Text") for d in data if d.get("Name") in ("0", "cardTriggeringDraw")), None)
+            if q and any(v.get("Name") == "cardBeingPlayed" and str(v.get("Value")) == str(src) for v in q[0].get("Values") or []):
+                q.pop(0)
         return name, fn
 
     def player_hand_target(self, data):
@@ -95,6 +101,8 @@ class ReplayBase:
         def out(r):
             return next(iter(r[1].values()), None)
 
+        # 这次选择消耗掉当前的待选；补触发的部署（HandleExtraPlayTriggersAfterSelectHandCard）会再加一条新的
+        om.props["pendingCardsSelectingHandTargets"] = []
         self.vm.call(om, "CreateAction_HandTargetSelected_Start", src, tgt)
         card = out(self.vm.call(logic, "GetCardFromID", src))
         self.vm.call(card, "OnHandTargetSelected", tgt, src)
@@ -240,7 +248,24 @@ class Replayer(ReplayBase):
                 break
             if x["ev"] == "state":
                 st = x
-        return name, fn, st, (self.diff_state(st, self.choice_previews(a)) if st else []), 0
+        return name, fn, st, (self.diff_state(st, self.choice_previews(a)) if st else []) + self.diff_kredits(a), 0
+
+    def diff_kredits(self, a):
+        """我方动作的子动作里每方最后一条 ZActionChangeKredits 的 newKredits 对模拟器的费用（研究记录的局面里没有费用）"""
+        last = {}
+        for name, kvs in a.get("subs") or []:
+            if name == "ZActionChangeKredits":
+                d = {k: (t if t else v) for k, v, t in kvs}
+                last[d.get("side")] = d.get("newKredits")
+        out = []
+        for lr, want in last.items():
+            side = 1 if lr == "left" else 2 if lr == "right" else None
+            if side is None:
+                continue
+            got = self.vm.call(self.w.gs, "getKreditBySide", side)[1].get("outputKredit")
+            if got != want:
+                out.append(("kredits", lr, want, got))
+        return out
 
     @staticmethod
     def choice_previews(a):

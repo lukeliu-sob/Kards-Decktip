@@ -37,6 +37,7 @@ class RecordReplayer(ReplayBase):
         self.opp_in_hand = list(opp_in_hand)
         self.extra_draws = []
         self.error = None
+        self._last_options = {}
         self.R = R = Record(path) if isinstance(path, str) else path
         self.my_si = 0 if R.local_side == "left" else 1
         self.side_enum = {"me": 1 if R.local_side == "left" else 2}
@@ -248,7 +249,9 @@ class RecordReplayer(ReplayBase):
             for v in item.get("Values") or []:
                 if v.get("Name") == "spawnCards" and v.get("Text"):
                     return v["Text"].split(";")[0]
-        return None
+        # 队列里没有：对方的连续开发（如英国太平洋舰队的第二次）本地客户端不建待选（IsSideActive 只对本地方为真），
+        # 结果由服务器动作给出。选中的牌我方看不到，用这张来源卡上一次的候选补一个合法的牌名
+        return self._last_options.get(a.get("id"))
 
     # ---------------------------------------------------------------- 重放
     def run(self, on_state=None):
@@ -286,6 +289,10 @@ class RecordReplayer(ReplayBase):
                     self._place_opp(opp_named, normal)
                 if a.get("side") == "opp" and a.get("act") == "play":
                     self._ensure_opp_in_hand(a["id"], pos)
+                for item in self.om.props.get("SelectCardToDrawPendingQueue") or []:
+                    vals = {v.get("Name"): v for v in item.get("Values") or []}
+                    if "spawnCards" in vals and vals["spawnCards"].get("Text"):
+                        self._last_options[vals.get("cardBeingPlayed", {}).get("Value")] = vals["spawnCards"]["Text"].split(";")[0]
                 chosen = self._opp_choice(pos, a) if a.get("side") == "opp" and a.get("act") == "choose" else None
                 raw = R.to_raw(a, chosen)
                 if raw is None or any(x[2] is None and x[0] != "playerID" for x in raw["data"]):

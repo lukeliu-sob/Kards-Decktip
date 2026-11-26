@@ -175,5 +175,57 @@ class RecordReplayTest(unittest.TestCase):
             self.skipTest("no match records")
 
 
+@unittest.skipUnless(os.path.exists(DATA), "no sim_data.json")
+class GameTest(unittest.TestCase):
+    """自我对局接口：研究记录里本地玩家的每条动作都在当时的合法动作里；随机对随机能下完一局"""
+
+    def test_real_actions_are_legal(self):
+        path = TRACES["1346295327"]
+        if not os.path.exists(path):
+            self.skipTest("no research trace")
+        sys.path.insert(0, os.path.join(ROOT, "sim", "tools"))
+        import legal_check
+        from kards_sim.game import legal_for
+        from kards_sim.replay import Replayer
+        r = Replayer(prog(), path)
+        r.vm.strict = False
+        n = 0
+        for i, e in enumerate(r.ev):
+            if e["ev"] != "action" or i < r.start or e["a"]["type"] == "XStartOfGame":
+                continue
+            a = e["a"]
+            name = a["type"] if len(a["type"]) > 3 else r.full_name(a["type"])
+            if a.get("aid") == -1 and legal_check.KEYS.get(name) is not None:
+                units = {str(c) for c, o in r.sim_cards().items() if o.props.get("Type") in (3, 4, 5, 6, 7, 8, 9, 10)}
+                side = legal_check.side_of(r, a, name)
+                legal = {legal_check.key(x["type"], x["data"], units) for x in legal_for(r, side)}
+                self.assertIn(legal_check.key(name, a["data"], units), legal, "action #%d" % a["idx"])
+                n += 1
+            r.step(i)
+        self.assertGreater(n, 20)
+
+    def test_random_game_finishes(self):
+        import json
+        import random
+        from kards_sim.game import Game
+        path = TRACES["1346295327"]
+        if not os.path.exists(path):
+            self.skipTest("no research trace")
+        with open(path, encoding="utf-8") as fp:
+            st = next(e for e in map(json.loads, fp) if e["ev"] == "state")
+        decks = [[c["n"] for c in st["zones"][si][2]] + [c["n"] for c in st["zones"][si][0]] + [c["n"] for c in st["deck_l" if si == 0 else "deck_r"]]
+                 for si in (0, 1)]
+        g = Game(prog(), decks[0], decks[1], seed=12345)
+        rnd = random.Random(1)
+        w = 0
+        for _ in range(600):
+            acts = g.legal_actions()
+            a = rnd.choice(acts[1:]) if len(acts) > 1 and rnd.random() < 0.85 else acts[0]
+            w = g.step(a)
+            if w:
+                break
+        self.assertIn(w, (1, 2))
+
+
 if __name__ == "__main__":
     unittest.main()
