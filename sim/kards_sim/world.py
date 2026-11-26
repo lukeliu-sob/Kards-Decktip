@@ -24,6 +24,21 @@ UNIX_EPOCH_TICKS = 621355968000000000      # FDateTime：0001-01-01 起的 100ns
 ZONE_LOC = {0: (3, 4), 1: (1, 2), 2: (5, 6), 3: (8, 8), 4: (7, 7)}   # (left, right)
 
 
+def prog_memo(prog, *extra):
+    """copy.deepcopy 的 memo：导出数据（类、函数、签名）与原生函数表是只读的，深拷贝对局时共用，不复制"""
+    from .natives import N as _N
+    memo = {id(prog): prog, id(_N): _N}
+    for x in extra:
+        memo[id(x)] = x
+    for c in prog.classes.values():
+        memo[id(c)] = c
+        for f in c.funcs.values():
+            memo[id(f)] = f
+    for f in prog.native_sigs.values():
+        memo[id(f)] = f
+    return memo
+
+
 class World:
     def __init__(self, prog, match_id, local_side, player_ids=(1, 2)):
         self.vm = vm = VM(prog, N)

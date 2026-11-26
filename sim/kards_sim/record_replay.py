@@ -21,11 +21,12 @@
 比对（diff_visible）：每条 state 事件（回合开始的可见局面）对模拟器：双方总部 / 前线的 id、卡名、位置号、攻防，
 我方手牌，各区张数。
 """
+import copy
 from collections import Counter
 
 from .record import Record, code_of
 from .replay import ReplayBase, LOC_ZONE
-from .world import World
+from .world import World, prog_memo
 
 ZONES = ("hand", "deck", "hq", "discard", "frontline")
 
@@ -44,8 +45,9 @@ class RecordReplayer(ReplayBase):
         self.side_enum["opp"] = 3 - self.side_enum["me"]
         self.w = World(prog, R.match_id, self.side_enum["me"])
         self.vm = self.w.vm
-        self.w.set_session(session or prog.session, R.head.get("start_unix_ms", 0))
-        self.w.set_server_config(server_config or prog.server_config)
+        # 卡池轮换计划与服务器配置：参数 > 记录 header（B-082 起自带对局当时的）> 导出
+        self.w.set_session(session or R.head.get("session") or prog.session, R.head.get("start_unix_ms", 0))
+        self.w.set_server_config(server_config or R.head.get("server_config") or prog.server_config)
         self.repairs, self.gaps = [], []
         self.names = self._collect_names()
         first = self._first_state()
@@ -236,8 +238,54 @@ class RecordReplayer(ReplayBase):
         x.props["locationNumber"], y.props["locationNumber"] = y.props.get("locationNumber", 0), deck.index(yid)
         self.repairs.append((cid, yid))
 
+    def _opp_created(self, pos, a):
+        """对方这条动作公开生成的牌（move created，天气牌选中后直接进弃牌堆等）：同一时刻的 move，可能排在同一时刻的
+        下一条动作（如回合结束）之后。返回 move 事件或 None"""
+        t = a.get("t", 0)
+        for e in self.R.ev[pos + 1:pos + 16]:
+            if e.get("t", t) - t > 0.3:
+                break
+            if e["type"] == "action" and e.get("act") not in ("turn_end", "turn_start"):
+                break
+            if e["type"] == "move" and e.get("side") == "opp" and e.get("action") == "created" and e.get("card"):
+                return e
+        return None
+
+    def _choose_one_index(self, pos, a):
+        """对方打出抉择牌（chooseOneCards，如“德意志帝国研发”）：记录里没有选了第几项。选中项生成的牌多半公开
+        （move created / reveal），就在局面的深拷贝上逐项试，取生成的牌与记录一致的那项；推断不了返回 None（按 0）"""
+        c = self.vm.prog.classes.get((a.get("card") or "") + "_C")
+        n = len((c.defaults.get("chooseOneCards") or []) if c else [])
+        if n < 2:
+            return None
+        t = a.get("t", 0)
+        want = set()
+        for e in self.R.ev[pos + 1:pos + 16]:
+            if e.get("t", t) - t > 0.3 or (e["type"] == "action" and e.get("act") not in ("turn_end", "turn_start")):
+                break
+            if e["type"] == "move" and e.get("side") == "opp" and e.get("action") == "created" and e.get("card"):
+                want.add(e["card"])
+        if not want:
+            return None
+        before = set(self.sim_cards())
+        memo = prog_memo(self.vm.prog, self.R)
+        for k in range(n):
+            trial = copy.deepcopy(self, memo)
+            try:
+                trial.apply(self.R.to_raw(dict(a, choice=k)))
+            except Exception:                    # noqa: BLE001
+                continue
+            got = {o.props.get("Name") for cid, o in trial.sim_cards().items() if cid not in before}
+            if want <= got:
+                return k
+        return None
+
     def _opp_choice(self, pos, a):
-        """对方开发选中的牌：opp_generated 给的生成牌 id 之后露面时的卡名；否则模拟器候选的第一张"""
+        """对方开发选中的牌：这条动作里公开生成的牌（move created，如天气牌选中后直接进弃牌堆）；opp_generated 给的生成牌 id
+        之后露面时的卡名；否则模拟器候选的第一张"""
+        mv = self._opp_created(pos, a)
+        if mv is not None:
+            return mv["card"]
         for e in self.R.ev[pos:pos + 8]:
             if e["type"] == "opp_generated" and abs(e.get("t", 0) - a.get("t", 0)) < 0.5:
                 n = e.get("card") or self.names.get(e.get("id"))
@@ -268,6 +316,7 @@ class RecordReplayer(ReplayBase):
                     continue
                 started = True
                 draws, opp_full, opp_named, opp_delta = [], [], [], 0
+                opp_effect = False
                 for f in R.ev[pos + 1:]:
                     if f["type"] == "action" and f.get("idx") not in done:
                         break
@@ -294,12 +343,20 @@ class RecordReplayer(ReplayBase):
                     if "spawnCards" in vals and vals["spawnCards"].get("Text"):
                         self._last_options[vals.get("cardBeingPlayed", {}).get("Value")] = vals["spawnCards"]["Text"].split(";")[0]
                 chosen = self._opp_choice(pos, a) if a.get("side") == "opp" and a.get("act") == "choose" else None
-                raw = R.to_raw(a, chosen)
+                if a.get("side") == "opp" and a.get("act") == "choose":
+                    mv = self._opp_created(pos, a)
+                    opp_effect = mv is not None and mv.get("to") == "discard"
+                if a.get("side") == "opp" and a.get("act") == "play":
+                    k = self._choose_one_index(pos, a)
+                    if k is not None:
+                        a = dict(a, choice=k)
+                raw = R.to_raw(a, chosen, opp_effect)
                 if raw is None or any(x[2] is None and x[0] != "playerID" for x in raw["data"]):
                     self.gaps.append((idx, a.get("act"), a.get("side")))
                     continue
                 self.vm.step_limit = self.vm.steps + 2_000_000
                 before = self._opp_hand_ids()
+                before_loc = {cid: o.props.get("Location") for cid, o in self.sim_cards().items()} if opp_full else {}
                 try:
                     self.apply(raw)
                 except Exception as ex:                 # noqa: BLE001  执行出错（多半是动作引用的牌模拟器里没有）：报出来，停在这里
@@ -310,6 +367,8 @@ class RecordReplayer(ReplayBase):
                                   {r: (sim[r].props.get("Name"), sim[r].props.get("Location")) if r in sim else None for r in refs})
                     break
                 self.last_idx = idx
+                if opp_full:
+                    self._fix_opp_burn(opp_full, before_loc)
                 self._check_opp_deck(pos, done, before, idx)
                 if a.get("act") == "play":
                     d = self._check_played_stats(pos, done, a)
@@ -354,6 +413,26 @@ class RecordReplayer(ReplayBase):
             if ba is not None and (c.props.get("maxAttack"), c.props.get("maxDefense")) not in ((ba, bd), (0, 0)):
                 buffed.append(cid)
         return [(a.get("side"), "played", a["id"], a.get("card"), "stats", (mv["atk"], mv["def"]), got, buffed)]
+
+    def _fix_opp_burn(self, burned, before_loc):
+        """对方手牌已满、抽到的牌直接进弃牌堆（记录的 discard_from_deck 给出是哪张）。一条动作里抽几张时，烧的是第几张
+        记录看不出来（run 只把它挪到牌库顶），模拟器可能烧了另一张：动作之后把模拟器这条动作里从牌库进弃牌堆、
+        记录里没烧的那张与记录烧的那张对调位置（两张都没公开过，对调不影响可见信息）"""
+        deck_loc = 1 if self.side_enum["opp"] == 1 else 2
+        sim = self.sim_cards()
+        wrong = [cid for cid, o in sim.items() if before_loc.get(cid) == deck_loc and o.props.get("Location") == 8
+                 and cid not in burned and o.props.get("side") == self.side_enum["opp"]]
+        for y in burned:
+            oy = sim.get(y)
+            if oy is None or oy.props.get("Location") == 8 or not wrong:
+                continue
+            x = wrong.pop(0)
+            ox = sim[x]
+            for k in ("Location", "locationNumber"):
+                ox.props[k], oy.props[k] = oy.props.get(k), ox.props.get(k)
+            key = self._deck_key("opp")
+            self.w.gs.props[key] = [x if d == y else d for d in self.w.gs.props.get(key) or []]
+            self.repairs.append(("burn", y, x))
 
     def _opp_hand_ids(self):
         hand_loc = 3 if self.side_enum["opp"] == 1 else 4
@@ -429,6 +508,15 @@ def _swap_candidates(diffs):
     """第一处分歧里“同一方同一牌区：记录有 X 模拟器没有 / 模拟器多了 Y”的 (X, Y) 对"""
     miss, extra = {}, {}
     pairs = []
+    # 同一方场上有两张以上攻防不对：随机分配（如“暴雨”把 6 点防御随机分给友方目标）的候选顺序跟着建卡顺序，两两对调试
+    stat = {}
+    for d in diffs:
+        if d[1] in ("hq", "frontline") and len(d) == 7 and d[4] in ("atk", "def"):
+            stat.setdefault(d[0], [])
+            if d[2] not in stat[d[0]]:
+                stat[d[0]].append(d[2])
+    for ids in stat.values():
+        pairs += [(ids[i], ids[j]) for i in range(len(ids)) for j in range(i + 1, len(ids))]
     for d in diffs:
         who, z = d[0], d[1]
         if z == "played":

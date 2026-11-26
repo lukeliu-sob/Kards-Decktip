@@ -7,9 +7,11 @@
 - 关键字（getHasGuard 等）= 卡面布尔字段，或 receivedAbilitiesFromCards[关键字] 里给予者数 > 0。
 """
 import json
+import math
+import re
 
 from .natives import N, _ret, _args
-from .vm import UObj
+from .vm import UObj, vcopy
 
 # ETypeEnum：1 location 2 order 3 tank 4 fighter 5 bomber 6 infantry 7 artillery 8 antiair 9 antitank 10 tankdestroyer 11 gotcha
 UNIT_TYPES = {3, 4, 5, 6, 7, 8, 9, 10}
@@ -142,6 +144,21 @@ for _n, _k, _f in [("getHasGuard", "guard", "hasGuard"), ("getHasBlitz", "blitz"
 def _hca(vm, o, p):
     rec = (_card(o).get("receivedAbilitiesFromCards") or {}).get(_args(p)[0])
     return _ret_first_out(p, bool(rec and len(rec.get("CardsGivingAbility") or []) > 0))
+
+
+def _has_ability(o, key):
+    rec = (_card(o).get("receivedAbilitiesFromCards") or {}).get(key)
+    return bool(rec and len(rec.get("CardsGivingAbility") or []) > 0)
+
+
+# 反汇编（2026-11-26）：customName1 里有这个属性，或别的卡给予了同名能力（HasCustomAbility）
+_reg_bool("HasCantAttack", lambda vm, o, p: custom_has(o, "cantAttack") or _has_ability(o, "cantAttack"))
+_reg_bool("HasCantAttackType", lambda vm, o, p: custom_has(o, "cantAttack:" + str(_args(p)[0] or ""))
+          or _has_ability(o, "cantAttack:" + str(_args(p)[0] or "")))
+_reg_bool("HasCantBeAttackedBy", lambda vm, o, p: custom_has(o, "cantBeAttackedBy:" + str(_args(p)[0] or ""))
+          or _has_ability(o, "cantBeAttackedBy:" + str(_args(p)[0] or "")))
+_reg_bool("HasIntel", lambda vm, o, p: (_card(o).get("cipher") or 0) > 0)
+_reg_bool("HasCampaignUpgrade", lambda vm, o, p: _args(p)[0] in (_card(o).get("activeUpgrades") or []))
 
 
 @N.reg("BaseCardObject.HasCustomAbilityFromCard")
@@ -997,3 +1014,291 @@ def _sort_by_name(vm, o, p):
     arr = list(p[ks[0]] or [])
     arr.sort(key=lambda c: str(c.props.get("Name") if isinstance(c, UObj) else "").lower())
     p[ks[0]] = arr
+
+
+# ---------------------------------------------------------------- 2026-11-26 补齐（B-054 M2，反汇编见 docs/SIMULATOR.md 1.6 节）
+def _tagname(t):
+    return str(t.get("TagName") if isinstance(t, dict) else t or "None")
+
+
+@N.reg("FunctionLibrary.SortCardsByLocationNumber")
+def _sort_locnum(vm, o, p):
+    # 原地排序（Algo::Sort，按 locationNumber 升序；小数组是插入排序，等价于稳定排序）
+    ks = list(p)
+    arr = list(p[ks[0]] or [])
+    arr.sort(key=lambda c: c.props.get("locationNumber", 0) if isinstance(c, UObj) else 0)
+    p[ks[0]] = arr
+
+
+@N.reg("FunctionLibrary.GetFactionEnum")
+def _faction_enum(vm, o, p):
+    # UEnum::GetValueByName（不区分大小写，可带 EFactionEnum:: 前缀）；没有这个名字时为 0
+    nm = str(_args(p)[0] or "").split("::")[-1].lower()
+    for v, it in (vm.prog.enums.get("EFactionEnum") or {}).items():
+        if it.lower() == nm:
+            return _ret(p, v)
+    return _ret(p, 0)
+
+
+def _static_field(field, dflt=0):
+    def run(vm, o, p):
+        c = static_card(vm, _args(p)[0])
+        return _ret_first_out(p, c.props.get(field, dflt) if c else dflt)
+    return run
+
+
+for _fn, _fd in [("GetStaticCardSet", "cardSet"), ("GetStaticFaction", "faction"), ("GetStaticType", "Type"), ("GetStaticRarity", "rarity"),
+                 ("GetStaticAttack", "attack"), ("GetStaticDefense", "defense"), ("GetStaticExileFaction", "exileNation"),
+                 ("GetStaticCipher", "cipher"), ("GetStaticOperationCost", "operationCost"), ("GetStaticHeavyArmor", "heavyArmor"),
+                 ("GetStaticHasGuard", "hasGuard"), ("GetStaticHasBlitz", "hasBlitz"), ("GetStaticHasAmbush", "hasAmbush"),
+                 ("GetStaticHasAlpine", "hasAlpine"), ("GetStaticHasFury", "hasFury"), ("GetStaticHasSmokescreen", "hasSmokescreen"),
+                 ("GetStaticHasMobilize", "hasMobilize")]:
+    N.reg("FunctionLibrary." + _fn)(_static_field(_fd, False if _fd.startswith("has") else 0))
+
+
+@N.reg("FunctionLibrary.StaticCardExists")
+def _static_exists(vm, o, p):
+    return _ret(p, static_card(vm, _args(p)[0]) is not None)
+
+
+@N.reg("FunctionLibrary.HasSubstring")
+def _has_sub(vm, o, p):
+    a = _args(p)
+    s, sub = str(a[0] or ""), str(a[1] or "")
+    cs = len(a) > 2 and a[2] == 0                 # ESearchCase::CaseSensitive = 0
+    return _ret(p, (sub in s) if cs else (sub.lower() in s.lower()))
+
+
+@N.reg("BaseCardObject.CopyData")
+def _copy_data(vm, o, p):
+    # 反汇编：除对象本身外几乎全部字段（含加密的攻防 / 费用、效果列表、customJson、CardID、牌区）逐项拷到 toCard
+    dst = _args(p)[0]
+    if not isinstance(dst, UObj) or not isinstance(o, UObj):
+        return None
+    for k, v in o.props.items():
+        if k in ("UberGraphFrame",):
+            continue
+        if k in dst.props or k.startswith("_"):
+            dst.props[k] = vcopy(v)
+    return None
+
+
+# 阵营效果（GameState.GetSideEffectHolderBySide 给出的持有者；只有 C6N 彩云用到 sideeffect.blockgotcha）：
+# 效果数组 +0x5d0（{tag, instigator, type, count, id}），标签集合 +0x5e0
+@N.reg("BaseCardObject.ApplyGameplayEffect")
+def _apply_effect(vm, o, p):
+    e = _args(p)[0] if p else None
+    if not isinstance(e, dict) or not isinstance(o, UObj):
+        return None
+    tag = _tagname(next((v for k, v in e.items() if "tag" in k.lower()), None))
+    if tag == "None":
+        return None
+    vals = list(e.values())
+    if len(vals) > 3 and vals[2] == 2 and (vals[3] or 0) <= 0:
+        return None
+    fx = o.props.setdefault("_effects", [])
+    o.props["_effect_next"] = o.props.get("_effect_next", 0) + 1
+    fx.append(dict(e, _tag=tag))
+    o.props.setdefault("_effect_tags", set()).add(tag)
+    return None
+
+
+@N.reg("BaseCardObject.DoesEffectTagExist")
+def _effect_exists(vm, o, p):
+    tag = _tagname(_args(p)[0])
+    return _ret(p, isinstance(o, UObj) and tag in (o.props.get("_effect_tags") or set()))
+
+
+@N.reg("BaseCardObject.RemoveGameplayEffectByInstigator")
+def _remove_effect(vm, o, p):
+    a = _args(p)
+    tag, inst = _tagname(a[0]), a[1]
+    if inst is None or not isinstance(o, UObj):
+        return None
+    fx = [e for e in o.props.get("_effects") or [] if not (e.get("_tag") == tag and e.get("InstigatorCard") is inst)]
+    o.props["_effects"] = fx
+    o.props["_effect_tags"] = {e["_tag"] for e in fx}
+    return None
+
+
+# ---------------------------------------------------------------- GameplayTag 库（标签是 {TagName}；容器是 {GameplayTags: [...]}）
+def _tag_list(c):
+    if isinstance(c, dict):
+        c = c.get("GameplayTags", [])
+    return [_tagname(x) for x in c or []]
+
+
+def _tag_matches(a, b, exact=False):
+    a, b = a.lower(), b.lower()
+    return a == b or (not exact and a.startswith(b + "."))
+
+
+@N.reg("BlueprintGameplayTagLibrary.MakeGameplayTagContainerFromArray")
+def _tag_cont(vm, o, p):
+    return _ret(p, {"GameplayTags": [{"TagName": t} for t in _tag_list(_args(p)[0])], "ParentTags": []})
+
+
+@N.reg("BlueprintGameplayTagLibrary.HasAnyTags")
+def _tag_any(vm, o, p):
+    # UE：TagContainer.HasAny(OtherContainer) / HasAnyExact；容器里的标签匹配另一个容器标签的父标签也算
+    a = _args(p)
+    have, want, exact = _tag_list(a[0]), _tag_list(a[1]), bool(a[2]) if len(a) > 2 else False
+    return _ret(p, any(_tag_matches(h, w, exact) for h in have for w in want))
+
+
+@N.reg("BlueprintGameplayTagLibrary.MatchesTag")
+def _tag_match(vm, o, p):
+    a = _args(p)
+    return _ret(p, _tag_matches(_tagname(a[0]), _tagname(a[1]), bool(a[2]) if len(a) > 2 else False))
+
+
+@N.reg("BlueprintGameplayTagLibrary.IsGameplayTagValid")
+def _tag_valid(vm, o, p):
+    return _ret(p, _tagname(_args(p)[0]) not in ("None", ""))
+
+
+@N.reg("BlueprintGameplayTagLibrary.GetTagName")
+def _tag_name(vm, o, p):
+    return _ret(p, _tagname(_args(p)[0]))
+
+
+@N.reg("BlueprintGameplayTagLibrary.RemoveGameplayTag")
+def _tag_remove(vm, o, p):
+    ks = list(p)
+    c = p[ks[0]] if isinstance(p[ks[0]], dict) else {"GameplayTags": list(p[ks[0]] or [])}
+    t = _tagname(p[ks[1]]).lower()
+    before = c.get("GameplayTags") or []
+    after = [x for x in before if _tagname(x).lower() != t]
+    p[ks[0]] = dict(c, GameplayTags=after)
+    return _ret(p, len(after) != len(before))
+
+
+@N.reg("BlueprintGameplayTagLibrary.AddGameplayTag")
+def _tag_add(vm, o, p):
+    ks = list(p)
+    c = p[ks[0]] if isinstance(p[ks[0]], dict) else {"GameplayTags": list(p[ks[0]] or [])}
+    t = p[ks[1]]
+    tags = list(c.get("GameplayTags") or [])
+    if _tagname(t).lower() not in {_tagname(x).lower() for x in tags}:
+        tags.append(t if isinstance(t, dict) else {"TagName": t})
+    p[ks[0]] = dict(c, GameplayTags=tags)
+
+
+# ---------------------------------------------------------------- 引擎通用库的零散函数
+@N.reg("KismetNodeHelperLibrary.GetEnumeratorValueFromIndex")
+def _enum_value_at(vm, o, p):
+    # UEnum::GetValueByIndex：按枚举项的定义顺序；越界为 INDEX_NONE（转 uint8 = 255）
+    a = _args(p)
+    vals = list((vm.prog.enums.get(_enum_of(a[0])) or {}).keys())
+    i = a[1] if len(a) > 1 else 0
+    return _ret(p, vals[i] & 0xFF if 0 <= i < len(vals) else 255)
+
+
+@N.reg("BlueprintSetLibrary.Set_Remove")
+def _set_remove(vm, o, p):
+    ks = list(p); s = set(p[ks[0]] or ()); ok = p[ks[1]] in s; s.discard(p[ks[1]]); p[ks[0]] = s
+    return _ret(p, ok)
+
+
+@N.reg("BlueprintSetLibrary.Set_RemoveItems")
+def _set_remove_items(vm, o, p):
+    ks = list(p); s = set(p[ks[0]] or ()); s.difference_update(p[ks[1]] or ()); p[ks[0]] = s
+
+
+@N.reg("BlueprintSetLibrary.Set_AddItems")
+def _set_add_items(vm, o, p):
+    ks = list(p); s = set(p[ks[0]] or ()); s.update(p[ks[1]] or ()); p[ks[0]] = s
+
+
+@N.reg("KismetMathLibrary.FMod")
+def _fmod(vm, o, p):
+    # UE：FMod(Dividend, Divisor, out Remainder) 返回整数商
+    ks = list(p); a, b = float(p[ks[0]] or 0), float(p[ks[1]] or 0)
+    if b == 0:
+        if len(ks) > 2:
+            p[ks[2]] = 0.0
+        return _ret(p, 0)
+    q = int(a / b)
+    if len(ks) > 2:
+        p[ks[2]] = math.fmod(a, b)
+    return _ret(p, q)
+
+
+@N.reg("KismetMathLibrary.MultiplyMultiply_FloatFloat")
+def _powf(vm, o, p):
+    a = _args(p)
+    try:
+        return _ret(p, float(a[0]) ** float(a[1]))
+    except (OverflowError, ValueError, ZeroDivisionError):
+        return _ret(p, 0.0)
+
+
+@N.reg("KismetTextLibrary.GetEmptyText")
+def _empty_text(vm, o, p):
+    return _ret(p, "")
+
+
+@N.reg("KismetStringLibrary.GetSubstring")
+def _substr(vm, o, p):
+    a = _args(p); s = str(a[0] or ""); i = max(0, a[1] or 0); n = max(0, a[2] if len(a) > 2 else len(s))
+    return _ret(p, s[i:i + n])
+
+
+@N.reg("KismetStringLibrary.IsNumeric")
+def _isnum(vm, o, p):
+    s = str(_args(p)[0] or "")
+    return _ret(p, bool(re.match(r"^[+-]?(\d+\.?\d*|\.\d+)$", s)))
+
+
+@N.reg("KismetStringLibrary.ReplaceInline")
+def _rep_inline(vm, o, p):
+    ks = list(p); s = str(p[ks[0]] or ""); a, b = str(p[ks[1]] or ""), str(p[ks[2]] or "")
+    cs = len(ks) > 3 and p[ks[3]] == 0
+    if not a:
+        return _ret(p, 0)
+    if cs:
+        n = s.count(a); s = s.replace(a, b)
+    else:
+        n = len(re.findall(re.escape(a), s, re.I)); s = re.sub(re.escape(a), lambda m: b, s, flags=re.I)
+    p[ks[0]] = s
+    return _ret(p, n)
+
+
+@N.reg("KismetMathLibrary.BreakVector", "KismetMathLibrary.BreakVector2D")
+def _break_vec(vm, o, p):
+    ks = list(p); v = p[ks[0]] if isinstance(p[ks[0]], dict) else {}
+    for k, axis in zip(ks[1:], ("X", "Y", "Z")):
+        p[k] = v.get(axis, 0.0)
+
+
+@N.reg("KismetMathLibrary.MakeVector2D")
+def _make_vec2(vm, o, p):
+    a = _args(p); return _ret(p, {"X": a[0], "Y": a[1]})
+
+
+# 平台 / 编辑器 / 存档 / 统计：离线对局里恒为假或空
+for _k in ("FunctionLibrary.IsEditor", "FunctionLibrary.isConsole", "FunctionLibrary.isMobile", "FunctionLibrary.isDesktop",
+           "FunctionLibrary.IsTearingDown", "GameplayStatics.DoesSaveGameExist", "MatchControllerV2.isAIMatch",
+           "MatchControllerV2.isDraftMatch", "MatchControllerV2.inMatch", "MatchControllerV2.isFindMatchInProgress",
+           "MatchControllerV2.waitingForOpponentToStartTurn", "Widget.IsVisible", "Widget.IsInViewport", "CheckBox.IsChecked",
+           "PlayerController.IsInputKeyDown", "FunctionLibrary.IsWidgetOfClassInViewport", "Actor.ActorHasTag"):
+    N.reg(_k)(lambda vm, o, p: _ret_first_out(p, False))
+for _k in ("GameplayStatics.CreateSaveGameObject", "GameplayStatics.LoadGameFromSlot", "GameplayStatics.SaveGameToSlot",
+           "FunctionLibrary.BranchOnProviderWithEditorTestSupport", "FunctionLibrary.BranchOnPlatformType", "FunctionLibrary.BranchOnConfiguration",
+           "KismetSystemLibrary.GetBuildConfiguration", "MatchControllerV2.SetIsReconecting", "MatchControllerV2.AddActionWithSub",
+           "MatchControllerV2.AddActionWithSubAndState", "KardsSession.NotificationContextToJson", "WidgetBlueprintLibrary.GetAllWidgetsOfClass",
+           "WidgetBlueprintLibrary.Create", "?.RemoveFromParent", "UserWidget.AddToViewport", "KismetSystemLibrary.StackTrace",
+           "FunctionLibrary.RemoveAllWidgetsOfClass", "FunctionLibrary.GetFirstWidgetOfClass", "FunctionLibrary.GetOrCreateWidget"):
+    N.reg(_k)(lambda vm, o, p: None)
+N.noop.update({"RemoveFromParent", "RefreshEndTurnButton"})
+
+
+@N.reg("MatchControllerV2.GetActiveSide")
+def _mc_active(vm, o, p):
+    gs = vm.refs.get("gamestate")
+    return _ret_first_out(p, _gs(gs).get("_playing_side", 0) if isinstance(gs, UObj) else 0)
+
+
+@N.reg("MatchControllerV2.GetCurrentActionID")
+def _mc_action_id(vm, o, p):
+    return _ret_first_out(p, getattr(vm, "action_id", 0))

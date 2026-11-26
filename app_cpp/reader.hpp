@@ -24,6 +24,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <iostream>
 
 #pragma comment(lib, "bcrypt.lib")
@@ -369,6 +370,10 @@ struct Snapshot {
     std::string mode_raw;       // 对局模式候选字段的原值（每局读一次，MAINTENANCE.md“预备模式”）
     std::string match_type;     // 服务器对局类型（MatchController.match.match_type：竞技场 "draft"）；空 = 没读到
     long long   match_id = -1;  // 服务器对局编号
+    // 服务器下发的环境数据（B-082，对局记录 header 的 session / server_config，供离线模拟器重放）：卡池轮换计划 / 禁用卡 /
+    // 登录时服务器时间（sim_session_json）与服务器配置（sim_config_json）的 JSON。登录级数据，不是对局信息；每局（match_id 变化时）
+    // 读一次，各帧共用同一份；nullptr = 还没读到
+    std::shared_ptr<const std::string> server_session, server_config;
     int ai_type = -1;           // 大厅类型 EAIMatchType（0 无 1 训练 2 教程 3 对战（匹配转人机）4 竞技场 5 战役 6 解锁）；-1 = 没读到
     int pvp_type = -1;          // 大厅类型 EPVPMatchType（0 无 1 对战 2 竞技场 3 挑战（好友）4 锦标赛 5 MiniSitNGo）；-1 = 没读到
     int tournament_id = -1;     // BP_MatchData_C.TournamentID（钢铁赛等淘汰赛里也是 0，用途未知）
@@ -448,6 +453,7 @@ public:
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
         mode_key_ = 0; mode_raw_.clear(); mc_ = ds_ = md_ = ks_ = 0; mc_found_ = false; mc_scan_ = mi_frame_ = -1000;
         ai_off_ = pvp_off_ = -1; lobby_tried_ = false;
+        srv_mid_ = -1; srv_sess_.reset(); srv_cfg_.reset();
         uds_ = 0; uds_scan_ = udk_scan_ = -1000; mi_deck_id_ = -1; mi_deck_name_.clear(); mi_deck_main_.clear(); mi_deck_ally_.clear();
         hist_ = 0; hist_cache_.clear(); card_first_.clear(); om_ = 0; act_cache_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
@@ -1693,6 +1699,12 @@ public:
             if (mi_w_ < 0 || mi_w_ > 99 || mi_l_ < 0 || mi_l_ > 99) mi_w_ = mi_l_ = -1;
             read_user_deck();
         }
+        if (mi_id_ >= 0 && mi_id_ != srv_mid_) {   // 新的一局：读一次服务器环境数据（两次全对象扫描）
+            srv_mid_ = mi_id_;
+            try { srv_sess_ = std::make_shared<const std::string>(sim_session_json()); } catch (...) { srv_sess_.reset(); }
+            try { srv_cfg_ = std::make_shared<const std::string>(sim_config_json()); } catch (...) { srv_cfg_.reset(); }
+        }
+        s.server_session = srv_sess_; s.server_config = srv_cfg_;
         s.match_type = mi_type_; s.match_id = mi_id_; s.arena_wins = mi_w_; s.arena_losses = mi_l_;
         s.ai_type = mi_ai_; s.pvp_type = mi_pvp_; s.tournament_id = mi_tid_;
         s.unranked = mi_unr_; s.knockout_status = mi_ko_; s.knockout_tourney = mi_ko_tid_; s.knockout_name = mi_ko_name_;
@@ -4197,6 +4209,7 @@ private:
     uint64_t uds_ = 0, uds_cls_ = 0; int32_t uds_hdr_ = -1; int uds_scan_ = -1000;   // 出战选卡组界面的当前套牌（find_user_deck）
     PropInfo dh_id_, dh_name_, dh_main_, dh_ally_, dh_code_, dh_last_; int udk_scan_ = -1000;
     long long mi_deck_id_ = -1; std::string mi_deck_name_, mi_deck_main_, mi_deck_ally_;
+    long long srv_mid_ = -1; std::shared_ptr<const std::string> srv_sess_, srv_cfg_;   // 服务器环境数据（按 match_id 缓存）
     int32_t ai_off_ = -1, pvp_off_ = -1; bool lobby_tried_ = false;   // 大厅类型两个字节的偏移（native_cmp_offset）
     PropInfo md_tid_; int mi_ai_ = -1, mi_pvp_ = -1, mi_tid_ = -1;
     bool mc_found_ = false; int mc_scan_ = -1000;

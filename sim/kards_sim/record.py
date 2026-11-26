@@ -59,10 +59,11 @@ class Record:
                 return s.get("card_type")
         return None
 
-    def to_raw(self, a, chosen=None):
+    def to_raw(self, a, chosen=None, effect=None):
         """记录动作 → {"idx", "aid", "type", "data": [[键, 数值, 文字] …]}；aid = -1 表示我方（本地生成）。
         对方选牌选中的牌记录里没有，由调用方给（chosen = 卡名）；给不出时返回的 data 里那一项是 None。
-        对方攻击未摧毁的单位时记录里目标为空（游戏不给），返回 None"""
+        对方攻击未摧毁的单位时记录里目标为空（游戏不给），返回 None。effect：对方选牌是不是效果类选择（调用方按记录的
+        move 推断：选中的牌生成后直接进弃牌堆）"""
         act = a.get("act")
         full = FULL.get(act)
         if full is None:
@@ -98,8 +99,9 @@ class Record:
             name = self.chosen_card(a) if me else chosen
             data = [kv("0", a["id"]), kv("1", a.get("choice") or 0), kv("2", code_of(name))]
             # 键 3 = 效果类选择（BP_PlayerMoves：动作类型以 effect 开头，如天气牌）。记录里没有，推断：选中的牌生成到弃牌堆
+            # （我方看子动作 CreateNonVisualCard，对方看 move；对方的连续天气选择缺这一项时选中的牌会留在手牌里）
             subs = a.get("subs") or []
-            if me and any(s.get("name") == "CreateNonVisualCard" and s.get("location") == "Discard" for s in subs):
+            if (me and any(s.get("name") == "CreateNonVisualCard" and s.get("location") == "Discard" for s in subs)) or (not me and effect):
                 data.append(["3", 1, ""])
         elif act == "start":
             data = [["playerID", a.get("player", 0), ""]]

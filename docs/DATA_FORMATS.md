@@ -373,6 +373,11 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 `header.game_build`（`Snapshot.exe_digest` 前 16 位）/ `header.card_data`（`kCardDataHash`：`gen_data_inc.py` 对详情 / 改名 / 衍生 /
 转换 / reserved / 单位池几份 json 规范化后取 SHA-256 前 16 位，与换行符无关）/ `header.mode`（`selected` 取 `Snapshot.game_mode`，`name` 由 `MatchRecorder::game_mode_key` 按编号与 `reserve` 给出；`reserve` 取 `MatchTracker::reserve_mode`；
 `raw` 取 `Snapshot.mode_raw`：`Reader::read_mode_raw` 每局读一次候选字段的原值，格式“类.字段=值;…”，见 MAINTENANCE.md“预备模式”）。
+之后（schema 不变）加了 `header.session` / `header.server_config`（B-082）：与 `--dump-sim-data` 的同名字段相同（`Reader::sim_session_json` /
+`sim_config_json`），`Reader::read_match_info` 在 `match_id` 变化时读一次（`Snapshot.server_session` / `server_config`，各帧共用一份）；
+没读到时不写。离线模拟器的普通记录重放优先用它们（`RecordReplayer`）。
+`action` 的 `side`：turn_start / turn_end 按动作自己的 `side` 参数（left / right）认（B-080，`filter_actions`）；之前的记录在对方超时 / 掉线的回合里
+这两条可能是 me（服务器发来的 player 是我方 id）。
 
 ### `drafts/<开始时间>.jsonl`（竞技场选牌记录，`DraftRecorder` / `g_draft_rec`，B-077；`--no-record` 关闭）
 

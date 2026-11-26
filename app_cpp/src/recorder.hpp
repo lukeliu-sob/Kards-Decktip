@@ -599,6 +599,9 @@ struct MatchRecorder {
           << ",\"mode\":{" << mode_fields(s, tr.reserve_mode) << "}"
           << ",\"match_type\":" << qs(s.match_type)
           << ",\"match_id\":" << (s.match_id >= 0 ? std::to_string(s.match_id) : "null");
+        // 服务器环境数据（B-082，离线模拟器重放用）：卡池轮换计划 / 禁用卡、服务器配置；没读到不写
+        if (s.server_session) o << ",\"session\":" << *s.server_session;
+        if (s.server_config) o << ",\"server_config\":" << *s.server_config;
         if (s.tournament_id > 0) o << ",\"tournament_id\":" << s.tournament_id;
         if (arena_w0 >= 0) o << ",\"arena\":{\"wins\":" << arena_w0 << ",\"losses\":" << arena_l0 << "}";
         if (!ko0.empty()) o << ",\"knockout\":{\"status\":" << qs(ko0) << ",\"tourney_id\":"

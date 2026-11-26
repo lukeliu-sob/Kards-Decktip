@@ -442,6 +442,8 @@ class VM:
         if k == "ctx":
             o = self.eval(e[1], fr, ctx)
             if o is None:
+                if self.trace:               # UE 的 “Accessed None”：上下文为空，调用 / 取值跳过
+                    self.trace("nullctx", (fr.func.owner, fr.func.name, e[2][0], e[2][1] if len(e[2]) > 1 else None))
                 return None
             return self.eval(e[2], fr, o)
         if k == "self":

@@ -265,7 +265,8 @@ static bool deck_stats_public(const std::string& name) { return strip_variant(na
 
 // 动作流的过滤（make_tracker_view 调用）。visible：玩家看得到卡名的牌（我方全部、双方公开区、对方明牌）。
 //  · 类型缩写（对方的操作）展开成完整名；行动方按玩家 id：本地发出的动作（action_id < 0）的玩家是我方，
-//    读不到时按回合开始动作的 side 认
+//    读不到时按回合开始动作的 side 认。回合开始 / 结束按自己的 side 参数认（B-080：对方超时 / 掉线的回合，
+//    服务器发来的这两条 player 是我方 id）
 //  · 参数按类型取：出牌 card / slot / target、攻击 attacker / target、移到前线 card / slot、手牌选择 card / selected、
 //    选牌 card（我方另有 choice）、回合开始 / 结束 side / reason、结束对局 reason / winner_side。
 //    其余（两位卡牌代码可还原对方开发选中的卡、对局计时键）一律丢弃
@@ -292,6 +293,10 @@ static std::vector<ViewAction> filter_actions(const std::vector<MatchAction>& ra
         v.idx = a.idx; v.action_id = a.action_id; v.type = a.type;
         for (const auto& [c, full] : kCompact) if (a.type == c) v.type = full;
         v.side = !me ? -1 : a.player == me ? 0 : 1;
+        if (v.type == "XActionStartOfTurn" || v.type == "XActionEndOfTurn") {
+            const std::string sd = arg(a, "side");
+            if (sd == "left" || sd == "right") v.side = sd == my_side_text ? 0 : 1;
+        }
         if (v.type == "XActionStartOfTurn") ++turn;
         v.turn = turn;
         auto put = [&](const char* name, const char* key) { std::string x = arg(a, key); if (!x.empty()) v.args.push_back({name, x}); };

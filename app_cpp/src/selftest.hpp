@@ -1571,12 +1571,16 @@ static int run_filter_selftest() {
         q.zones[0][LOC_FRONT] = {{111, "card_unit_x", 0, true, false, -1, 0, 3, 4}};
         q.zones[1][LOC_HQ] = {{91, "card_location_london", 0, true}, {112, "card_unit_y", 1, true, false, -1, 0, 2, 5}};
         q.zones[1][LOC_HAND] = {{20, "secret_opp", 0, false}};
+        q.server_session = std::make_shared<const std::string>("{\"cards_blacklist\":[\"card_x\"]}");
+        q.server_config = std::make_shared<const std::string>("null");
         auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
         auto count_state = [&] { int k = 0; for (const auto& l : lines) k += l.find("\"type\":\"state\"") != std::string::npos; return k; };
         step();
         check(lines[0].find("\"game_build\":\"0123456789abcdef\",\"card_data\":\"" + std::string(kCardDataHash) + "\"") != std::string::npos
               && lines[0].find("\"mode\":{\"selected\":2,\"name\":\"classic\",\"source\":\"menu\",\"vs_ai\":false,\"pvp_type\":null,\"ai_type\":null,\"unranked\":null,\"reserve\":true,\"raw\":\"KardsGameInstance2.MatchType=x\"}") != std::string::npos
               && lines[0].find("\"schema\":3") != std::string::npos, "recorder: header has game build / card data / mode");
+        check(lines[0].find(",\"session\":{\"cards_blacklist\":[\"card_x\"]},\"server_config\":null,") != std::string::npos,
+              "recorder: header has the server session / config (B-082)");
         for (int k = 0; k < 4; ++k) step();
         check(count_state() == 0, "state: waits for the turn start to settle");
         for (int k = 0; k < 6; ++k) step();
@@ -1983,6 +1987,17 @@ static int run_filter_selftest() {
               "actions: compact opponent action types expanded");
         check(w.actions[1].side == 0 && w.actions[5].side == 1 && w.actions[0].turn == 0 && w.actions[1].turn == 1
               && w.actions[3].turn == 2 && w.actions[5].turn == 2, "actions: side by player id, turn by start-of-turn count");
+        {   // B-080：对方超时 / 掉线的回合，服务器发来的回合开始 / 结束 player 是我方 id：按 side 参数认行动方
+            Snapshot q2 = q;
+            q2.actions.push_back(act(6, 6, "XActionEndOfTurn", 7, {kv("side", "right"), kv("reason", "timeout")}));
+            q2.actions.push_back(act(7, 7, "XActionStartOfTurn", 7, {kv("side", "left")}));
+            q2.actions.push_back(act(8, 8, "XActionEndOfTurn", 7, {kv("side", "left"), kv("reason", "endTurnButton")}));
+            q2.actions.push_back(act(9, 9, "XActionStartOfTurn", 7, {kv("side", "right")}));
+            TrackerView w2 = make_tracker_view(q2, TOP_FRONT);
+            check(w2.actions.size() == 10 && w2.actions[6].side == 1 && w2.actions[7].side == 0 && w2.actions[8].side == 0
+                  && w2.actions[9].side == 1 && w2.actions[3].side == 1 && w2.actions[5].side == 1,
+                  "actions: turn start / end side from its side argument, not the player id (opponent timeout)");
+        }
         const auto& subs = w.actions[1].subs;
         auto text_of = [&](size_t j, const char* key) {
             for (const auto& x : subs[j].values) if (x.name == key) return x.text;
