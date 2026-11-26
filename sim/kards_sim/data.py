@@ -107,6 +107,9 @@ class Program:
             self.native_sigs["%s.%s" % (owner, fn)] = Func(owner, fn, f, self.sym)
         # 枚举：名字 → {值: 项名}（--dump-sim-data 的 enums；位标志枚举的值可能很大，所以不用列表）
         self.enums = {nm: {val: it for it, val in items} for nm, items in d.get("enums", {}).items()}
+        # 会话里服务器下发的卡池数据（导出时登录状态下的 BP_KardsSession_C；研究记录 header 里另有对局当时的一份）
+        self.session = d.get("session")
+        self.server_config = d.get("server_config")     # 服务器配置（ConfigSubsystem 的 JSON，同上两处都有）
         # 原生类自己的函数（BlueprintNativeEvent 等）：签名并入 native_sigs，键 "类.函数"
         for cn, c in d.get("native_classes", {}).items():
             for fn, f in (c.get("funcs") or {}).items():

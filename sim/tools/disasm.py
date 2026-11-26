@@ -1,6 +1,7 @@
 """用 sim 的精确解码器反汇编蓝图函数，打印成接近蓝图的伪代码。
 
 用法：python sim/tools/disasm.py 类:函数 [类:函数 …]   （导出默认 app_cpp/live/sim_data.json，环境变量 KARDS_SIM_DATA 可改）
+      python sim/tools/disasm.py --find 片段 [类 …]     在这些类（默认核心规则类，* 为全部类）的全部函数里找含该片段的伪代码行
 """
 import os
 import sys
@@ -83,8 +84,24 @@ def stmt(s):
     return k
 
 
+CORE = ["BP_CardFunctions_C", "BP_Logic_C", "BP_OnlineMatch_C", "BP_GameState_Battle_C", "MatchController_C", "UtilityFunctions_C"]
+
+
+def find(prog, needle, classes):
+    """--find：在这些类的全部函数里找含 needle 的伪代码行"""
+    for cn in (list(prog.classes) if classes == ["*"] else classes or CORE):
+        for fn, f in prog.classes[cn].funcs.items():
+            for off, s in (f.code[0] if f.code else []):
+                line = stmt(s)
+                if needle in line:
+                    print("%s.%s @%d  %s" % (cn, fn, off, line))
+
+
 def main():
     prog = Program(os.environ.get("KARDS_SIM_DATA", os.path.join(ROOT, "app_cpp", "live", "sim_data.json")))
+    if sys.argv[1:2] == ["--find"]:
+        find(prog, sys.argv[2], sys.argv[3:])
+        return
     for spec in sys.argv[1:]:
         cn, fn = spec.split(":", 1)
         f = prog.classes[cn].funcs[fn]

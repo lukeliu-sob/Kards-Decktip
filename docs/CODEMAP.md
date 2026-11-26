@@ -176,6 +176,13 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `Reader::read_draft` 成员函数 — 每帧：选牌界面实例（取最新的一个）的候选与已选
   - `Reader::diag_draft` 成员函数 — 诊断（--diag-draft）：选牌界面相关对象的原始字段（dump_value 格式），对照 read_draft 的解析结果
   - `Reader::dump_card_data` 成员函数 — 离线数据导出（tools/extract_generators.py 的输入）：全部 card_* 蓝图类的
+  - `Reader::sim_js` 成员函数 — 模拟器导出用的反射序列化（dump_sim_data 与研究记录的会话数据共用）
+  - `Reader::sim_obj_full` 成员函数
+  - `Reader::sim_field_type` 成员函数
+  - `Reader::sim_val_json` 成员函数 — 地址 a 处属性 f 的值 → JSON
+  - `Reader::sim_json_value` 成员函数 — 服务器配置（B-054）：引擎子系统 ConfigSubsystem 的 JSON 配置（系列上线日期 <系列>_date、服务器开关等）…
+  - `Reader::sim_config_json` 成员函数
+  - `Reader::sim_session_json` 成员函数 — 会话里服务器下发的卡池数据（B-054，docs/SIMULATOR.md 1.7）：BP_KardsSession_C 的 cards_…
   - `Reader::dump_sim_data` 成员函数 — 模拟器导出（B-054 M1，--dump-sim-data）：卡牌类 + 核心规则类（BP_CardFunctions_C / BP_L…
   - `Reader::read_card_rng` 成员函数 — 模拟器研究记录（B-054，--diag-sim-trace）：BP_CardFunctions_C.cardsRandomStream …
   - `Reader::diag_find_prop` 成员函数 — 诊断：在所有类（含蓝图 / 控件蓝图类）自身声明的属性里按名字子串搜索，输出 “类.属性 offset type”

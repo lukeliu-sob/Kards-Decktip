@@ -1,4 +1,7 @@
-"""逐条重放一局研究记录，打印每条动作后的分歧（局面、随机流步数）。用法：python sim/tools/replay_run.py <simtrace.jsonl> [动作数]"""
+"""逐条重放一局研究记录，打印每条动作后的分歧（局面、随机流步数）。
+
+用法：python sim/tools/replay_run.py <simtrace.jsonl> [动作数] [--session <另一份 --dump-sim-data 导出>]
+--session：卡池轮换计划与服务器配置取自那份导出（研究记录 header 里没有时用，见 docs/SIMULATOR.md 1.7）"""
 import collections
 import json
 import os
@@ -14,9 +17,18 @@ from kards_sim.rng import steps_between     # noqa: E402
 
 
 def main():
-    limit = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+    args = sys.argv[1:]
+    session = server_config = None
+    if "--session" in args:
+        k = args.index("--session")
+        with open(args[k + 1], encoding="utf-8") as fp:
+            d = json.load(fp)
+        session, server_config = d.get("session"), d.get("server_config")
+        del args[k:k + 2]
+    limit = int(args[1]) if len(args) > 1 else 10
     prog = Program(os.path.join(ROOT, "app_cpp", "live", "sim_data.json"))
-    r = Replayer(prog, sys.argv[1])
+    r = Replayer(prog, args[0], session, server_config)
+    print("session:", r.session_src)
     r.vm.strict = False
     novirt = collections.Counter()
     r.vm.trace = lambda k, d: novirt.update([d]) if k == "novirt" else None

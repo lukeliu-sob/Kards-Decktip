@@ -23,7 +23,7 @@ LOC_ZONE = {1: 1, 2: 1, 9: 1, 3: 0, 4: 0, 5: 2, 6: 2, 7: 4, 8: 3}     # ECardLoc
 
 
 class Replayer:
-    def __init__(self, prog, trace_path):
+    def __init__(self, prog, trace_path, session=None, server_config=None):
         with open(trace_path, encoding="utf-8") as fp:
             self.ev = [json.loads(ln) for ln in fp]
         self.head = next(e for e in self.ev if e["ev"] == "header")
@@ -35,6 +35,12 @@ class Replayer:
         self.start = next(i for i, e in enumerate(self.ev) if e["ev"] == "state")
         self.w = World(prog, self.match_id, 1 if self.head["local_side"] == 0 else 2)
         self.vm = self.w.vm
+        # 卡池轮换计划：参数给的 > 研究记录 header 里对局当时的 > 导出时的
+        sess = session or self.head.get("session") or prog.session
+        self.session_src = "arg" if session else "header" if self.head.get("session") else "sim_data" if prog.session else None
+        self.w.set_session(sess, self.head.get("unix_ms", 0))
+        cfg = server_config or self.head.get("server_config") or prog.server_config
+        self.w.set_server_config(cfg)
         first = next(e for e in self.ev if e["ev"] == "state")
         self.cards = self.w.load_state(self.ev[self.start], World.creation_order(first))
         self.om = self.w.o["onlinematch"]
@@ -76,6 +82,10 @@ class Replayer:
             return name, None
         local, recv, tail = DISPATCH[name]
         self.vm.step_limit = self.vm.steps + 2_000_000          # 一条动作正常是几万步
+        if name == "XActionHandTargetSelected" and a["aid"] == -1:
+            self.player_hand_target(data)
+            self.vm.run_latent()
+            return name, "PlayerMoves.HandTargetSelected"
         # ExecuteXActionsWithLocalSubActions = bUseLocalSubActions || 本地玩家的动作（第 1.7 节）
         if self.w.o["matchcontroller"].props.get("bUseLocalSubActions") or a["aid"] == -1:
             if name == "XStartOfGame":
@@ -88,6 +98,30 @@ class Replayer:
             fn = recv
         self.vm.run_latent()
         return name, fn
+
+    def player_hand_target(self, data):
+        """我方选手牌目标：照界面层 BP_PlayerMoves_C 的路径执行（ExecuteUbergraph_BP_PlayerMoves @8750 起）。
+        它比 OpponentActionsHandTargetSelected 多一步 HandleExtraPlayTriggersAfterSelectHandCard：
+        等选完目标才结算的部署（waitWithOnOtherCardPlayedUntilHandTargetSelected）被 B-26 等“部署触发两次”时，
+        在这里补上欠着的那次。研究记录里我方动作的子动作就是这条路径生成的"""
+        vals = {d["Name"]: d for d in data}
+        src = int(vals["0"]["Text"]) if "0" in vals else vals["cardSelectingTarget"]["Value"]
+        tgt = int(vals["1"]["Text"]) if "1" in vals else vals["targetCard"]["Value"]
+        om, logic, cf, gs = self.om, self.w.o["logic"], self.w.cf, self.w.gs
+
+        def out(r):
+            return next(iter(r[1].values()), None)
+
+        self.vm.call(om, "CreateAction_HandTargetSelected_Start", src, tgt)
+        card = out(self.vm.call(logic, "GetCardFromID", src))
+        self.vm.call(card, "OnHandTargetSelected", tgt, src)
+        self.vm.call(cf, "HandleExtraPlayTriggersAfterSelectHandCard", card)
+        if out(self.vm.call(gs, "IsActionProcess")):
+            self.vm.call(om, "AddSubActionHandTargetSelected", tgt, src)
+        if out(self.vm.call(gs, "GetExecuteWaitPlayFromHand")):
+            self.vm.call(cf, "AfterWaitCardPlayFromHand", card, tgt)
+        self.vm.call(om, "ExecuteAutoPlayCards")
+        self.vm.call(om, "CreateAction_HandTargetSelected_End")
 
     # ---------------------------------------------------------------- 调度换牌（不进动作流）
     def sync_mulligan(self, st):
@@ -151,8 +185,13 @@ class Replayer:
                 i.props["Location"], i.props["locationNumber"] = hand_loc, slots[o_id]
                 o.props["Location"], o.props["locationNumber"] = deck_loc, 0
             drawn = [x for x in post_hand if x not in pre_ids and x not in inn and x < 1000]
-            deck = drawn + [x for x in post_deck if x not in drawn]
-            self.w.gs.props["DeckCardIDs_Left" if side == 1 else "DeckCardIDs_Right"] = [x for x in deck if x in self.cards]
+            deck = [x for x in drawn + [x for x in post_deck if x not in drawn] if x in self.cards]
+            self.w.gs.props["DeckCardIDs_Left" if side == 1 else "DeckCardIDs_Right"] = deck
+            # HandleMulliganResponse：服务器给的新牌库逐张设 locationNumber = 数组下标（之后重洗牌库不再改），
+            # 手牌已满时从牌库直接进弃牌堆的牌带着这个位置号
+            for k, x in enumerate(deck):
+                if self.cards[x].props.get("Location") == deck_loc:
+                    self.cards[x].props["locationNumber"] = k
             out[side] = (swapped, inn)
         return out
 
@@ -177,7 +216,19 @@ class Replayer:
                 break
             if x["ev"] == "state":
                 st = x
-        return name, fn, st, (self.diff_state(st) if st else []), 0
+        return name, fn, st, (self.diff_state(st, self.choice_previews(a)) if st else []), 0
+
+    @staticmethod
+    def choice_previews(a):
+        """动作停在“从几张里选一张生成”（最后一条子动作是 ZActionSelectCardToDrawPending）时，界面为候选建的预览卡
+        会短暂出现在记录的局面里（BP_PlayerMoves CardCreatedForChooseToSpawn，不是规则对象），选完就消失。返回这些候选卡名"""
+        subs = a.get("subs") or []
+        if not subs or subs[-1][0] != "ZActionSelectCardToDrawPending":
+            return set()
+        for k, v, t in subs[-1][1]:
+            if k == "spawnCards":
+                return set(filter(None, t.split(";")))
+        return set()
 
     def state_before(self, i):
         """第 i 条事件（动作）之前的最后一条局面"""
@@ -195,8 +246,8 @@ class Replayer:
         return {"side": 0 if side == 1 else 1, "zone": LOC_ZONE.get(p.get("Location")), "slot": p.get("locationNumber"),
                 "atk": p.get("maxAttack"), "def": p.get("maxDefense")}
 
-    def diff_state(self, st):
-        """VM 里的卡 vs 研究记录的 state：返回不一致的列表"""
+    def diff_state(self, st, previews=()):
+        """VM 里的卡 vs 研究记录的 state：返回不一致的列表。previews：记录里可以多出来的界面预览卡（局内生成、卡名在其中）"""
         want = {}
         for si in (0, 1):
             for zi, zone in enumerate(st["zones"][si]):
@@ -210,7 +261,8 @@ class Replayer:
         for cid, w in want.items():
             h = have.get(cid)
             if h is None:
-                out.append((cid, w["n"], "missing in sim", w))
+                if not (cid >= 1000 and w["n"] in previews):
+                    out.append((cid, w["n"], "missing in sim", w))
                 continue
             for k in ("side", "zone", "slot", "atk", "def"):
                 if w[k] != h[k] and not (k in ("slot",) and w["zone"] == 1):

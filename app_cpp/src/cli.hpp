@@ -675,7 +675,7 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                         f.open(path, std::ios::binary | std::ios::app);
                         f << "{\"t\":" << (now - t0) << ",\"ev\":\"header\",\"match_id\":" << cur_match << ",\"local_side\":" << s.local_side
                           << ",\"game_build\":" << js(s.exe_digest.substr(0, 16)) << ",\"match_type\":" << js(s.match_type)
-                          << ",\"unix_ms\":" << (long long)time(nullptr) * 1000 << "}\n";
+                          << ",\"unix_ms\":" << (long long)time(nullptr) * 1000 << ",\"session\":" << r.sim_session_json() << ",\"server_config\":" << r.sim_config_json() << "}\n";
                         printf("match %lld -> %s\n", cur_match, narrow(path).c_str()); fflush(stdout);
                     }
                     int32_t init = 0, seed = 0;

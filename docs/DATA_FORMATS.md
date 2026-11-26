@@ -256,12 +256,28 @@ inline constexpr DraftCard kDraftPool[];             // {id, rarity 1–4, natio
 `x70` / `x78` 是 FProperty 之后的两个指针：指向 UObject 时写“类型 完整名”（结构体 / 对象类 / 枚举 / 委托签名），指向 FField 时递归写内层属性
 （数组元素、映射的键值）。参数用 `flags` 区分：`0x80` 参数、`0x100` 输出、`0x400` 返回值。只读类、函数、结构体与类默认对象，不读对局实例。
 
+`session`：登录状态下会话对象 `BP_KardsSession_C` 上服务器下发的卡池数据（`Reader::sim_session_json`；没登录 / 找不到时为 `null`），
+IsCardReserved 与禁用卡判定用（docs/SIMULATOR.md 1.7）：
+
+```jsonc
+"session": { "cards_reserve_changes": [ { "activation_date": {"Ticks": …},     // FDateTime：0001-01-01 起的 100ns 数
+                                          "to_be_reserved": ["card_…"], "coming_back": ["card_…"] } ],
+             "cards_blacklist": [ { "card_type": "card_…", "end_date": {"Ticks": …} } ],
+             "server_time_on_logon": {"Ticks": …} }
+```
+
+`server_config`：服务器配置（引擎子系统 `ConfigSubsystem` 的 JSON 原样转出，`Reader::sim_config_json`，布局见 MAINTENANCE.md“服务器配置”；
+没就绪时为 `null`），如系列上线日期 `"oceania_storm_date": "2026.06.11-08.00.00"`、各种开关（数字 1 / 0）。
+
+传递闭包也跟随字节码里引用的蓝图类默认对象（`obj(Default__X_C).F(...)`，蓝图函数库）。
+
 ### 模拟器研究记录 `live/simtrace/<match_id>.jsonl`（`--diag-sim-trace`，B-054，不入库）
 
 **含隐藏信息（对方手牌、双方牌库顺序、随机流种子），只用于本地离线研究**，不进任何记牌器输出。每行一个事件，`t` 是录制开始后的毫秒数：
 
 ```jsonc
-{"t":46906,"ev":"header","match_id":1346285245,"local_side":1,"game_build":"eecda7efaba911a6","match_type":"battle","unix_ms":0}
+{"t":46906,"ev":"header","match_id":1346285245,"local_side":1,"game_build":"eecda7efaba911a6","match_type":"battle","unix_ms":0,
+ "session":{…},"server_config":{…}}                                // 同 --dump-sim-data 的 session / server_config（对局当时的）；2026-11-26 起
 {"t":46906,"ev":"rng","init":1346285245,"seed":1346285245}          // BP_CardFunctions_C.cardsRandomStream 变化时（约 50ms 采样）
 {"t":66078,"ev":"action","seed":…,"a":{"idx":1,"aid":-1,"type":"XActionStartOfTurn","player":170274,
    "data":[["键",数值,"文字"]…],"subs":[["ZActionChangeKredits",[["键",数值,"文字"]…]]…]}}   // 新动作或子动作有变化时

@@ -483,6 +483,41 @@ def _delay(vm, o, p):
        "KismetSystemLibrary.IsPackagedForDistribution")
 def _false(vm, o, p): return _ret(p, False)
 
+# ---------------------------------------------------------------- 时间（FDateTime / FTimespan 都是 {Ticks}，100ns 为单位）
+def _ticks(v):
+    return int((v or {}).get("Ticks", 0)) if isinstance(v, dict) else int(v or 0)
+
+
+@N.reg("KismetMathLibrary.LessEqual_DateTimeDateTime")
+def _dt_le(vm, o, p): a = _args(p); return _ret(p, _ticks(a[0]) <= _ticks(a[1]))
+
+@N.reg("KismetMathLibrary.Less_DateTimeDateTime")
+def _dt_lt(vm, o, p): a = _args(p); return _ret(p, _ticks(a[0]) < _ticks(a[1]))
+
+@N.reg("KismetMathLibrary.GreaterEqual_DateTimeDateTime")
+def _dt_ge(vm, o, p): a = _args(p); return _ret(p, _ticks(a[0]) >= _ticks(a[1]))
+
+@N.reg("KismetMathLibrary.Greater_DateTimeDateTime")
+def _dt_gt(vm, o, p): a = _args(p); return _ret(p, _ticks(a[0]) > _ticks(a[1]))
+
+@N.reg("KismetMathLibrary.NotEqual_DateTimeDateTime")
+def _dt_ne(vm, o, p): a = _args(p); return _ret(p, _ticks(a[0]) != _ticks(a[1]))
+
+@N.reg("KismetMathLibrary.Add_DateTimeTimespan")
+def _dt_add(vm, o, p): a = _args(p); return _ret(p, {"Ticks": _ticks(a[0]) + _ticks(a[1])})
+
+@N.reg("KismetMathLibrary.Subtract_DateTimeTimespan")
+def _dt_sub(vm, o, p): a = _args(p); return _ret(p, {"Ticks": _ticks(a[0]) - _ticks(a[1])})
+
+@N.reg("KismetMathLibrary.FromSeconds")
+def _ts_secs(vm, o, p): return _ret(p, {"Ticks": int(round(float(_args(p)[0] or 0) * 10_000_000))})
+
+@N.reg("GameplayStatics.GetRealTimeSeconds")
+def _realtime(vm, o, p):
+    # 离线重放没有真实时间：会话的 server_time_on_logon 直接设成对局时间（World.set_session），这里取 0
+    return _ret(p, 0.0)
+
+
 @N.reg("GameplayStatics.GetAllActorsOfClass")
 def _allactors(vm, o, p):
     ks = list(p); cls = p.get("ActorClass", p[ks[1]] if len(ks) > 1 else None)

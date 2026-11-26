@@ -93,14 +93,39 @@ class VMTest(unittest.TestCase):
         found = w.vm.call(w.gs, "FetchCardFromCardID", 7)[1]
         self.assertIs(next(iter(found.values())), c)
 
+    def test_card_reserved_by_session(self):
+        # IsCardReserved：会话里最近一次已生效的轮换优先，没命中才看卡面 isReserved（docs/SIMULATOR.md 1.7）
+        from kards_sim.world import World, UNIX_EPOCH_TICKS
+        w = World(prog(), 1346269535, 1)
+        util = w.vm.new("UtilityFunctions_C", register=False)
+
+        def reserved(name):
+            return next(iter(w.vm.call(util, "IsCardReserved", name, w.o["logic"])[1].values()))
+        res = [n for n, c in sorted(prog().classes.items()) if n.startswith("card_") and c.defaults.get("isReserved") is True]
+        free = [n for n, c in sorted(prog().classes.items()) if n.startswith("card_") and c.defaults.get("Name") and not c.defaults.get("isReserved")]
+        a, b = res[0][:-2], free[0][:-2]
+        self.assertTrue(reserved(a))
+        self.assertFalse(reserved(b))
+        day = 864_000_000_000
+        t0 = UNIX_EPOCH_TICKS + 1_763_500_000_000 * 10_000
+        w.set_session({"cards_reserve_changes": [
+            {"activation_date": {"Ticks": t0 - day}, "to_be_reserved": [b], "coming_back": [a]},
+            {"activation_date": {"Ticks": t0 + day}, "to_be_reserved": [a], "coming_back": [b]},   # 还没生效
+        ]}, 1_763_500_000_000)
+        self.assertFalse(reserved(a))
+        self.assertTrue(reserved(b))
 
 
-TRACES = {mid: os.path.join(ROOT, "app_cpp", "live", "simtrace", mid + ".jsonl") for mid in ("1346295327", "1346304015")}
+
+# 第二局（1346290730）的候选池要用服务器配置（系列上线日期）与会话的卡池轮换计划：2026-11-19 的研究记录 header 里还没有，
+# 用 sim_data.json 里导出时的（同一游戏版本）
+TRACES = {mid: os.path.join(ROOT, "app_cpp", "live", "simtrace", mid + ".jsonl")
+          for mid in ("1346285245", "1346290730", "1346295327", "1346300424", "1346304015")}
 
 
 @unittest.skipUnless(os.path.exists(DATA), "no sim_data.json")
 class ReplayTest(unittest.TestCase):
-    """研究记录（本地，含隐藏信息，不入库）：2026-11-19 的两局整局重放，每条动作之后局面应与记录逐张卡一致"""
+    """研究记录（本地，含隐藏信息，不入库）：2026-11-19 的五局整局重放，每条动作之后局面应与记录逐张卡一致"""
 
     def _replay(self, path):
         from kards_sim.replay import Replayer

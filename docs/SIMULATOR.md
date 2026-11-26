@@ -140,10 +140,32 @@ M1 起用 `--dump-sim-data`（卡牌类 + 核心规则类及其引用到的蓝�
   - 通知器（`U_CardFunctionsNotifier_C`）经接口属性 `OnlineMatchReceiver` / `BP_Logic_Receiver` 把子动作交给 OnlineMatch / Logic，世界要连上；
     静态卡库要在开局执行 `BP_Logic_C.LoadAllStaticCards`（`CardsClassList` 用导出的全部 `card_*` 类构造），候选池（`GetAllActiveStaticCards`）靠它；
     `SortCardsByName` = 按 FName（不区分大小写）升序。
-- **2026-11-19 五局现状**：第三、四、五局整局零分歧（第四局随机流也全程一致）；第一局对到 #42（#43 起只差一张因手牌已满进弃牌堆的卡的位置号：
-  游戏里这条规则在界面层 `BP_Deck_C` 的抽牌动画里调用 `DiscardOnDrawingWithFullHands`）；第二局对到 #59，随机流从 #2 起少 5 步：
-  候选池要过 `IsCardReserved`，它先看会话 `KardsSession.cards_reserve_changes`（服务器下发的卡池轮换计划：将进入保留 / 回归的卡与生效日期），
-  没有时才用卡面 `isReserved`——模拟器没有会话数据，候选池比游戏少 5 张。下一步：游戏登录状态下把轮换计划（以及 `BP_Logic_C.blacklistedCards`）导出。
+- **2026-11-19 五局现状**：第三、四、五局整局零分歧（第四局随机流也全程一致）；第一局对到 #42；第二局对到 #59，随机流从 #2 起少 5 步。
+- **2026-11-26 进展：第一、三、四、五局整局零分歧**（`sim/tests` 的整局重放用例覆盖这四局），补上的点：
+  - **调度后重编牌库位置号**：`BP_OnlineMatch_C.HandleMulliganResponse` 把服务器给的新牌库逐张设 `locationNumber = 数组下标`，换进手牌的牌用
+    服务器给的 `location_number`；之后重洗牌库（`ZActionNewDeck`）不再改位置号。手牌已满时从牌库直接进弃牌堆的牌（`BP_Deck_C` 抽牌动画里
+    `DiscardOnDrawingWithFullHands`）带的就是这个位置号。第一局 #43 的分歧即此。
+  - **我方选手牌目标走界面层路径**：我方的 `XActionHandTargetSelected` 在客户端由 `BP_PlayerMoves_C` 执行（`ExecuteUbergraph_BP_PlayerMoves` @8750 起：
+    `CreateAction_HandTargetSelected_Start` → `OnHandTargetSelected` → `HandleExtraPlayTriggersAfterSelectHandCard` → `AddSubActionHandTargetSelected` →
+    `AfterWaitCardPlayFromHand` → `ExecuteAutoPlayCards` → `CreateAction_HandTargetSelected_End`），比 `OpponentActionsHandTargetSelected` 多
+    `HandleExtraPlayTriggersAfterSelectHandCard`：B-26 掠夺者（“友方非指向部署触发两次”，`OnDeploymentEffectTriggered` 返回 `TriggerMultiple = 1`）
+    遇到要选手牌目标的部署（`waitWithOnOtherCardPlayedUntilHandTargetSelected`，如霹雳师）时，`CardPlayedFromHand` 只 `SetExtraPlayTriggers(n)`、
+    执行一次部署，选完目标后在这里补上欠着的那次。重放里我方这类动作照界面层路径执行（`Replayer.player_hand_target`）；其余动作类型
+    走 `OpponentActions*` 与记录一致。第一局 #66 的分歧即此。
+  - **界面预览卡**：动作停在“从几张里选一张生成”（最后一条子动作 `ZActionSelectCardToDrawPending`）时，界面为候选建的预览卡会短暂出现在
+    记录的局面里（`CardCreatedForChooseToSpawn`），选完消失；比对时不算分歧（`Replayer.choice_previews`）。第四局 #55 即此。
+  - **卡池轮换计划**（第二局）：`IsCardReserved` 先在会话 `BP_KardsSession_C.cards_reserve_changes`（`{activation_date, to_be_reserved, coming_back}`）里
+    取服务器时间（`server_time_on_logon` + 游戏运行秒数）之前最近一次生效、含这张卡的轮换，没命中才看卡面 `isReserved`；禁用卡
+    `BP_Logic_C.blacklistedCards` 开局时由 `cards_blacklist` 抄来。`--dump-sim-data` 的 `session` 段与研究记录 header 的 `session` 字段导出这三项
+    （`Reader::sim_session_json`），`World.set_session` 装进模拟器（服务器时间取 header 的 `unix_ms`）。
+  - **服务器配置**（第二局 #2 的真正原因）：开发候选池过 `GetAllActiveStaticCards` 的卡组系列过滤，系列 21（大洋洲风暴）要
+    `isCardSetConfigActive`，读 `ConfigSubsystem` 里服务器下发的 `oceania_storm_date`（MAINTENANCE.md“服务器配置”）。模拟器原来读不到，
+    PAMS 的“花费不大于 4 的英国指令”候选池少了该系列的 5 张，`Array_ShuffleFromStream` 每个元素消耗一步，随机流因此少 5 步。
+    `--dump-sim-data` / 研究记录 header 的 `server_config` 导出整份配置（`Reader::sim_config_json`），`World.set_server_config` 装进占位的
+    `ConfigSubsystem` 对象，`ConfigSubsystem.Get*` 按 JSON 取值。另外导出的传递闭包原来不跟随字节码里引用的类默认对象
+    （`obj(Default__X_C).F()`），漏掉了 `DeckAndCollectionUtilityFunctions_C` 等 15 个蓝图函数库，现已补上（多 39 个类）。
+  - **2026-11-26 五局整局零分歧**（随机流全程一致）。2026-11-19 的研究记录 header 里没有会话数据与服务器配置，用的是 2026-11-26 登录状态下的导出
+    （同一游戏版本：两份导出的 9067 个函数解码后逐条相同、类默认值相同）；之后录的研究记录 header 自带对局当时的两份数据。
 
 ## 2. 路线
 
@@ -200,7 +222,7 @@ sim/
 | 阶段 | 内容 | 完成标准 | 状态 |
 | --- | --- | --- | --- |
 | M0 调研 | 卡牌字节码的接口统计；核心类是否在蓝图里；确定性证据 | 定下路线 | **已完成**（第 1、2 节） |
-| M1 导出与白板规则 | 核心类导出（`--dump-sim-data`，已完成）；研究记录 `--diag-sim-trace`（已完成）；`sim/` 虚拟机（已能执行随机流相关字节码）；原生函数（`BaseCardObject` / `kardsGameState` 主要部分已按反汇编实现，见 1.6 节）；重放框架 | 只涉及白板单位攻防的回合 100% 复现 | 进行中 |
+| M1 导出与白板规则 | 核心类导出（`--dump-sim-data`，已完成）；研究记录 `--diag-sim-trace`（已完成）；`sim/` 虚拟机（已能执行随机流相关字节码）；原生函数（`BaseCardObject` / `kardsGameState` 主要部分已按反汇编实现，见 1.6 节）；重放框架（`sim/kards_sim/replay.py`，五局研究记录整局零分歧，见 1.7 节） | 只涉及白板单位攻防的回合 100% 复现 | 进行中 |
 | M2 卡牌效果 | 原生函数表补齐到覆盖目标卡池 | 覆盖范围内回合级一致率 ≥ 95% | 待办 |
 | M3 基线智能体 | 随机、贪心，以及“采样对方手牌（确定化）+ MCTS” | 贪心对随机胜率 > 90%，MCTS 稳定胜过贪心 | 待办 |
 | M4 学习 | 策略 / 价值网络；对局记录行为克隆热启动，再自我对局 | 在真实记录上预测胜负明显好于统计基线 | 待办 |

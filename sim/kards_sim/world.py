@@ -16,7 +16,9 @@ CORE = {
     "notifier": "U_CardFunctionsNotifier_C",
     "playermoves": "BP_PlayerMoves_C",
     "gameinstance": "BP_KardsGameInstance_C",
+    "session": "BP_KardsSession_C",
 }
+UNIX_EPOCH_TICKS = 621355968000000000      # FDateTime：0001-01-01 起的 100ns 数
 
 # 牌区下标（研究记录 zones[side][k]，同记牌器 ZONE_*）→ ECardLocationEnum
 ZONE_LOC = {0: (3, 4), 1: (1, 2), 2: (5, 6), 3: (8, 8), 4: (7, 7)}   # (left, right)
@@ -31,6 +33,12 @@ class World:
         if "CardLibrary" not in prog.classes:
             prog.classes["CardLibrary"] = ClassInfo("CardLibrary", {}, True, prog.sym)
         self.o["cardlibrary"] = vm.new("CardLibrary")
+        # 服务器配置子系统（原生，导出里只有函数签名）：同样放占位对象，GetEngineSubsystem(ConfigSubsystem) 返回它
+        if "ConfigSubsystem" not in prog.classes:
+            prog.classes["ConfigSubsystem"] = ClassInfo("ConfigSubsystem", {}, True, prog.sym)
+        self.o["config"] = vm.new("ConfigSubsystem")
+        self.o["config"].props["config"] = {}
+        vm.refs["config"] = self.o["config"]
         self._wire()
         lg, gs, mc = self.o["logic"], self.o["gamestate"], self.o["matchcontroller"]
         other = 2 if local_side == 1 else 1
@@ -92,6 +100,29 @@ class World:
                         if t is not o and t.cls.isa(target):
                             o.props[p.name] = t
                             break
+
+    def set_server_config(self, cfg):
+        """服务器配置（Reader::sim_config_json：系列上线日期 <系列>_date、服务器开关等）。没有时为空，
+        Get* 全部返回失败（isCardSetConfigActive 为假、Get Is Server Config 为假）"""
+        self.o["config"].props["config"] = cfg if isinstance(cfg, dict) else {}
+
+    def set_session(self, sess, unix_ms):
+        """会话里服务器下发的卡池数据（Reader::sim_session_json 的导出）。IsCardReserved 按服务器时间取最近一次已生效的
+        轮换（cards_reserve_changes），没命中才看卡面 isReserved；服务器时间 = server_time_on_logon + 游戏运行秒数，
+        这里直接把 server_time_on_logon 设成对局时间（GetRealTimeSeconds 取 0）。禁用卡（cards_blacklist）游戏开局时
+        由 Logic 抄进 blacklistedCards，模拟器不跑那段，直接写"""
+        s = self.o.get("session")
+        if s is None or not isinstance(sess, dict):
+            return
+        s.props["server_time_on_logon"] = {"Ticks": UNIX_EPOCH_TICKS + int(unix_ms) * 10_000}
+        s.props["cards_reserve_changes"] = [
+            {"activation_date": dict(c.get("activation_date") or {"Ticks": 0}),
+             "to_be_reserved": set(c.get("to_be_reserved") or ()), "coming_back": set(c.get("coming_back") or ())}
+            for c in sess.get("cards_reserve_changes") or []]
+        bl = [{"card_type": c.get("card_type", ""), "end_date": dict(c.get("end_date") or {"Ticks": 0})}
+              for c in sess.get("cards_blacklist") or []]
+        s.props["cards_blacklist"] = bl
+        self.o["logic"].props["blacklistedCards"] = {c["card_type"]: c["end_date"] for c in bl}
 
     @property
     def cf(self):

@@ -418,7 +418,104 @@ def _campaign_name(vm, o, p):
 
 @N.reg("SubsystemBlueprintLibrary.GetEngineSubsystem", "SubsystemBlueprintLibrary.GetGameInstanceSubsystem")
 def _subsystem(vm, o, p):
-    return _ret(p, None)                  # 日志 / 配置子系统：上下文为空，调用跳过
+    # 只有配置子系统有对象（World.set_server_config）；日志等子系统：上下文为空，调用跳过
+    cls = _args(p)[0] if p else None
+    nm = getattr(cls, "name", cls)
+    return _ret(p, vm.refs.get("config") if nm == "ConfigSubsystem" else None)
+
+
+def _config_get(vm, o, p, conv):
+    """ConfigSubsystem.Get*(FieldName, out Value) -> bool：服务器配置（Reader::sim_config_json 导出的 JSON 顶层）里取值"""
+    a = _args(p)
+    cfg = o.props.get("config") if o is not None else None
+    v = cfg.get(a[0]) if isinstance(cfg, dict) else None
+    out = conv(v)
+    ok = out is not None
+    if ok:
+        p[list(p)[1]] = out
+    return _ret(p, ok)
+
+
+def _as_bool(v):
+    # FJsonValue::TryGetBool：布尔原样、数字非 0、字符串按 FString::ToBool（"true" / "yes" / "on" / 非 0 数字）
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v != 0
+    if isinstance(v, str):
+        s = v.strip().lower()
+        return s in ("true", "yes", "on") or (s.lstrip("-").replace(".", "", 1).isdigit() and float(s) != 0)
+    return None
+
+
+def _as_str(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return None if v is None or isinstance(v, (dict, list)) else str(v)
+
+
+def _as_num(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+@N.reg("ConfigSubsystem.GetBool")
+def _cfg_bool(vm, o, p): return _config_get(vm, o, p, _as_bool)
+
+@N.reg("ConfigSubsystem.GetString")
+def _cfg_str(vm, o, p): return _config_get(vm, o, p, _as_str)
+
+@N.reg("ConfigSubsystem.GetFloat")
+def _cfg_float(vm, o, p): return _config_get(vm, o, p, lambda v: None if _as_num(v) is None else float(_as_num(v)))
+
+@N.reg("ConfigSubsystem.GetInt")
+def _cfg_int(vm, o, p): return _config_get(vm, o, p, lambda v: None if _as_num(v) is None else int(_as_num(v)))
+
+
+def datetime_ticks(s):
+    """FDateTime::Parse：年 月 日 时 分 秒 [毫秒]，分隔符 . - : 空格 T 均可（"2026.06.11-08.00.00" / "2023-10-01 00:00:00"）→ Ticks；不合格式返回 None"""
+    import datetime
+    import re
+    parts = [x for x in re.split(r"[.\-: T]", (s or "").strip()) if x]
+    if len(parts) not in (6, 7) or not all(x.isdigit() for x in parts):
+        return None
+    y, mo, d, h, mi, se = (int(x) for x in parts[:6])
+    ms = int(parts[6]) if len(parts) == 7 else 0
+    try:
+        delta = datetime.datetime(y, mo, d, h, mi, se) - datetime.datetime(1, 1, 1)
+    except ValueError:
+        return None
+    return delta.days * 864_000_000_000 + delta.seconds * 10_000_000 + ms * 10_000
+
+
+@N.reg("KismetMathLibrary.DateTimeFromString")
+def _dt_from_str(vm, o, p):
+    t = datetime_ticks(_args(p)[0])
+    if t is not None:
+        p[list(p)[1]] = {"Ticks": t}
+    return _ret(p, t is not None)
+
+
+@N.reg("FunctionLibrary.ConvertCardSetEnumToSnakeCase")
+def _set_snake(vm, o, p):
+    # 反汇编（2026-11-26）：枚举项名逐字符，i > 0 且（当前是大写、前一个不是大写）时先加 '_'，再转小写；
+    # 另有一个判定（推测是数字）也会先加 '_'，系列名里没有数字，没核实
+    v = _args(p)[0]
+    name = v if isinstance(v, str) else vm.prog.enums.get("ECardSetEnum", {}).get(v, "")
+    out = []
+    for i, c in enumerate(name):
+        if i > 0 and (c.isdigit() or (c.isupper() and not name[i - 1].isupper())):
+            out.append("_")
+        out.append(c.lower() if "A" <= c <= "Z" else c)
+    return _ret(p, "".join(out))
 
 
 @N.reg("KismetSystemLibrary.IsValidInterface")

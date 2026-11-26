@@ -2566,6 +2566,209 @@ public:
         o << "\n}}\n";
     }
 
+    // 模拟器导出用的反射序列化（dump_sim_data 与研究记录的会话数据共用）
+    static std::string sim_js(const std::string& s) {
+        std::string r = "\"";
+        for (char c : s) { if (c == '"' || c == '\\') r += '\\'; if ((unsigned char)c >= 0x20) r += c; }
+        return r + "\"";
+    }
+    std::string sim_obj_full(uint64_t q) {
+        std::string nm = object_name(q), on;
+        UObjectHead u;
+        if (uobject(q, u) && u.outer) try { on = object_name(u.outer); } catch (...) {}
+        return (on.empty() ? "" : on + ".") + nm;
+    }
+    std::string sim_field_type(uint64_t f) {
+        uint64_t fc = safe_u64(f + 0x08);
+        if (!fc) return std::string();
+        try { return fname(u32(fc), u32(fc + 4)); } catch (...) { return std::string(); }
+    }
+    // 地址 a 处属性 f 的值 → JSON；all = 已知对象指针（对象引用只写集合里的，其余写 null）
+    std::string sim_val_json(uint64_t a, uint64_t f, int depth, const std::set<uint64_t>& all) {
+        const std::string t = sim_field_type(f);
+        try {
+            if (t == "IntProperty") return std::to_string(i32(a));
+            if (t == "UInt32Property") return std::to_string(u32(a));
+            if (t == "Int64Property" || t == "UInt64Property") return std::to_string((long long)u64(a));
+            if (t == "Int16Property") { int16_t v; if (!read(a, &v, 2)) return "null"; return std::to_string(v); }
+            if (t == "ByteProperty") return std::to_string(u8(a));
+            if (t == "EnumProperty") { int32_t sz = i32(f + 0x34); return std::to_string(sz == 1 ? (int)u8(a) : sz == 2 ? (int)(u32(a) & 0xFFFF) : i32(a)); }
+            if (t == "BoolProperty") { uint8_t m = u8(f + 0x73); return (u8(a + u8(f + 0x71) - 0) & (m ? m : 0xFF)) ? "true" : "false"; }
+            if (t == "FloatProperty") { float v; uint32_t b = u32(a); memcpy(&v, &b, 4); char s[40]; snprintf(s, sizeof s, "%.9g", std::isfinite(v) ? v : 0.f); return s; }
+            if (t == "DoubleProperty") { double v; uint64_t b = u64(a); memcpy(&v, &b, 8); char s[40]; snprintf(s, sizeof s, "%.17g", std::isfinite(v) ? v : 0.0); return s; }
+            if (t == "NameProperty") return sim_js(fname(u32(a), u32(a + 4)));
+            if (t == "StrProperty") {
+                uint64_t d = u64(a); int32_t n = i32(a + 8);
+                if (!d || n <= 0 || n > 4096) return "\"\"";
+                std::vector<wchar_t> w((size_t)n);
+                if (!read(d, w.data(), (size_t)n * 2)) return "null";
+                const int wl = (int)wcsnlen(w.data(), (size_t)n);
+                std::string u((size_t)wl * 3 + 1, '\0');
+                const int ul = WideCharToMultiByte(CP_UTF8, 0, w.data(), wl, u.data(), (int)u.size(), nullptr, nullptr);
+                u.resize(ul > 0 ? (size_t)ul : 0);
+                return sim_js(u);
+            }
+            if (t == "ObjectProperty" || t == "ClassProperty" || t == "WeakObjectProperty" || t == "InterfaceProperty") {
+                uint64_t q = u64(a);
+                if (!q || !all.count(q)) return "null";
+                return sim_js(class_of(q) + " " + sim_obj_full(q));
+            }
+            if (t == "StructProperty" && depth < 6) {
+                uint64_t st = safe_u64(f + 0x70);
+                if (!st) return "null";
+                std::string r = "{";
+                int g = 0;
+                for (uint64_t c = safe_u64(st + 0x50); c && g < 512; c = safe_u64(c + 0x18), ++g) {
+                    std::string nm; try { nm = fname(u32(c + 0x20), u32(c + 0x24)); } catch (...) { continue; }
+                    r += (g ? "," : "") + sim_js(nm) + ":" + sim_val_json(a + (uint64_t)i32(c + 0x44), c, depth + 1, all);
+                }
+                return r + "}";
+            }
+            if ((t == "MapProperty" || t == "SetProperty") && depth < 6) {
+                // TMap / TSet = TSparseArray<TSetElement>：元素 = TPair（或值）+ HashNextId + HashIndex；空槽看 AllocationFlags。
+                // 布局同 dump_value。映射导出成 [[键, 值], …]（键可能不是字符串），集合导出成 [值, …]
+                uint64_t kf = safe_u64(f + 0x70), vf = t == "MapProperty" ? safe_u64(f + 0x78) : 0;
+                auto isp = [&](uint64_t q) { std::string it = q ? sim_field_type(q) : ""; return it.size() >= 8 && it.compare(it.size() - 8, 8, "Property") == 0; };
+                if (!isp(kf) || (t == "MapProperty" && !isp(vf))) return "null";
+                int32_t ks = i32(kf + 0x34), vs = vf ? i32(vf + 0x34) : 0;
+                int32_t valign = vs >= 8 ? 8 : vs >= 4 ? 4 : 1;
+                int32_t voff = vf ? (ks + valign - 1) / valign * valign : 0;
+                int32_t stride = vf ? (voff + vs + 7) / 8 * 8 + 8 : (ks + 8 + 7) / 8 * 8;
+                uint64_t data = u64(a); int32_t mx = i32(a + 12), max_bits = i32(a + 44);
+                if (!data || mx <= 0) return "[]";
+                if (mx > 4096) mx = 4096;
+                if (max_bits < 0 || max_bits > 65536) max_bits = 0;
+                std::vector<uint32_t> bits(std::max<size_t>(4, (size_t)(std::max(max_bits, mx) + 31) / 32 + 1), 0);
+                if (max_bits <= 128) read(a + 16, bits.data(), 16);
+                else { uint64_t sec = u64(a + 32); if (sec) read(sec, bits.data(), ((size_t)(max_bits + 31) / 32) * 4); }
+                std::string r = "[";
+                bool f1 = true;
+                for (int32_t k = 0; k < mx; ++k) {
+                    if (!((bits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
+                    uint64_t e = data + (uint64_t)k * stride;
+                    r += (f1 ? "" : ",");
+                    f1 = false;
+                    if (vf) r += "[" + sim_val_json(e, kf, depth + 1, all) + "," + sim_val_json(e + voff, vf, depth + 1, all) + "]";
+                    else r += sim_val_json(e, kf, depth + 1, all);
+                }
+                return r + "]";
+            }
+            if (t == "ArrayProperty" && depth < 6) {
+                uint64_t inner = 0;
+                for (int k = 0; k < 2 && !inner; ++k) {
+                    uint64_t q = safe_u64(f + 0x70 + 8 * k);
+                    std::string it = q ? sim_field_type(q) : "";
+                    if (it.size() >= 8 && it.compare(it.size() - 8, 8, "Property") == 0) inner = q;
+                }
+                uint64_t d = u64(a); int32_t n = i32(a + 8);
+                if (!inner || n <= 0) return "[]";
+                if (n > 512) n = 512;
+                int32_t es = i32(inner + 0x34);
+                std::string r = "[";
+                for (int32_t k = 0; k < n; ++k) r += (k ? "," : "") + sim_val_json(d + (uint64_t)k * es, inner, depth + 1, all);
+                return r + "]";
+            }
+        } catch (...) { return "null"; }
+        return "null";
+    }
+    // 服务器配置（B-054）：引擎子系统 ConfigSubsystem 的 JSON 配置（系列上线日期 <系列>_date、服务器开关等），蓝图经
+    // GetEngineSubsystem(ConfigSubsystem).GetString / GetBool 读。配置不在反射属性里，按原生布局读（2026-11-26 反汇编 GetString，
+    // MAINTENANCE.md“服务器配置”）：+0x70 就绪标志，+0x78 TSharedPtr<FJsonValue>（Type 6 = 对象）；FJsonValue: Type(EJson) @+8，
+    // 载荷 @+0x10（字符串 FString / 数字 double / 布尔 / 数组 TArray<TSharedPtr> / 对象 TSharedPtr<FJsonObject>）；
+    // FJsonObject.Values = TMap<FString, TSharedPtr<FJsonValue>> @+0（元素 40 字节：键 @0、值指针 @16）。没就绪 / 找不到时返回 null
+    std::string sim_json_value(uint64_t jv, int depth) {
+        if (!jv) return "null";
+        const int32_t t = i32(jv + 8);
+        auto fstr = [&](uint64_t a) {
+            uint64_t d = u64(a); int32_t n = i32(a + 8);
+            if (!d || n <= 0 || n > 4096) return std::string();
+            std::vector<wchar_t> w((size_t)n);
+            if (!read(d, w.data(), (size_t)n * 2)) return std::string();
+            const int wl = (int)wcsnlen(w.data(), (size_t)n);
+            std::string s((size_t)wl * 3 + 1, '\0');
+            const int ul = WideCharToMultiByte(CP_UTF8, 0, w.data(), wl, s.data(), (int)s.size(), nullptr, nullptr);
+            s.resize(ul > 0 ? (size_t)ul : 0);
+            return s;
+        };
+        if (t == 2) return sim_js(fstr(jv + 0x10));
+        if (t == 3) { double v; uint64_t b = u64(jv + 0x10); memcpy(&v, &b, 8); char s[40]; snprintf(s, sizeof s, "%.17g", std::isfinite(v) ? v : 0.0); return s; }
+        if (t == 4) return u8(jv + 0x10) ? "true" : "false";
+        if (t == 5 && depth < 4) {
+            uint64_t d = u64(jv + 0x10); int32_t n = i32(jv + 0x18);
+            if (!d || n <= 0) return "[]";
+            if (n > 512) n = 512;
+            std::string r = "[";
+            for (int32_t k = 0; k < n; ++k) r += (k ? "," : "") + sim_json_value(u64(d + (uint64_t)k * 16), depth + 1);
+            return r + "]";
+        }
+        if (t == 6 && depth < 4) {
+            const uint64_t jo = u64(jv + 0x10);
+            if (!jo) return "null";
+            uint64_t data = u64(jo); int32_t mx = i32(jo + 12), max_bits = i32(jo + 44);
+            if (!data || mx <= 0) return "{}";
+            if (mx > 4096) mx = 4096;
+            if (max_bits < 0 || max_bits > 65536) max_bits = 0;
+            std::vector<uint32_t> bits(std::max<size_t>(4, (size_t)(std::max(max_bits, mx) + 31) / 32 + 1), 0);
+            if (max_bits <= 128) read(jo + 16, bits.data(), 16);
+            else { uint64_t sec = u64(jo + 32); if (sec) read(sec, bits.data(), ((size_t)(max_bits + 31) / 32) * 4); }
+            std::string r = "{";
+            bool first = true;
+            for (int32_t k = 0; k < mx; ++k) {
+                if (!((bits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
+                const uint64_t e = data + (uint64_t)k * 40;
+                r += (first ? "" : ",") + sim_js(fstr(e)) + ":" + sim_json_value(u64(e + 16), depth + 1);
+                first = false;
+            }
+            return r + "}";
+        }
+        return "null";
+    }
+    std::string sim_config_json() {
+        const uint64_t cls = find_class("ConfigSubsystem");
+        if (!cls) return "null";
+        uint64_t obj = 0;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            if (obj) return;
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls || !is_instance_of(ptr, cls, "ConfigSubsystem")) return;
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0) return;
+            obj = ptr;
+        });
+        try {
+            if (!obj || !u8(obj + 0x70)) return "null";
+            const uint64_t jv = u64(obj + 0x78);
+            if (!jv || i32(jv + 8) != 6) return "null";
+            return sim_json_value(jv, 0);
+        } catch (...) { return "null"; }
+    }
+    // 会话里服务器下发的卡池数据（B-054，docs/SIMULATOR.md 1.7）：BP_KardsSession_C 的 cards_reserve_changes（轮换计划）、
+    // cards_blacklist（禁用卡）、server_time_on_logon。登录后才有，不是对局信息。找不到会话时返回 null
+    std::string sim_session_json() {
+        const uint64_t cls = find_class("BP_KardsSession_C");
+        if (!cls) return "null";
+        uint64_t obj = 0, ocls = 0;
+        for_each_object([&](int32_t, uint64_t ptr) {
+            if (obj) return;
+            UObjectHead u;
+            if (!uobject(ptr, u) || !u.cls || !is_instance_of(ptr, cls, "BP_KardsSession_C")) return;
+            std::string on; try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
+            if (on.rfind("Default__", 0) == 0 || (u.flags & 0x80000)) return;
+            obj = ptr; ocls = u.cls;
+        });
+        if (!obj) return "null";
+        static const std::set<uint64_t> none;
+        std::string r = "{";
+        bool first = true;
+        for (const char* nm : {"cards_reserve_changes", "cards_blacklist", "server_time_on_logon"}) {
+            const PropInfo p = find_property(ocls, nm);
+            if (p.offset < 0) continue;
+            r += (first ? "" : ",") + sim_js(nm) + ":" + sim_val_json(obj + (uint64_t)p.offset, p.field, 0, none);
+            first = false;
+        }
+        return r + "}";
+    }
+
     // 模拟器导出（B-054 M1，--dump-sim-data）：卡牌类 + 核心规则类（BP_CardFunctions_C / BP_Logic_C / BP_GameState_Battle_C …）
     // 以及字节码里引用到的全部蓝图类（传递闭包）。每个类：父类、自身属性布局（名字 / 类型 / 偏移 / 大小 / 标志 / 内层类型）、
     // 类默认对象的原始字节、每个函数的标志与参数 / 局部变量布局和字节码。被调用的原生函数只导出签名；
@@ -2595,24 +2798,11 @@ public:
             if (seed && bp_set.insert(ptr).second) queue.push_back(ptr);
         });
         for (auto& [ob, c] : defaults) if (!cdo_of.count(c)) cdo_of[c] = ob;
-        auto js = [](const std::string& s) {
-            std::string r = "\"";
-            for (char c : s) { if (c == '"' || c == '\\') r += '\\'; if ((unsigned char)c >= 0x20) r += c; }
-            return r + "\"";
-        };
+        auto js = [](const std::string& s) { return sim_js(s); };
         static const char* HX = "0123456789abcdef";
         auto hexs = [&](const std::vector<uint8_t>& b) { std::string h; h.reserve(b.size() * 2); for (uint8_t x : b) { h += HX[x >> 4]; h += HX[x & 15]; } return h; };
-        auto obj_full = [&](uint64_t q) {
-            std::string nm = object_name(q), on;
-            UObjectHead u;
-            if (uobject(q, u) && u.outer) try { on = object_name(u.outer); } catch (...) {}
-            return (on.empty() ? "" : on + ".") + nm;
-        };
-        auto field_type = [&](uint64_t f) {
-            uint64_t fc = safe_u64(f + 0x08);
-            if (!fc) return std::string();
-            try { return fname(u32(fc), u32(fc + 4)); } catch (...) { return std::string(); }
-        };
+        auto obj_full = [&](uint64_t q) { return sim_obj_full(q); };
+        auto field_type = [&](uint64_t f) { return sim_field_type(f); };
         // 属性 → JSON；内层（ArrayProperty 的元素、Map 的键值等）递归，深度有限
         std::function<std::string(uint64_t, int)> prop_json = [&](uint64_t f, int depth) -> std::string {
             std::string t = field_type(f), nm;
@@ -2658,93 +2848,7 @@ public:
             return r + ",\"props\":" + props_json(fn);
         };
         // 类默认对象的属性值 → JSON（离线虚拟机初始化对象用；原始字节里的 FName / 字符串 / 数组离线解析不了）
-        std::function<std::string(uint64_t, uint64_t, int)> val_json = [&](uint64_t a, uint64_t f, int depth) -> std::string {
-            const std::string t = field_type(f);
-            try {
-                if (t == "IntProperty") return std::to_string(i32(a));
-                if (t == "UInt32Property") return std::to_string(u32(a));
-                if (t == "Int64Property" || t == "UInt64Property") return std::to_string((long long)u64(a));
-                if (t == "Int16Property") { int16_t v; if (!read(a, &v, 2)) return "null"; return std::to_string(v); }
-                if (t == "ByteProperty") return std::to_string(u8(a));
-                if (t == "EnumProperty") { int32_t sz = i32(f + 0x34); return std::to_string(sz == 1 ? (int)u8(a) : sz == 2 ? (int)(u32(a) & 0xFFFF) : i32(a)); }
-                if (t == "BoolProperty") { uint8_t m = u8(f + 0x73); return (u8(a + u8(f + 0x71) - 0) & (m ? m : 0xFF)) ? "true" : "false"; }
-                if (t == "FloatProperty") { float v; uint32_t b = u32(a); memcpy(&v, &b, 4); char s[40]; snprintf(s, sizeof s, "%.9g", std::isfinite(v) ? v : 0.f); return s; }
-                if (t == "DoubleProperty") { double v; uint64_t b = u64(a); memcpy(&v, &b, 8); char s[40]; snprintf(s, sizeof s, "%.17g", std::isfinite(v) ? v : 0.0); return s; }
-                if (t == "NameProperty") return js(fname(u32(a), u32(a + 4)));
-                if (t == "StrProperty") {
-                    uint64_t d = u64(a); int32_t n = i32(a + 8);
-                    if (!d || n <= 0 || n > 4096) return "\"\"";
-                    std::vector<wchar_t> w((size_t)n);
-                    if (!read(d, w.data(), (size_t)n * 2)) return "null";
-                    const int wl = (int)wcsnlen(w.data(), (size_t)n);
-                    std::string u((size_t)wl * 3 + 1, '\0');
-                    const int ul = WideCharToMultiByte(CP_UTF8, 0, w.data(), wl, u.data(), (int)u.size(), nullptr, nullptr);
-                    u.resize(ul > 0 ? (size_t)ul : 0);
-                    return js(u);
-                }
-                if (t == "ObjectProperty" || t == "ClassProperty" || t == "WeakObjectProperty" || t == "InterfaceProperty") {
-                    uint64_t q = u64(a);
-                    if (!q || !all.count(q)) return "null";
-                    return js(class_of(q) + " " + obj_full(q));
-                }
-                if (t == "StructProperty" && depth < 6) {
-                    uint64_t st = safe_u64(f + 0x70);
-                    if (!st) return "null";
-                    std::string r = "{";
-                    int g = 0;
-                    for (uint64_t c = safe_u64(st + 0x50); c && g < 512; c = safe_u64(c + 0x18), ++g) {
-                        std::string nm; try { nm = fname(u32(c + 0x20), u32(c + 0x24)); } catch (...) { continue; }
-                        r += (g ? "," : "") + js(nm) + ":" + val_json(a + (uint64_t)i32(c + 0x44), c, depth + 1);
-                    }
-                    return r + "}";
-                }
-                if ((t == "MapProperty" || t == "SetProperty") && depth < 6) {
-                    // TMap / TSet = TSparseArray<TSetElement>：元素 = TPair（或值）+ HashNextId + HashIndex；空槽看 AllocationFlags。
-                    // 布局同 dump_value。映射导出成 [[键, 值], …]（键可能不是字符串），集合导出成 [值, …]
-                    uint64_t kf = safe_u64(f + 0x70), vf = t == "MapProperty" ? safe_u64(f + 0x78) : 0;
-                    auto isp = [&](uint64_t q) { std::string it = q ? field_type(q) : ""; return it.size() >= 8 && it.compare(it.size() - 8, 8, "Property") == 0; };
-                    if (!isp(kf) || (t == "MapProperty" && !isp(vf))) return "null";
-                    int32_t ks = i32(kf + 0x34), vs = vf ? i32(vf + 0x34) : 0;
-                    int32_t valign = vs >= 8 ? 8 : vs >= 4 ? 4 : 1;
-                    int32_t voff = vf ? (ks + valign - 1) / valign * valign : 0;
-                    int32_t stride = vf ? (voff + vs + 7) / 8 * 8 + 8 : (ks + 8 + 7) / 8 * 8;
-                    uint64_t data = u64(a); int32_t mx = i32(a + 12), max_bits = i32(a + 44);
-                    if (!data || mx <= 0) return "[]";
-                    if (mx > 4096) mx = 4096;
-                    if (max_bits < 0 || max_bits > 65536) max_bits = 0;
-                    std::vector<uint32_t> bits(std::max<size_t>(4, (size_t)(std::max(max_bits, mx) + 31) / 32 + 1), 0);
-                    if (max_bits <= 128) read(a + 16, bits.data(), 16);
-                    else { uint64_t sec = u64(a + 32); if (sec) read(sec, bits.data(), ((size_t)(max_bits + 31) / 32) * 4); }
-                    std::string r = "[";
-                    bool f1 = true;
-                    for (int32_t k = 0; k < mx; ++k) {
-                        if (!((bits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
-                        uint64_t e = data + (uint64_t)k * stride;
-                        r += (f1 ? "" : ",");
-                        f1 = false;
-                        if (vf) r += "[" + val_json(e, kf, depth + 1) + "," + val_json(e + voff, vf, depth + 1) + "]";
-                        else r += val_json(e, kf, depth + 1);
-                    }
-                    return r + "]";
-                }
-                if (t == "ArrayProperty" && depth < 6) {
-                    uint64_t inner = 0;
-                    for (int k = 0; k < 2 && !inner; ++k) {
-                        uint64_t q = safe_u64(f + 0x70 + 8 * k);
-                        std::string it = q ? field_type(q) : "";
-                        if (it.size() >= 8 && it.compare(it.size() - 8, 8, "Property") == 0) inner = q;
-                    }
-                    uint64_t d = u64(a); int32_t n = i32(a + 8);
-                    if (!inner || n <= 0) return "[]";
-                    if (n > 512) n = 512;
-                    int32_t es = i32(inner + 0x34);
-                    std::string r = "[";
-                    for (int32_t k = 0; k < n; ++k) r += (k ? "," : "") + val_json(d + (uint64_t)k * es, inner, depth + 1);
-                    return r + "]";
-                }
-            } catch (...) { return "null"; }
-            return "null";
-        };
+        auto val_json = [&](uint64_t a, uint64_t f, int depth) { return sim_val_json(a, f, depth, all); };
         // 整条继承链上的属性值，只写与父类类默认对象不同的（父类没有类默认对象时全写）；原生父类记进 native_supers
         std::map<uint64_t, std::map<std::string, std::string>> dcache;
         std::set<uint64_t> native_supers;
@@ -2835,6 +2939,10 @@ public:
                                 else native_fn.insert(q);
                             } else if (cc == "BlueprintGeneratedClass" && bp_set.insert(q).second) queue.push_back(q);
                             else if (cc == "ScriptStruct" || cc == "UserDefinedStruct") structs.insert(q);
+                            else if (u.cls && class_of(u.cls) == "BlueprintGeneratedClass" && object_name(q).rfind("Default__", 0) == 0) {
+                                // 引用的是蓝图函数库等的类默认对象（obj(Default__X_C).F(...)）：把它的类也导出
+                                if (bp_set.insert(u.cls).second) queue.push_back(u.cls);
+                            }
                         } catch (...) {}
                     } else {
                         try {
@@ -2929,7 +3037,8 @@ public:
                 first = false;
             } catch (...) {}
         }
-        o << "\n},\"sym\":{";
+        o << "\n},\"session\":" << sim_session_json() << ",\"server_config\":" << sim_config_json();
+        o << ",\"sym\":{";
         first = true;
         char hx[24];
         for (auto& [q, nm] : sym) { snprintf(hx, sizeof hx, "%llx", (unsigned long long)q); o << (first ? "" : ",") << "\n\"" << hx << "\":" << js(nm); first = false; }

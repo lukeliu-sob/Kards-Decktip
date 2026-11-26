@@ -463,7 +463,26 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 - `BP_Logic_C.LoadAllStaticCards` 有一套服务器开关的热修机制：配置 `use_bal_edits` 为真且存在 `<卡名>_bal` 类时，
   静态卡改用该类生成（再把 `Name` / `cardSet` 设回本体，玩家看不到区别）。2026-11 的客户端里没有任何 `_bal` 卡牌类
   （旧卡名表里的 166 个 `_bal` id 是早期版本的），这条分支不生效。将来若再出现 `_bal` 类，`--dump-card-data`
-  会把它们一起导出，届时候选池的费用等条件应改用 `_bal` 类的数值。
+  会把它们一起导出，届时候选池的费用等条件应改用 `_bal` 类的数值。（2026-11-26 读到的服务器配置里没有 `use_bal_edits` 键，即为假。）
+
+### 服务器配置（`ConfigSubsystem`，B-054）
+
+引擎子系统 `ConfigSubsystem`（原生，唯一反射属性是 `OnConfigReady_BP` 委托）保存服务器下发的 JSON 配置，蓝图经
+`GetEngineSubsystem(ConfigSubsystem).GetString / GetBool / GetInt …` 读取（`UtilityFunctions_C."Get Is Server Config"` 等）。
+2026-11-26 反汇编 `GetString` 得到的原生布局（`Reader::sim_config_json` 按此读，`--dump-sim-data` 的 `server_config`）：
+
+- `+0x70` 就绪标志（u8）；`+0x78` `TSharedPtr<FJsonValue>`，Type 为 6（对象）。
+- `FJsonValue`：`EJson Type` @+8（2 字符串 / 3 数字 / 4 布尔 / 5 数组 / 6 对象），载荷 @+0x10（`FString` / `double` / `bool` /
+  `TArray<TSharedPtr<FJsonValue>>` / `TSharedPtr<FJsonObject>`）。
+- `FJsonObject.Values` = `TMap<FString, TSharedPtr<FJsonValue>>` @+0，元素 40 字节（键 @0、值指针 @16），布局同反射的 TMap。
+
+当时 148 个键，含各卡组系列的上线日期 `<系列蛇形名>_date`（如 `oceania_storm_date` = `2026.06.11-08.00.00`）和 `reserve_changes`
+（与会话的 `cards_reserve_changes` 同一份轮换计划）。系列蛇形名由 `FunctionLibrary.ConvertCardSetEnumToSnakeCase` 从 `ECardSetEnum`
+项名转换（大写且前一个不是大写时加 `_`，全转小写）。
+
+候选池 `BP_CardFunctions_C.GetAllActiveStaticCards` 按卡组系列过滤：`IsChinaISBN` 为真时只收基础系列（1）；系列 2–7 只在
+`includeNotAttainable` 时收；8–10、12、13、15–20 直接收；21（`OceaniaStorm`）要 `DeckAndCollectionUtilityFunctions_C.isCardSetConfigActive`
+（服务器时间晚于配置里该系列的 `_date`）；11、14 与 22 以上不收。之后再过 reserved 与禁用卡。
 
 ## 7. 竞技场（draft）
 
