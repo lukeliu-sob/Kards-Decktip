@@ -1,0 +1,477 @@
+"""用普通对局记录（只有可见信息）重放：确定化补齐隐藏信息，只比对玩家看得到的局面。docs/SIMULATOR.md 第 3 节。
+
+和研究记录（replay.Replayer）比，对局记录缺：双方牌库顺序、对方手牌是哪些牌、对方开发选中的牌、对方调度。这里：
+
+- 卡名：记录里所有出现过的 (id, 卡名)（出牌、揭示、目标、子动作 …）；没露面的 id 按卡组清单剩下的卡名补
+  （我方 = 开局手牌 + header.me.deck，对方 = 结束时的 opp_deck）。开局卡的 id 每方 40 个，从总部 id 起连续。
+- 牌库顺序：我方按记录里从牌库抽到的先后排；每条动作之前再把这条动作里我方会从牌库抽到的牌挪到牌库顶（记录的 move），
+  对方手牌已满抽到直接进弃牌堆的牌（露出 id 的普通抽牌）也一样。
+  对方按卡在记录里第一次露面的先后排，开局手牌取最前面的几张；对方出牌时那张不在模拟器的对方手牌里，就和一张
+  之后不会露面（或最晚露面）的手牌对调（repairs 记下次数）。
+- 我方调度照记录的 mulligan；对方调度不知道，当作没换。
+- 对方开发选中的牌：之后露面时的卡名（opp_generated 给出生成牌 id），没露面就取模拟器候选里的第一张。
+- 对方攻击未摧毁的单位时记录里没有目标：跳过这条动作（gaps 记下）。
+- 建卡顺序（= AllCardsInBattle 的遍历顺序，随机选牌的候选顺序）跟着调度前的牌库顺序走，也是隐藏的。随机取数的步数与候选顺序无关，
+  所以随机流不受影响，只是选中的牌可能不同：search_order 在第一处“同一方同一牌区，记录有 X、模拟器有 Y”的分歧上对调 X、Y 的
+  建卡顺序重放，分歧后移就保留。
+- 对方没露面的牌早被普通抽牌抽走的，模拟器不知道，按卡名找牌（“抽 1 张 IJN 御藏号”）时会多抽：每条动作之后比对方牌库张数
+  （opp_hidden），模拟器少了就记下多抽到的牌，search_order 下一轮把它放进对方开局手牌。
+- 打出的单位攻防与记录（move 的 atk / def）不同：手牌里的随机加成给了别的牌，同样按建卡顺序对调（候选是身上有加成的同方牌）。
+
+比对（diff_visible）：每条 state 事件（回合开始的可见局面）对模拟器：双方总部 / 前线的 id、卡名、位置号、攻防，
+我方手牌，各区张数。
+"""
+from collections import Counter
+
+from .record import Record, code_of
+from .replay import ReplayBase, LOC_ZONE
+from .world import World
+
+ZONES = ("hand", "deck", "hq", "discard", "frontline")
+
+
+class RecordReplayer(ReplayBase):
+    def __init__(self, prog, path, session=None, server_config=None, order_swaps=(), opp_in_hand=()):
+        """order_swaps：建卡顺序里要对调的 (id, id)；opp_in_hand：放进对方开局手牌的 id（都由 search_order 推断）"""
+        self.order_swaps = list(order_swaps)
+        self.opp_in_hand = list(opp_in_hand)
+        self.extra_draws = []
+        self.error = None
+        self.R = R = Record(path) if isinstance(path, str) else path
+        self.my_si = 0 if R.local_side == "left" else 1
+        self.side_enum = {"me": 1 if R.local_side == "left" else 2}
+        self.side_enum["opp"] = 3 - self.side_enum["me"]
+        self.w = World(prog, R.match_id, self.side_enum["me"])
+        self.vm = self.w.vm
+        self.w.set_session(session or prog.session, R.head.get("start_unix_ms", 0))
+        self.w.set_server_config(server_config or prog.server_config)
+        self.repairs, self.gaps = [], []
+        self.names = self._collect_names()
+        first = self._first_state()
+        order = World.creation_order(first)
+        for a, b in self.order_swaps:
+            if a in order and b in order:
+                i, j = order.index(a), order.index(b)
+                order[i], order[j] = order[j], order[i]
+        self.order = order
+        self.cards = self.w.load_state(first, order)
+        self.setup_actions()
+        self._apply_my_mulligan()
+
+    # ---------------------------------------------------------------- 确定化
+    def _collect_names(self):
+        names = {}
+
+        def walk(x):
+            if isinstance(x, dict):
+                for ik, nk in (("id", "card"), ("target_id", "target_card"), ("selected_id", "selected_card"),
+                               ("cardID", "cardType"), ("cardID", "card_type")):
+                    if isinstance(x.get(ik), int) and isinstance(x.get(nk), str) and x[nk]:
+                        names.setdefault(x[ik], x[nk])
+                for v in x.values():
+                    walk(v)
+            elif isinstance(x, list):
+                for v in x:
+                    walk(v)
+        for e in self.R.ev:
+            walk(e)
+        return names
+
+    def _first_appearance(self, ids):
+        """ids 里每个 id 在记录里第一次出现（任何字段）的事件序号"""
+        first = {}
+        for k, e in enumerate(self.R.ev):
+            stack = [e]
+            while stack:
+                x = stack.pop()
+                if isinstance(x, dict):
+                    for ik in ("id", "target_id", "selected_id", "cardID"):
+                        v = x.get(ik)
+                        if isinstance(v, int) and v in ids and v not in first:
+                            first[v] = k
+                    stack.extend(x.values())
+                elif isinstance(x, list):
+                    stack.extend(x)
+        return first
+
+    def _first_state(self):
+        """调度前的开局局面（研究记录 state 的格式）：已知的照记录，隐藏的确定化"""
+        R = self.R
+        st0 = next(e for e in R.ev if e["type"] == "state")
+        mul = next((e for e in R.ev if e["type"] == "mulligan"), None)
+        my_hand = [c["id"] for c in (mul["opening"] if mul and mul.get("known") else st0["me"]["hand"])]
+        my_hq = st0["me"]["hq"][0]["id"]
+        opp_hq = st0["opp"]["hq"][0]["id"]
+        self.hq_name = {my_hq: st0["me"]["hq"][0]["card"], opp_hq: st0["opp"]["hq"][0]["card"]}
+        my_ids = [i for i in range(my_hq + 1, my_hq + 40)]
+        opp_ids = [i for i in range(opp_hq + 1, opp_hq + 40)]
+        # 卡名：已知的 + 卡组清单里剩下的
+        my_pool = Counter(self.names.get(i) for i in my_hand)
+        for c in R.head.get("me", {}).get("deck") or []:
+            my_pool[c["card"]] += c["count"]
+        od = next((e for e in R.ev if e["type"] == "opp_deck"), None)
+        opp_pool = Counter({c["card"]: c["count"] for c in (od["cards"] if od else [])})
+        for ids, pool in ((my_ids, my_pool), (opp_ids, opp_pool)):
+            for i in ids:
+                n = self.names.get(i)
+                if n and pool.get(n, 0) > 0:
+                    pool[n] -= 1
+            rest = sorted(pool.elements())
+            for i in ids:
+                if i not in self.names and rest:
+                    self.names[i] = rest.pop(0)
+        # 我方牌库：从牌库抽到的先后（调度换进来的在最前）
+        drawn = []
+        if mul and mul.get("known"):
+            drawn += [c["id"] for c in mul.get("drawn") or []]
+        for e in R.ev:
+            if e["type"] == "move" and e.get("side") == "me" and e.get("from") == "deck" and e.get("id") in my_ids:
+                if e["id"] not in drawn:
+                    drawn.append(e["id"])
+        my_deck = [i for i in drawn if i not in my_hand] + [i for i in my_ids if i not in drawn and i not in my_hand]
+        # 对方：按第一次露面排；开局手牌取最前面的几张
+        fa = self._first_appearance(set(opp_ids))
+        order = sorted((i for i in opp_ids if i in fa), key=lambda i: fa[i]) + [i for i in opp_ids if i not in fa]
+        # 对方普通抽牌记录里不带 id：带 id 抽到手里（move 的 action = draw）的是卡牌自己揭示的特殊抽取（如“在第四回合抽取”），
+        # 这些牌不能被普通抽牌提前抽走，放到牌库底。手牌已满抽到直接进弃牌堆的（discard_from_deck）是普通抽牌，由 run 挪到牌库顶
+        special = []
+        for k, e in enumerate(R.ev):
+            if e["type"] == "move" and e.get("side") == "opp" and e.get("action") == "draw" and fa.get(e.get("id")) == k \
+                    and e["id"] not in special:
+                special.append(e["id"])
+        order = [i for i in order if i not in special] + special
+        n_hand = st0["opp"].get("hand_count", 4)
+        opp_hand, opp_deck = order[:n_hand], order[n_hand:]
+        # 推断出“早就被普通抽牌抽走、一直没露面”的牌：放进开局手牌，换出一张同样没露面的
+        for x in self.opp_in_hand:
+            if x in opp_deck:
+                out = next((h for h in reversed(opp_hand) if h not in fa and h not in self.opp_in_hand), None)
+                if out is None:                        # 开局手牌都会露面：放到牌库顶，第一次普通抽牌就抽走
+                    opp_deck.remove(x)
+                    opp_deck.insert(0, x)
+                    continue
+                opp_hand[opp_hand.index(out)] = x
+                opp_deck[opp_deck.index(x)] = out
+
+        def card(i, slot):
+            return {"id": i, "n": self.names.get(i) or self.hq_name.get(i), "slot": slot, "atk": 0, "def": 0}
+        zones = [[[] for _ in range(8)] for _ in range(2)]
+        osi = 1 - self.my_si
+        zones[self.my_si][0] = [card(i, k) for k, i in enumerate(my_hand)]
+        zones[osi][0] = [card(i, k) for k, i in enumerate(opp_hand)]
+        zones[self.my_si][2] = [card(my_hq, 0)]
+        zones[osi][2] = [card(opp_hq, 0)]
+        decks = {self.my_si: [card(i, k) for k, i in enumerate(my_deck)], osi: [card(i, k) for k, i in enumerate(opp_deck)]}
+        return {"turn": 1, "zones": zones, "deck_l": decks[0], "deck_r": decks[1]}
+
+    def _deck_key(self, who):
+        return "DeckCardIDs_Left" if self.side_enum[who] == 1 else "DeckCardIDs_Right"
+
+    def _apply_my_mulligan(self):
+        """我方调度（记录的 mulligan）：换进来的占换出那几张的位置号，换出的回牌库底；牌库按数组下标重编位置号
+        （同研究记录的调度模型，replay.Replayer.apply_mulligans）"""
+        mul = next((e for e in self.R.ev if e["type"] == "mulligan"), None)
+        if not mul or not mul.get("known"):
+            return
+        hand_loc, deck_loc = (3, 1) if self.side_enum["me"] == 1 else (4, 2)
+        key = self._deck_key("me")
+        deck = list(self.w.gs.props[key])
+        for o_c, i_c in zip(mul.get("returned") or [], mul.get("drawn") or []):
+            o, i = self.cards.get(o_c["id"]), self.cards.get(i_c["id"])
+            if o is None or i is None:
+                continue
+            i.props["Location"], i.props["locationNumber"] = hand_loc, o.props.get("locationNumber", 0)
+            o.props["Location"] = deck_loc
+            deck = [x for x in deck if x != i_c["id"]] + [o_c["id"]]
+        self.w.gs.props[key] = deck
+        for k, x in enumerate(deck):
+            if x in self.cards and self.cards[x].props.get("Location") == deck_loc:
+                self.cards[x].props["locationNumber"] = k
+
+    def _arrange_draws(self, ids, who="me"):
+        """这条动作里这一方会从牌库抽到的牌（按先后）挪到牌库顶（DeckCardIDs 下标 0 是顶）"""
+        key = self._deck_key(who)
+        deck = list(self.w.gs.props[key])
+        want = [i for i in ids if i in deck]
+        if want and deck[:len(want)] != want:
+            self.w.gs.props[key] = want + [x for x in deck if x not in want]
+
+    def _place_opp(self, ids, at):
+        """把对方牌库里的 ids 挪到牌库第 at 张起（at = 这条动作里排在前面的普通抽牌张数）"""
+        key = self._deck_key("opp")
+        deck = list(self.w.gs.props[key])
+        want = [i for i in ids if i in deck]
+        if not want:
+            return
+        rest = [x for x in deck if x not in want]
+        self.w.gs.props[key] = rest[:at] + want + rest[at:]
+
+    def _ensure_opp_in_hand(self, cid, pos):
+        """对方出牌 cid 时它应在模拟器的对方手牌里；不在（还在牌库）就和一张手牌对调"""
+        hand_loc, deck_loc = (3, 1) if self.side_enum["opp"] == 1 else (4, 2)
+        sim = self.sim_cards()
+        x = sim.get(cid)
+        if x is None or x.props.get("Location") == hand_loc:
+            return
+        if x.props.get("Location") != deck_loc:
+            return                                            # 在场上 / 弃牌堆：真分歧，让比对报出来
+        fa = self._first_appearance({o.props["CardID"] for o in sim.values() if o.props.get("Location") == hand_loc
+                                     and o.props.get("side") == self.side_enum["opp"]})
+        hand = [o for o in sim.values() if o.props.get("Location") == hand_loc and o.props.get("side") == self.side_enum["opp"]
+                and o.props["CardID"] not in self.opp_in_hand]
+        if not hand:
+            return
+        # 之后不再露面的优先，其次最晚露面的；已经露过面（在 pos 之前）的不动
+        hand.sort(key=lambda o: -(fa.get(o.props["CardID"], 10 ** 9)))
+        y = hand[0]
+        if fa.get(y.props["CardID"], 10 ** 9) <= pos:
+            return
+        key = self._deck_key("opp")
+        deck = list(self.w.gs.props[key])
+        yid = y.props["CardID"]
+        deck = [yid if d == cid else d for d in deck]
+        self.w.gs.props[key] = deck
+        x.props["Location"], y.props["Location"] = y.props["Location"], x.props["Location"]
+        x.props["locationNumber"], y.props["locationNumber"] = y.props.get("locationNumber", 0), deck.index(yid)
+        self.repairs.append((cid, yid))
+
+    def _opp_choice(self, pos, a):
+        """对方开发选中的牌：opp_generated 给的生成牌 id 之后露面时的卡名；否则模拟器候选的第一张"""
+        for e in self.R.ev[pos:pos + 8]:
+            if e["type"] == "opp_generated" and abs(e.get("t", 0) - a.get("t", 0)) < 0.5:
+                n = e.get("card") or self.names.get(e.get("id"))
+                if n:
+                    return n
+                break
+        q = self.om.props.get("SelectCardToDrawPendingQueue") or []
+        for item in q:
+            for v in item.get("Values") or []:
+                if v.get("Name") == "spawnCards" and v.get("Text"):
+                    return v["Text"].split(";")[0]
+        return None
+
+    # ---------------------------------------------------------------- 重放
+    def run(self, on_state=None):
+        """按记录的事件顺序执行动作；每条 state 事件比对一次。返回 [(动作 idx, state 的回合, 分歧列表)]"""
+        R = self.R
+        done, out = set(), []
+        started = False
+        for pos, e in enumerate(R.ev):
+            if e["type"] == "action" and e.get("idx") not in done:
+                idx = e["idx"]
+                done.add(idx)
+                a = R.actions[idx]
+                if a.get("act") in ("start", "end_match"):
+                    continue
+                started = True
+                draws, opp_full, opp_named, opp_delta = [], [], [], 0
+                for f in R.ev[pos + 1:]:
+                    if f["type"] == "action" and f.get("idx") not in done:
+                        break
+                    if f["type"] == "move" and f.get("from") == "deck":
+                        if f.get("side") == "me":
+                            draws.append(f["id"])
+                        elif f.get("action") == "discard_from_deck":
+                            opp_full.append(f["id"])
+                        elif f.get("action") == "draw":
+                            opp_named.append(f["id"])
+                    elif f["type"] == "opp_hidden":
+                        opp_delta += f.get("deck_delta") or 0
+                self._arrange_draws(draws, "me")
+                # 对方：手牌满进弃牌堆的是普通抽牌，放牌库顶；露出 id 抽到手里的（按卡名找牌 / 自己抽自己）放在
+                # 这条动作的普通抽牌之后：普通抽牌张数 = 牌库减少的张数 - 露出 id 的张数
+                normal = max(len(opp_full), -opp_delta - len(opp_named))
+                self._arrange_draws(opp_full, "opp")
+                if opp_named:
+                    self._place_opp(opp_named, normal)
+                if a.get("side") == "opp" and a.get("act") == "play":
+                    self._ensure_opp_in_hand(a["id"], pos)
+                chosen = self._opp_choice(pos, a) if a.get("side") == "opp" and a.get("act") == "choose" else None
+                raw = R.to_raw(a, chosen)
+                if raw is None or any(x[2] is None and x[0] != "playerID" for x in raw["data"]):
+                    self.gaps.append((idx, a.get("act"), a.get("side")))
+                    continue
+                self.vm.step_limit = self.vm.steps + 2_000_000
+                before = self._opp_hand_ids()
+                try:
+                    self.apply(raw)
+                except Exception as ex:                 # noqa: BLE001  执行出错（多半是动作引用的牌模拟器里没有）：报出来，停在这里
+                    sim = self.sim_cards()
+                    refs = [int(x[2]) for x in raw["data"] if x[0] in ("0", "1", "2") and str(x[2]).isdigit() and int(x[2]) > 0]
+                    self.error = (idx, a.get("act"), a.get("side"), "%s: %s" % (type(ex).__name__, ex),
+                                  " <- ".join(getattr(ex, "kloc", [])[:4]),
+                                  {r: (sim[r].props.get("Name"), sim[r].props.get("Location")) if r in sim else None for r in refs})
+                    break
+                self.last_idx = idx
+                self._check_opp_deck(pos, done, before, idx)
+                if a.get("act") == "play":
+                    d = self._check_played_stats(pos, done, a)
+                    if d:
+                        out.append((idx, "play", d))
+                        if on_state:
+                            on_state(out[-1])
+            elif e["type"] == "state" and started:
+                d = self.diff_visible(e)
+                out.append((getattr(self, "last_idx", None), e.get("turn"), d))
+                if on_state:
+                    on_state(out[-1])
+        return out
+
+    def _base_stats(self, o):
+        c = self.vm.prog.classes.get((o.props.get("Name") or "") + "_C")
+        d = c.defaults if c else {}
+        return d.get("attack"), d.get("defense")
+
+    def _check_played_stats(self, pos, done, a):
+        """打出的单位：记录（move 的 atk / def）与模拟器的攻防不同，多半是手牌里的加成（“随机一张手牌 +1+1”之类）
+        给了别的牌——候选顺序又跟着隐藏的建卡顺序。返回分歧（带候选：模拟器里同一方身上有加成的牌），供 search_order 对调"""
+        mv = None
+        for f in self.R.ev[pos + 1:]:
+            if f["type"] == "action" and f.get("idx") not in done:
+                break
+            if f["type"] == "move" and f.get("action") == "play" and f.get("id") == a["id"] and f.get("atk") is not None:
+                mv = f
+        sim = self.sim_cards()
+        o = sim.get(a["id"])
+        if mv is None or o is None:
+            return []
+        got = (o.props.get("maxAttack"), o.props.get("maxDefense"))
+        if (mv["atk"], mv["def"]) == got:
+            return []
+        side = o.props.get("side")
+        buffed = []
+        for cid, c in sim.items():
+            if cid == a["id"] or c.props.get("side") != side or cid >= 1000:
+                continue
+            ba, bd = self._base_stats(c)
+            if ba is not None and (c.props.get("maxAttack"), c.props.get("maxDefense")) not in ((ba, bd), (0, 0)):
+                buffed.append(cid)
+        return [(a.get("side"), "played", a["id"], a.get("card"), "stats", (mv["atk"], mv["def"]), got, buffed)]
+
+    def _opp_hand_ids(self):
+        hand_loc = 3 if self.side_enum["opp"] == 1 else 4
+        return {cid for cid, o in self.sim_cards().items()
+                if o.props.get("Location") == hand_loc and o.props.get("side") == self.side_enum["opp"]}
+
+    def _check_opp_deck(self, pos, done, before, idx):
+        """动作之后对方牌库张数（记录的 opp_hidden）比模拟器多：模拟器里对方多抽了牌（多半是按卡名找牌时找到了
+        一张其实早被抽走、没露面的牌）。记下多抽进手牌的 id，search_order 下一轮把它放进开局手牌"""
+        rec = None
+        for f in self.R.ev[pos + 1:]:
+            if f["type"] == "action" and f.get("idx") not in done:
+                break
+            if f["type"] == "opp_hidden":
+                rec = f
+        if rec is None or rec.get("deck") is None:
+            return
+        deck_loc = 1 if self.side_enum["opp"] == 1 else 2
+        n = sum(1 for o in self.sim_cards().values() if o.props.get("Location") == deck_loc and o.props.get("side") == self.side_enum["opp"])
+        if n < rec["deck"]:
+            new = sorted(self._opp_hand_ids() - before)
+            self.extra_draws.append((idx, [x for x in new if x < 1000]))
+
+    # ---------------------------------------------------------------- 比对
+    def diff_visible(self, st):
+        sim = self.sim_cards()
+        out = []
+        by_side = {"me": self.side_enum["me"], "opp": self.side_enum["opp"]}
+        for who, side in by_side.items():
+            si = 0 if side == 1 else 1
+            have = {z: {} for z in ZONES}
+            for cid, o in sim.items():
+                if o.props.get("side") != side:
+                    continue
+                zi = LOC_ZONE.get(o.props.get("Location"))
+                if zi is None:
+                    continue
+                have[ZONES[zi]][cid] = o
+            rec = st.get(who) or {}
+            for z in ("hq", "frontline"):
+                want = {c["id"]: c for c in rec.get(z) or []}
+                for cid, c in want.items():
+                    o = have[z].get(cid)
+                    if o is None:
+                        out.append((who, z, cid, c.get("card"), "missing in sim"))
+                        continue
+                    v = self.card_view(o)
+                    for k in ("slot", "atk", "def"):
+                        if c.get(k) is not None and c[k] != v[k]:
+                            out.append((who, z, cid, c.get("card"), k, c[k], v[k]))
+                    if o.props.get("Name") != c.get("card"):
+                        out.append((who, z, cid, c.get("card"), "name", o.props.get("Name")))
+                for cid in have[z]:
+                    if cid not in want:
+                        out.append((who, z, cid, have[z][cid].props.get("Name"), "extra in sim"))
+            if who == "me":
+                want = {c["id"]: c["card"] for c in rec.get("hand") or []}
+                got = {cid: o.props.get("Name") for cid, o in have["hand"].items()}
+                for cid in set(want) | set(got):
+                    if want.get(cid) != got.get(cid):
+                        out.append((who, "hand", cid, want.get(cid), got.get(cid)))
+            else:
+                if rec.get("hand_count") is not None and rec["hand_count"] != len(have["hand"]):
+                    out.append((who, "hand_count", rec["hand_count"], len(have["hand"])))
+            for k, z in (("deck_count", "deck"), ("discard_count", "discard")):
+                if rec.get(k) is not None and rec[k] != len(have[z]):
+                    out.append((who, k, rec[k], len(have[z])))
+            del si
+        return out
+
+
+def _swap_candidates(diffs):
+    """第一处分歧里“同一方同一牌区：记录有 X 模拟器没有 / 模拟器多了 Y”的 (X, Y) 对"""
+    miss, extra = {}, {}
+    pairs = []
+    for d in diffs:
+        who, z = d[0], d[1]
+        if z == "played":
+            pairs += [(d[2], y) for y in d[7]]
+            continue
+        if z == "hand" and len(d) == 5:
+            (miss if d[4] is None else extra if d[3] is None else {}).setdefault((who, z), []).append(d[2])
+        elif z in ("hq", "frontline") and d[-1] in ("missing in sim", "extra in sim"):
+            (miss if d[-1] == "missing in sim" else extra).setdefault((who, z), []).append(d[2])
+    return pairs + [(x, y) for k in miss for x in miss[k] for y in extra.get(k, [])]
+
+
+def _score(out):
+    """(第一处有分歧的 state 序号, 该处分歧数的相反数)：越大越好"""
+    for k, (_, _, d) in enumerate(out):
+        if d:
+            return (k, -len(d))
+    return (len(out), 0)
+
+
+def search_order(prog, path, session=None, server_config=None, max_iter=12, log=None):
+    """反复重放，按第一处分歧推断隐藏信息（见模块说明）：对调建卡顺序，或把模拟器里多抽到的对方牌放进开局手牌。
+    返回 (最好的 RecordReplayer, run 的结果, 采用的推断 {"swaps", "opp_in_hand"})"""
+    rec = Record(path)
+    swaps, in_hand = [], []
+    best = RecordReplayer(prog, rec, session, server_config, swaps, in_hand)
+    best.vm.strict = False
+    best_out = best.run()
+    tried = set()
+    for _ in range(max_iter):
+        sc = _score(best_out)
+        if sc[0] >= len(best_out):
+            break
+        diffs = best_out[sc[0]][2]
+        improved = False
+        cands = [("hand", x) for _, xs in best.extra_draws[:1] for x in xs] + [("swap", p) for p in _swap_candidates(diffs)]
+        for kind, c in cands:
+            if (kind, c) in tried:
+                continue
+            tried.add((kind, c))
+            s2, h2 = (swaps + [c], in_hand) if kind == "swap" else (swaps, in_hand + [c])
+            r = RecordReplayer(prog, rec, session, server_config, s2, h2)
+            r.vm.strict = False
+            out = r.run()
+            if log:
+                log("try %s %s: %s -> %s" % (kind, c, sc, _score(out)))
+            if _score(out) > sc:
+                swaps, in_hand = s2, h2
+                best, best_out, improved = r, out, True
+                break
+        if not improved:
+            break
+    return best, best_out, {"swaps": swaps, "opp_in_hand": in_hand}

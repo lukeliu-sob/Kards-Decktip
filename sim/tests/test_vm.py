@@ -151,5 +151,29 @@ class ReplayTest(unittest.TestCase):
             self.skipTest("no research traces")
 
 
+RECORDS = [os.path.join(ROOT, "app_cpp", "live", "matches", f + ".jsonl") for f in
+           ("20261119-101629", "20261119-102308", "20261119-102851", "20261119-103511", "20261119-103936")]
+
+
+@unittest.skipUnless(os.path.exists(DATA), "no sim_data.json")
+class RecordReplayTest(unittest.TestCase):
+    """普通对局记录（只有可见信息，确定化 + 推断隐藏顺序）：上面五局对应的对局记录，每条回合开始局面的可见部分应一致"""
+
+    def test_records(self):
+        from kards_sim.record_replay import search_order
+        done = 0
+        for path in RECORDS:
+            if not os.path.exists(path):
+                continue
+            with self.subTest(record=os.path.basename(path)):
+                r, out, _ = search_order(prog(), path)
+                self.assertIsNone(r.error)
+                self.assertGreater(len(out), 10)
+                self.assertEqual([x for x in out if x[2]], [])
+                done += 1
+        if not done:
+            self.skipTest("no match records")
+
+
 if __name__ == "__main__":
     unittest.main()

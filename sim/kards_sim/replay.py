@@ -22,30 +22,13 @@ DISPATCH = {
 LOC_ZONE = {1: 1, 2: 1, 9: 1, 3: 0, 4: 0, 5: 2, 6: 2, 7: 4, 8: 3}     # ECardLocationEnum → 研究记录牌区下标
 
 
-class Replayer:
-    def __init__(self, prog, trace_path, session=None, server_config=None):
-        with open(trace_path, encoding="utf-8") as fp:
-            self.ev = [json.loads(ln) for ln in fp]
-        self.head = next(e for e in self.ev if e["ev"] == "header")
-        self.match_id = self.head["match_id"]
-        # 起点：第一条真实动作（XStartOfGame 之后那条）之前的最后一条局面。研究记录的第一条局面可能在调度换牌之前，
-        # 而调度不进动作流（MAINTENANCE.md“对局动作流”）
-        # 起点：对局最早的一条局面（调度换牌之前）。从它到第一条真实动作之间只有调度（不进动作流），
-        # 由 apply_mulligans 按模型补上；不用“第一条动作前的最后一条局面”，因为那可能是调度中途的快照
-        self.start = next(i for i, e in enumerate(self.ev) if e["ev"] == "state")
-        self.w = World(prog, self.match_id, 1 if self.head["local_side"] == 0 else 2)
-        self.vm = self.w.vm
-        # 卡池轮换计划：参数给的 > 研究记录 header 里对局当时的 > 导出时的
-        sess = session or self.head.get("session") or prog.session
-        self.session_src = "arg" if session else "header" if self.head.get("session") else "sim_data" if prog.session else None
-        self.w.set_session(sess, self.head.get("unix_ms", 0))
-        cfg = server_config or self.head.get("server_config") or prog.server_config
-        self.w.set_server_config(cfg)
-        first = next(e for e in self.ev if e["ev"] == "state")
-        self.cards = self.w.load_state(self.ev[self.start], World.creation_order(first))
+class ReplayBase:
+    """执行动作的部分（与动作从哪来无关）：研究记录的 Replayer 与普通对局记录的 record_replay.RecordReplayer 共用。
+    子类建好 self.w（World）、self.vm 后调用 setup_actions()"""
+
+    def setup_actions(self):
         self.om = self.w.o["onlinematch"]
         self.vm.call(self.om, "XActionNamesGenerateCompactMap")
-        self.mulligans = self.apply_mulligans(first)
         f = self.om.cls.funcs["OpponentActionsPlayCard"]
         av = next(p for p in f.params if p.name == "ActionData").inner()
         self.av_fields = [p.name for p in self.vm.prog.structs.get(av.struct_name(), [])]
@@ -122,6 +105,47 @@ class Replayer:
             self.vm.call(cf, "AfterWaitCardPlayFromHand", card, tgt)
         self.vm.call(om, "ExecuteAutoPlayCards")
         self.vm.call(om, "CreateAction_HandTargetSelected_End")
+
+
+    @staticmethod
+    def card_view(c):
+        p = c.props
+        side = p.get("side")
+        return {"side": 0 if side == 1 else 1, "zone": LOC_ZONE.get(p.get("Location")), "slot": p.get("locationNumber"),
+                "atk": p.get("maxAttack"), "def": p.get("maxDefense")}
+
+    def sim_cards(self):
+        """模拟器里的全部卡（CardID > 0）：{id: 卡牌对象}"""
+        out = {}
+        for o in self.vm.world:
+            if isinstance(o, UObj) and "CardID" in o.props and o.cls.isa("BaseCardObject") and o.props.get("CardID", 0) > 0:
+                out[o.props["CardID"]] = o
+        return out
+
+
+class Replayer(ReplayBase):
+    def __init__(self, prog, trace_path, session=None, server_config=None):
+        with open(trace_path, encoding="utf-8") as fp:
+            self.ev = [json.loads(ln) for ln in fp]
+        self.head = next(e for e in self.ev if e["ev"] == "header")
+        self.match_id = self.head["match_id"]
+        # 起点：第一条真实动作（XStartOfGame 之后那条）之前的最后一条局面。研究记录的第一条局面可能在调度换牌之前，
+        # 而调度不进动作流（MAINTENANCE.md“对局动作流”）
+        # 起点：对局最早的一条局面（调度换牌之前）。从它到第一条真实动作之间只有调度（不进动作流），
+        # 由 apply_mulligans 按模型补上；不用“第一条动作前的最后一条局面”，因为那可能是调度中途的快照
+        self.start = next(i for i, e in enumerate(self.ev) if e["ev"] == "state")
+        self.w = World(prog, self.match_id, 1 if self.head["local_side"] == 0 else 2)
+        self.vm = self.w.vm
+        # 卡池轮换计划：参数给的 > 研究记录 header 里对局当时的 > 导出时的
+        sess = session or self.head.get("session") or prog.session
+        self.session_src = "arg" if session else "header" if self.head.get("session") else "sim_data" if prog.session else None
+        self.w.set_session(sess, self.head.get("unix_ms", 0))
+        cfg = server_config or self.head.get("server_config") or prog.server_config
+        self.w.set_server_config(cfg)
+        first = next(e for e in self.ev if e["ev"] == "state")
+        self.cards = self.w.load_state(self.ev[self.start], World.creation_order(first))
+        self.setup_actions()
+        self.mulligans = self.apply_mulligans(first)
 
     # ---------------------------------------------------------------- 调度换牌（不进动作流）
     def sync_mulligan(self, st):
@@ -240,12 +264,6 @@ class Replayer:
         return None
 
     # ---------------------------------------------------------------- 比对
-    def card_view(self, c):
-        p = c.props
-        side = p.get("side")
-        return {"side": 0 if side == 1 else 1, "zone": LOC_ZONE.get(p.get("Location")), "slot": p.get("locationNumber"),
-                "atk": p.get("maxAttack"), "def": p.get("maxDefense")}
-
     def diff_state(self, st, previews=()):
         """VM 里的卡 vs 研究记录的 state：返回不一致的列表。previews：记录里可以多出来的界面预览卡（局内生成、卡名在其中）"""
         want = {}

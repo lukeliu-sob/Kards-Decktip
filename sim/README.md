@@ -14,6 +14,8 @@
 - `tools/replay_probe.py`：用研究记录建局面，报告路径上缺的原生函数（研究记录含隐藏信息，只在本地用）
 - `tools/disasm.py`：用 sim 的解码器把蓝图函数反汇编成伪代码（`类:函数`）；`--find 片段 [类 …]` 在核心规则类（`*` 为全部类）里搜伪代码行
 - `tools/replay_run.py`：逐条重放一局，打印每条动作后的分歧、随机流步数和路径上缺的原生函数
+- `kards_sim/record.py` / `kards_sim/record_replay.py`：普通对局记录（只有可见信息）→ 原始动作、确定化重放与隐藏顺序推断（docs/SIMULATOR.md 3.1）
+- `tools/record_run.py` / `tools/record_all.py`：用普通对局记录重放一局 / 批量汇总
 
 ```
 python -m unittest discover -s sim/tests     # 没有 sim_data.json 时只跑不需要导出的用例
