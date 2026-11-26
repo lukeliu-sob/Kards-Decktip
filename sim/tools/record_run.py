@@ -47,6 +47,10 @@ def run(prog, args, session, cfg, n):
     print("order swaps:", swaps.get("swaps", swaps) if isinstance(swaps, dict) else swaps)
     if isinstance(swaps, dict) and swaps.get("opp_in_hand"):
         print("opp in hand:", swaps["opp_in_hand"])
+    if getattr(r, "shuffle_checks", None):
+        print("shuffles (idx, pre known, same):", r.shuffle_checks)
+    if getattr(r, "option_diffs", None):
+        print("option diffs:", len(r.option_diffs), [d[2:4] for d in r.option_diffs[:3]])
     ok = sum(1 for _, _, d in out if not d)
     if r.error:
         print("stopped at action:", r.error)

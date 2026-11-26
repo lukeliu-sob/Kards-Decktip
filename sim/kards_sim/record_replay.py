@@ -22,6 +22,10 @@
 - 每条动作之后：我方从牌库拿走的牌、我方子动作的压制目标、伤害与摧毁和模拟器不同时，把 (记录的, 模拟器的) 交给建卡顺序推断
   （按条件随机找牌 / 随机选目标的候选顺序跟着建卡顺序）。对方打出的单位攻防不对时还试对调初始牌库位置（deck_swaps）。
 
+- 离开我方手牌的牌（对方“军情五处”随机洗回）、我方生成的牌（“巨人计算机”复制对方牌库：对调对方初始牌库位置）
+  与记录不同时同样交给推断。我方洗牌：按子动作 NewDeck 把牌库摆成记录的顺序，洗牌前顺序已知时顺带检验随机流（_DeckHook，
+  shuffle_checks）；我方开发选项只做诊断（option_diffs）。docs/SIMULATOR.md 3.3 节。
+
 比对（diff_visible）：每条 state 事件（回合开始的可见局面）对模拟器：双方总部 / 前线的 id、卡名、位置号、攻防，
 我方手牌，各区张数。
 """
@@ -36,6 +40,51 @@ from .world import World, prog_memo
 
 ZONES = ("hand", "deck", "hq", "discard", "frontline")
 _DEBUG = bool(os.environ.get("RECORD_REPLAY_DEBUG"))
+
+
+class _DeckHook:
+    """我方子动作 NewDeck（洗牌后的完整牌库顺序，可见）：模拟器洗我方牌库时（ShuffleDeckBySide 里的 SetDeckBySide）
+    换成记录的顺序，之后随机选牌库里的牌（对方“巨人计算机”复制我方牌库）、牌库顶效果的候选就是真的；
+    洗之前的牌库已经是记录给的顺序时，模拟器自己洗出的顺序应与记录相同——不同说明随机流此前已错开（shuffle_checks）。
+    用对象而不是闭包：深拷贝试算时跟着拷到新的重放对象上"""
+
+    def __init__(self, rr, f, kind):
+        self.rr, self.f, self.kind = rr, f, kind
+
+    def __call__(self, vm, obj, vals):
+        rr = self.rr
+        if self.kind == "shuffle":
+            if vals.get("sideToShuffle") == rr.side_enum["me"]:
+                # 洗牌前的真实顺序：这条动作里前面生成进牌库时的 NewDeck（不经洗牌，牌库内容与现在相同的最后一条）
+                key = rr._deck_key("me")
+                cur = list(rr.w.gs.props.get(key) or [])
+                pre = [ids for sh, ids in rr._newdecks if not sh and sorted(ids) == sorted(cur)]
+                if pre:
+                    rr.w.gs.props[key] = list(pre[-1])
+                    rr._my_deck_known = True
+            rr._in_shuffle += 1
+            try:
+                return self._orig(vm, obj, vals)
+            finally:
+                rr._in_shuffle -= 1
+        if rr._in_shuffle and vals.get("deckSide") == rr.side_enum["me"] and any(sh for sh, _ in rr._newdecks):
+            got = list(vals.get("deckCardIDs") or [])
+            # 生成进牌库（SpawnCardInDeckBySide → AddCardToDeckBySide，不经洗牌）也发 NewDeck：按牌库内容找对应的那条
+            k = next((k for k, (sh, rec) in enumerate(rr._newdecks) if sh and sorted(rec) == sorted(got)), None)
+            if k is not None:
+                rec = rr._newdecks[k][1]
+                del rr._newdecks[:k + 1]
+                rr.shuffle_checks.append((getattr(rr, "_cur_idx", None), rr._my_deck_known, got == rec))
+                rr._my_deck_known = True
+                vals = dict(vals, deckCardIDs=list(rec))
+        return self._orig(vm, obj, vals)
+
+    def _orig(self, vm, obj, vals):
+        del vm.fast[self.f]
+        try:
+            return vm.run_bp(self.f, obj, vals)
+        finally:
+            vm.fast[self.f] = self
 
 
 class RecordReplayer(ReplayBase):
@@ -69,6 +118,12 @@ class RecordReplayer(ReplayBase):
         self.cards = self.w.load_state(first, order)
         self.setup_actions()
         self._apply_my_mulligan()
+        self._newdecks, self._in_shuffle, self.shuffle_checks, self._my_deck_known = [], 0, [], False
+        self.option_diffs = []
+        for cls, fn, kind in (("BP_CardFunctions_C", "ShuffleDeckBySide", "shuffle"), ("BP_GameState_Battle_C", "SetDeckBySide", "set")):
+            f = prog.classes[cls].funcs.get(fn)
+            if f is not None:
+                self.vm.fast[f] = _DeckHook(self, f, kind)
 
     # ---------------------------------------------------------------- 确定化
     def _collect_names(self):
@@ -213,6 +268,8 @@ class RecordReplayer(ReplayBase):
         want = [i for i in ids if i in deck]
         if want and deck[:len(want)] != want:
             self.w.gs.props[key] = want + [x for x in deck if x not in want]
+            if who == "me":
+                self._my_deck_known = False          # 确定化挪动了牌库顺序：之后的洗牌不能当随机流校验
 
     def _place_opp(self, ids, at):
         """把对方牌库里的 ids 挪到牌库第 at 张起（at = 这条动作里排在前面的普通抽牌张数）"""
@@ -443,11 +500,13 @@ class RecordReplayer(ReplayBase):
                 if a.get("act") in ("play", "attack", "move") and not a.get("card") and self.names.get(a.get("id")):
                     a = dict(a, card=self.names[a["id"]])    # 动作里缺卡名（对方回合开始生成的牌）：取别的事件里的卡名
                 started = True
-                draws, opp_full, opp_named, opp_delta = [], [], [], 0
+                draws, opp_full, opp_named, opp_delta, hand_out = [], [], [], 0, []
                 opp_effect = False
                 for f in R.ev[pos + 1:]:
                     if f["type"] == "action" and f.get("idx") not in done:
                         break
+                    if f["type"] == "move" and f.get("from") == "hand" and f.get("side") == "me" and f.get("id") is not None:
+                        hand_out.append(f["id"])
                     if f["type"] == "move" and f.get("from") == "deck":
                         if f.get("side") == "me":
                             draws.append(f["id"])
@@ -497,6 +556,10 @@ class RecordReplayer(ReplayBase):
                     self.gaps.append((idx, a.get("act"), a.get("side")))
                     continue
                 self.vm.step_limit = self.vm.steps + 2_000_000
+                self._cur_idx = idx
+                # 我方子动作 NewDeck：(是否洗牌, 牌库顺序)；生成进牌库的那种（deckSpawn）给的是洗牌前的顺序
+                self._newdecks = [(bool(s.get("shuffle")), [int(x) for x in str(s.get("cards") or "").split(";") if x.strip().lstrip("-").isdigit()])
+                                  for s in e.get("subs") or [] if s.get("name") == "NewDeck" and s.get("side") == R.local_side]
                 before = self._opp_hand_ids()
                 before_loc = {cid: o.props.get("Location") for cid, o in self.sim_cards().items()}
                 before_def = {cid: self._defense(o) for cid, o in self.sim_cards().items() if o.props.get("Location") in (5, 6, 7)}
@@ -514,7 +577,11 @@ class RecordReplayer(ReplayBase):
                 if opp_full:
                     self._fix_opp_burn(opp_full, before_loc)
                 self._check_opp_deck(pos, done, before, idx)
-                d = self._check_my_draws(draws, before_loc) + self._check_damage(pos, done, before_def) + self._check_pins(e, before_pin)
+                # 离开手牌的 move 可能晚一条动作才记下（对方出牌的效果排在回合结束之后）：用上一条动作开始时的牌区 + 两条动作的 move 比
+                win_loc, win_out = getattr(self, "_prev_hand_win", (before_loc, []))
+                self._prev_hand_win = (before_loc, hand_out)
+                self.option_diffs += self._check_my_options(e)      # 诊断用，不进比对结果（推断修不了，会挡住后面的搜索）
+                d = self._check_my_created(e) + self._check_my_draws(draws, before_loc) + self._check_my_hand_out(win_out + hand_out, win_loc) + self._check_damage(pos, done, before_def) + self._check_pins(e, before_pin)
                 if a.get("act") == "play":
                     d += self._check_played_stats(pos, done, a)
                 if d:
@@ -539,6 +606,62 @@ class RecordReplayer(ReplayBase):
             return []
         return [("me", "hand", x, self.names.get(x), None) for x in want if x not in got] + \
                [("me", "hand", y, None, sim[y].props.get("Name")) for y in got if y not in want]
+
+    def _check_my_options(self, e):
+        """我方子动作 SelectCardToDrawPending（开发 / 选牌的候选项，可见）与模拟器待选队列里同一张来源卡的候选不同：
+        候选多来自静态卡池的随机抽取，不同多半是随机流已错开或候选池过滤不对（诊断用，不参与推断）"""
+        want = [(s.get("cardBeingPlayed"), s.get("spawnCards") or "") for s in e.get("subs") or []
+                if s.get("name") == "SelectCardToDrawPending"]
+        if not want:
+            return []
+        got = {}
+        for item in self.om.props.get("SelectCardToDrawPendingQueue") or []:
+            vals = {v.get("Name"): v for v in item.get("Values") or []}
+            src = vals.get("cardBeingPlayed", {}).get("Value")
+            txt = (vals.get("spawnCards") or {}).get("Text") or ""
+            got.setdefault(src, []).append(txt)
+        out = []
+        for src, txt in want:
+            if src in got and txt not in got[src]:
+                out.append(("me", "options", src, txt, got[src]))
+        return out
+
+    def _check_my_created(self, e):
+        """我方子动作 CreateNonVisualCard（生成了什么，可见）与模拟器生成的卡名不同：从对方牌库随机复制（巨人计算机
+        “复制对方牌库里 3 张随机命令”）时，候选是对方牌库里的牌、按牌库顺序——隐藏的。返回
+        (方, "created", id, 记录的卡名, 模拟器的卡名, [(X, Y) …])：X 是对方牌库里叫记录卡名的牌、Y 是叫模拟器卡名的，
+        供 search_order 对调两张的初始牌库位置"""
+        want = {s.get("cardID"): s.get("card_type") for s in e.get("subs") or []
+                if s.get("name") == "CreateNonVisualCard" and s.get("side") == self.R.local_side}
+        if not want:
+            return []
+        sim = self.sim_cards()
+        deck_loc = 1 if self.side_enum["opp"] == 1 else 2
+        opp_deck = [cid for cid, o in sim.items() if o.props.get("side") == self.side_enum["opp"] and cid < 1000
+                    and o.props.get("Location") in (deck_loc, deck_loc + 2)]
+        out = []
+        for cid, n in want.items():
+            got = sim[cid].props.get("Name") if cid in sim else None
+            if got == n or got is None:
+                continue
+            xs = [x for x in opp_deck if sim[x].props.get("Name") == n]
+            ys = [y for y in opp_deck if sim[y].props.get("Name") == got]
+            out.append(("me", "created", cid, n, got, [(x, y) for x in xs for y in ys]))
+        return out
+
+    def _check_my_hand_out(self, hand_out, before_loc):
+        """这条动作里离开我方手牌的牌（记录的 move，可见）与模拟器不同：多半是随机选我方手牌（对方“军情五处”把一张
+        洗回牌库、随机弃牌），候选顺序跟着隐藏的建卡顺序。返回手牌分歧（记录走了 X、模拟器走了 Y），供 search_order 对调"""
+        hand_loc = 3 if self.side_enum["me"] == 1 else 4
+        sim = self.sim_cards()
+        got = [cid for cid, o in sim.items() if before_loc.get(cid) == hand_loc and o.props.get("Location") != hand_loc]
+        want = [i for i in hand_out if before_loc.get(i) == hand_loc]
+        miss = [x for x in want if x not in got]
+        extra = [y for y in got if y not in want]
+        if not miss or not extra:
+            return []
+        return [("me", "hand", x, None, self.names.get(x)) for x in miss] + \
+               [("me", "hand", y, sim[y].props.get("Name"), None) for y in extra]
 
     def _check_damage(self, pos, done, before_def):
         """这条动作的防御变化（记录的 hp 事件、被摧毁的卡，可见）与模拟器不同，而且模拟器里变化的是记录里没变的卡：
@@ -780,6 +903,8 @@ def search_order(prog, path, session=None, server_config=None, max_iter=12, log=
         cands = [("hand", x) for _, xs in best.extra_draws[:1] for x in xs] + [("swap", p) for p in _swap_candidates(diffs, getattr(best, "hq_ids", None))]
         # 对方打出的单位攻防不对：加成也可能按牌库顺序给（沙利文兄弟号“牌库顶的单位 +1+1”），对调两张的初始牌库位置
         cands += [("deck", (d[2], y)) for d in diffs if d[1] == "played" and d[0] == "opp" for y in d[7]]
+        # 我方从对方牌库复制的牌卡名不对：对调对方牌库里两张的初始位置
+        cands += [("deck", p) for d in diffs if d[1] == "created" for p in d[5]]
         for kind, c in cands:
             if (kind, c) in tried:
                 continue

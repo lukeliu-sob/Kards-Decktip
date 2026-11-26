@@ -40,6 +40,10 @@ def run_one(path):
     m = next((re.match(r"states: (\d+), clean: (\d+), repairs: (\d+), gaps: (.*)", ln) for ln in lines if ln.startswith("states:")), None)
     if m:
         res.update(states=int(m.group(1)), clean=int(m.group(2)), repairs=int(m.group(3)), gaps=m.group(4))
+    od = next((ln for ln in lines if ln.startswith("option diffs:")), "")
+    res["option_diffs"] = int(od.split()[2]) if od else 0
+    sh = next((ln for ln in lines if ln.startswith("shuffles")), "")
+    res["shuffle_bad"] = sh.count("True, False)")
     sw = next((ln for ln in lines if ln.startswith("order swaps:")), "")
     res["swaps"] = sw[len("order swaps: "):]
     for k, ln in enumerate(lines):
@@ -74,8 +78,9 @@ def main():
         for r, (p, mode) in zip(ex.map(run_one, [p for p, _ in files]), files):
             r["mode"] = mode
             results.append(r)
-            print("%-24s %-10s states %3s clean %3s  swaps %-14s repairs %s gaps %s  %s" % (
+            print("%-24s %-10s states %3s clean %3s  swaps %-14s repairs %s gaps %s opt %s shuf %s  %s" % (
                 r["file"], mode, r.get("states"), r.get("clean"), r.get("swaps"), r.get("repairs"), r.get("gaps"),
+                r.get("option_diffs"), r.get("shuffle_bad"),
                 r.get("first", "") if r["exit"] == 0 else "ERROR"), flush=True)
     full = sum(1 for r in results if r.get("states") and r.get("clean") == r.get("states"))
     st = sum(r.get("states") or 0 for r in results)
