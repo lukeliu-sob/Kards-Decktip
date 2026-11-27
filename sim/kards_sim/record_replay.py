@@ -30,11 +30,12 @@
 我方手牌，各区张数。
 """
 import copy
+import json
 import os
 from collections import Counter
 
 from .record import Record, code_of
-from .replay import ReplayBase, LOC_ZONE
+from .replay import ReplayBase, LOC_ZONE, load_static_order_env
 from .vm import UObj
 from .world import World, prog_memo
 
@@ -101,7 +102,7 @@ class RecordReplayer(ReplayBase):
         self.my_si = 0 if R.local_side == "left" else 1
         self.side_enum = {"me": 1 if R.local_side == "left" else 2}
         self.side_enum["opp"] = 3 - self.side_enum["me"]
-        self.w = World(prog, R.match_id, self.side_enum["me"])
+        self.w = World(prog, R.match_id, self.side_enum["me"], static_order=self._static_order())
         self.vm = self.w.vm
         # 卡池轮换计划与服务器配置：参数 > 记录 header（B-082 起自带对局当时的）> 导出
         self.w.set_session(session or R.head.get("session") or prog.session, R.head.get("start_unix_ms", 0))
@@ -124,6 +125,16 @@ class RecordReplayer(ReplayBase):
             f = prog.classes[cls].funcs.get(fn)
             if f is not None:
                 self.vm.fast[f] = _DeckHook(self, f, kind)
+
+    def _static_order(self):
+        """静态卡库顺序（B-084）：记录带的哈希 → 记录目录旁的 static_order/<哈希>.json；没有时看环境变量 KARDS_SIM_STATIC_ORDER"""
+        h, R = self.R.static_order_hash, self.R
+        if h and isinstance(getattr(R, "path", None), str):
+            p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(R.path))), "static_order", h + ".json")
+            if os.path.exists(p):
+                with open(p, encoding="utf-8") as fp:
+                    return json.load(fp)
+        return load_static_order_env()
 
     # ---------------------------------------------------------------- 确定化
     def _collect_names(self):

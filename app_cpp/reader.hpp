@@ -374,6 +374,9 @@ struct Snapshot {
     // 登录时服务器时间（sim_session_json）与服务器配置（sim_config_json）的 JSON。登录级数据，不是对局信息；每局（match_id 变化时）
     // 读一次，各帧共用同一份；nullptr = 还没读到
     std::shared_ptr<const std::string> server_session, server_config;
+    // 静态卡库顺序（B-084，离线模拟器用）：AllStaticCardsSortedByName 的卡名 JSON 数组与其 FNV-1a 哈希（16 位十六进制）。
+    // 全局卡库数据，不含对局信息；每个 GameState 读一次，nullptr / 空 = 还没读到
+    std::shared_ptr<const std::string> static_order; std::string static_order_hash;
     int ai_type = -1;           // 大厅类型 EAIMatchType（0 无 1 训练 2 教程 3 对战（匹配转人机）4 竞技场 5 战役 6 解锁）；-1 = 没读到
     int pvp_type = -1;          // 大厅类型 EPVPMatchType（0 无 1 对战 2 竞技场 3 挑战（好友）4 锦标赛 5 MiniSitNGo）；-1 = 没读到
     int tournament_id = -1;     // BP_MatchData_C.TournamentID（钢铁赛等淘汰赛里也是 0，用途未知）
@@ -454,6 +457,7 @@ public:
         mode_key_ = 0; mode_raw_.clear(); mc_ = ds_ = md_ = ks_ = 0; mc_found_ = false; mc_scan_ = mi_frame_ = -1000;
         ai_off_ = pvp_off_ = -1; lobby_tried_ = false;
         srv_mid_ = -1; srv_sess_.reset(); srv_cfg_.reset();
+        so_key_ = 0; so_.reset(); so_hash_.clear(); so_off_ = -1; so_try_ = -1000;
         uds_ = 0; uds_scan_ = udk_scan_ = -1000; mi_deck_id_ = -1; mi_deck_name_.clear(); mi_deck_main_.clear(); mi_deck_ally_.clear();
         hist_ = 0; hist_cache_.clear(); card_first_.clear(); om_ = 0; act_cache_.clear();
         hud_cls_ = 0; huds_.clear(); hud_my_off_ = hud_enemy_off_ = -1;
@@ -547,6 +551,8 @@ public:
             s.game_mode = game_mode_from_raw(mode_raw_);
         }
         read_match_info(s);
+        read_static_order();
+        s.static_order = so_; s.static_order_hash = so_hash_;
         s.local_side = gs_ ? ((local_side_ == 1) ? 0 : (local_side_ == 2) ? 1 : -1) : -1;
         s.finished = finished_;
         s.turn = turn_; s.deck_left = deck_left_; s.deck_right = deck_right_;
@@ -2754,6 +2760,37 @@ public:
             return sim_json_value(jv, 0);
         } catch (...) { return "null"; }
     }
+    // ---- static card order
+    // 静态卡库顺序（B-084，离线模拟器用）：BP_GameState_Battle_C.AllStaticCardsSortedByName 里卡名（BaseCardObject.Name）的顺序。
+    // 名字叫“按名字排序”，但 BP_Logic_C.LoadAllStaticCards 只排了 Get 出来的拷贝，存着的数组是 StaticCards 的插入顺序
+    // （= 原生 GetKardMap 的遍历顺序，运行时才有）；开发 / 随机候选池（GetAllActiveStaticCards）按它遍历。
+    // 全局卡库数据、不含对局信息。每个 GameState 读到一次非空就缓存（so_key_）；没读到约每秒重试
+    void read_static_order() {
+        if (gs_ != so_key_) { so_.reset(); so_hash_.clear(); so_key_ = 0; }
+        if (!gs_ || so_ || so_off_ == -2 || frame_ - so_try_ < 4) return;
+        so_try_ = frame_;
+        try {
+            if (so_off_ < 0 && layout_.gs_cls) {
+                so_off_ = find_property(layout_.gs_cls, "AllStaticCardsSortedByName").offset;
+                if (so_off_ < 0) { so_off_ = -2; return; }      // 这个版本没有该属性：不再找
+            }
+            if (so_off_ < 0 || layout_.c_name < 0) return;
+            const uint64_t data = u64(gs_ + (uint64_t)so_off_);
+            const int32_t n = i32(gs_ + (uint64_t)so_off_ + 8);
+            if (!data || n <= 0 || n > 20000) return;
+            std::string r = "[";
+            for (int32_t k = 0; k < n; ++k) {
+                const uint64_t c = u64(data + 8ull * (uint64_t)k);
+                if (!c) return;
+                r += (k ? "," : "") + sim_js(fname(u32(c + (uint64_t)layout_.c_name), u32(c + (uint64_t)layout_.c_name + 4)));
+            }
+            r += "]";
+            uint64_t h = 1469598103934665603ull;
+            for (unsigned char ch : r) { h ^= ch; h *= 1099511628211ull; }
+            char b[24]; snprintf(b, sizeof b, "%016llx", (unsigned long long)h);
+            so_ = std::make_shared<const std::string>(std::move(r)); so_hash_ = b; so_key_ = gs_;
+        } catch (...) {}
+    }
     // 会话里服务器下发的卡池数据（B-054，docs/SIMULATOR.md 1.7）：BP_KardsSession_C 的 cards_reserve_changes（轮换计划）、
     // cards_blacklist（禁用卡）、server_time_on_logon。登录后才有，不是对局信息。找不到会话时返回 null
     std::string sim_session_json() {
@@ -2929,7 +2966,7 @@ public:
                 for (int k = 0; k + 13 <= (int)b.size(); ++k) {
                     if (b[k] != 0x21 && b[k] != 0x1B && b[k] != 0x45) continue;
                     uint32_t ci, num; memcpy(&ci, b.data() + k + 1, 4); memcpy(&num, b.data() + k + 9, 4);
-                    if (num > 64) continue;
+                    if (num > (1u << 20)) continue;   // 卡名的数字后缀也是 FName 编号（card_event_convoy_175 = card_event_convoy + 176），不能卡得太小
                     try {
                         std::string nm = fname(ci, num);
                         if (nm.empty() || nm.size() >= 128) continue;
@@ -4209,6 +4246,8 @@ private:
     uint64_t uds_ = 0, uds_cls_ = 0; int32_t uds_hdr_ = -1; int uds_scan_ = -1000;   // 出战选卡组界面的当前套牌（find_user_deck）
     PropInfo dh_id_, dh_name_, dh_main_, dh_ally_, dh_code_, dh_last_; int udk_scan_ = -1000;
     long long mi_deck_id_ = -1; std::string mi_deck_name_, mi_deck_main_, mi_deck_ally_;
+    uint64_t so_key_ = 0; std::shared_ptr<const std::string> so_; std::string so_hash_;   // 静态卡库顺序（按 GameState 缓存）
+    int32_t so_off_ = -1; int so_try_ = -1000;
     long long srv_mid_ = -1; std::shared_ptr<const std::string> srv_sess_, srv_cfg_;   // 服务器环境数据（按 match_id 缓存）
     int32_t ai_off_ = -1, pvp_off_ = -1; bool lobby_tried_ = false;   // 大厅类型两个字节的偏移（native_cmp_offset）
     PropInfo md_tid_; int mi_ai_ = -1, mi_pvp_ = -1, mi_tid_ = -1;

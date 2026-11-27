@@ -182,6 +182,10 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `Reader::sim_val_json` 成员函数 — 地址 a 处属性 f 的值 → JSON
   - `Reader::sim_json_value` 成员函数 — 服务器配置（B-054）：引擎子系统 ConfigSubsystem 的 JSON 配置（系列上线日期 <系列>_date、服务器开关等）…
   - `Reader::sim_config_json` 成员函数
+
+**`// ---- static card order`**
+
+  - `Reader::read_static_order` 成员函数 — 静态卡库顺序（B-084，离线模拟器用）：BP_GameState_Battle_C.AllStaticCardsSortedByName…
   - `Reader::sim_session_json` 成员函数 — 会话里服务器下发的卡池数据（B-054，docs/SIMULATOR.md 1.7）：BP_KardsSession_C 的 cards_…
   - `Reader::dump_sim_data` 成员函数 — 模拟器导出（B-054 M1，--dump-sim-data）：卡牌类 + 核心规则类（BP_CardFunctions_C / BP_L…
   - `Reader::read_card_rng` 成员函数 — 模拟器研究记录（B-054，--diag-sim-trace）：BP_CardFunctions_C.cardsRandomStream …
@@ -474,6 +478,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `MatchRecorder::loc_name` 成员函数
   - `MatchRecorder::is_public` 成员函数
   - `MatchRecorder::action_of` 成员函数
+  - `MatchRecorder::save_static_order` 成员函数
   - `MatchRecorder::emit` 成员函数
   - `MatchRecorder::t_now` 成员函数
   - `MatchRecorder::head` 成员函数

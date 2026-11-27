@@ -129,6 +129,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     g_demo = demo;
     g_rec.dir = g_live_dir + L"\\matches";  // 对局记录（JSONL）
+    g_rec.static_dir = g_live_dir + L"\\static_order";   // 静态卡库顺序（B-084，离线模拟器用）
     g_draft_rec.dir = g_live_dir + L"\\drafts";        // 竞技场选牌记录（B-077）
     g_lb_log.dir = g_live_dir + L"\\leaderboards";     // 排行榜记录（B-076）
     if (!g_rec.enabled) g_draft_rec.enabled = g_lb_log.enabled = false;

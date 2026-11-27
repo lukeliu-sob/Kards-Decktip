@@ -6,6 +6,12 @@ import unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "sim"))
 DATA = os.environ.get("KARDS_SIM_DATA", os.path.join(ROOT, "app_cpp", "live", "sim_data.json"))
+# 静态卡库顺序（B-084，SIMULATOR 3.4）：2026-11-27 之前的研究记录里没有，用 live/static_order 里最新的一份（同一游戏版本跨启动不变）
+_SO_DIR = os.path.join(ROOT, "app_cpp", "live", "static_order")
+if "KARDS_SIM_STATIC_ORDER" not in os.environ and os.path.isdir(_SO_DIR):
+    _so = sorted((os.path.join(_SO_DIR, f) for f in os.listdir(_SO_DIR) if f.endswith(".json")), key=os.path.getmtime)
+    if _so:
+        os.environ["KARDS_SIM_STATIC_ORDER"] = _so[-1]
 
 from kards_sim.rng import RandomStream, steps_between   # noqa: E402
 

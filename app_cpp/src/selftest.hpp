@@ -1573,6 +1573,7 @@ static int run_filter_selftest() {
         q.zones[1][LOC_HAND] = {{20, "secret_opp", 0, false}};
         q.server_session = std::make_shared<const std::string>("{\"cards_blacklist\":[\"card_x\"]}");
         q.server_config = std::make_shared<const std::string>("null");
+        q.static_order = std::make_shared<const std::string>("[\"card_b\",\"card_a\"]"); q.static_order_hash = "00112233aabbccdd";
         auto step = [&] { TrackerView rv = make_tracker_view(q, TOP_FRONT); st.update(rv); rec.update(rv, st); };
         auto count_state = [&] { int k = 0; for (const auto& l : lines) k += l.find("\"type\":\"state\"") != std::string::npos; return k; };
         step();
@@ -1581,6 +1582,8 @@ static int run_filter_selftest() {
               && lines[0].find("\"schema\":3") != std::string::npos, "recorder: header has game build / card data / mode");
         check(lines[0].find(",\"session\":{\"cards_blacklist\":[\"card_x\"]},\"server_config\":null,") != std::string::npos,
               "recorder: header has the server session / config (B-082)");
+        check(lines[0].find(",\"static_order\":\"00112233aabbccdd\"") != std::string::npos,
+              "recorder: header has the static card order hash (B-084)");
         for (int k = 0; k < 4; ++k) step();
         check(count_state() == 0, "state: waits for the turn start to settle");
         for (int k = 0; k < 6; ++k) step();

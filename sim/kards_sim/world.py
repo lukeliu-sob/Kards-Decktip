@@ -40,7 +40,7 @@ def prog_memo(prog, *extra):
 
 
 class World:
-    def __init__(self, prog, match_id, local_side, player_ids=(1, 2)):
+    def __init__(self, prog, match_id, local_side, player_ids=(1, 2), static_order=None):
         self.vm = vm = VM(prog, N)
         self.o = {k: vm.new(cn) for k, cn in CORE.items() if cn in prog.classes}
         vm.refs.update(self.o)
@@ -69,19 +69,25 @@ class World:
         vm.call(gs, "SetupSidesInBattle", local_side, other)
         vm.call(self.o["cardfunctions"], "SetRandomStreamByMatchID", match_id)
         n0 = len(vm.world)
-        self._load_static_cards()
+        self._load_static_cards(static_order)
         # 静态卡库的对象（约 2000 个）：建好后对局里只读，自我对局 fork 时共用不复制（Game.fork）
         self.static_objs = vm.world[n0:]
 
-    def _load_static_cards(self):
-        """静态卡库：游戏开局 BP_Logic_C.LoadAllStaticCards 遍历 CardsClassList（卡名 → 卡牌类，运行时才填）建静态卡、
-        按名字排序写进 GameState.AllStaticCardsSortedByName（GetAllActiveStaticCards 等候选池用）。
+    def _load_static_cards(self, static_order=None):
+        """静态卡库：游戏开局 BP_Logic_C.LoadAllStaticCards 遍历 CardsClassList（卡名 → 卡牌类，运行时由原生 GetKardMap 填）
+        建静态卡，Map_Values(StaticCards) 写进 GameState.AllStaticCardsSortedByName（GetAllActiveStaticCards 等候选池按它遍历）。
+        名字叫“按名字排序”，但 SortCardsByName 排的是 Get 出来的拷贝，存着的数组保持 CardsClassList 的顺序（B-084，
+        SIMULATOR 3.4）。static_order：游戏里该数组的卡名顺序（对局记录 / 研究记录带的）；没有时按类名排（旧行为，候选顺序不对）。
         这里用导出的全部 card_* 类构造 CardsClassList，再执行游戏自己的 LoadAllStaticCards"""
         lg, vm = self.o["logic"], self.vm
         ccl = {}
         for cn, c in sorted(vm.prog.classes.items()):
             if cn.startswith("card_") and cn.endswith("_C") and not c.native and "Name" in c.defaults:
                 ccl[cn[:-2]] = c
+        if static_order:
+            pos = {n: i for i, n in enumerate(static_order)}
+            ccl = {k: ccl[k] for k in sorted(ccl, key=lambda k: (pos.get(k, len(pos)), k))}
+        self.static_order_used = bool(static_order)
         lg.props["CardsClassList"] = ccl
         strict, vm.strict = vm.strict, False
         try:

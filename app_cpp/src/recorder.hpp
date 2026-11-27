@@ -18,6 +18,8 @@ struct MatchRecorder {
                 int cost = -1;                                              // 我方牌的当前费用（kredits）
                 bool covert = false; };                                     // 对方场上隐蔽中的单位（卡名已在隔离层抹掉）
     std::wstring dir;                          // 输出目录；空 = 只写 capture（自检用）
+    std::wstring static_dir;                   // 静态卡库顺序文件的目录（B-084，<哈希>.json）；空 = 不写
+    std::string so_out;                        // 本局已写出的静态卡库顺序哈希（header 或 static_order 事件）
     std::vector<std::string>* capture = nullptr;
     bool enabled = true;
     // 当前对局
@@ -171,6 +173,14 @@ struct MatchRecorder {
         return "move";
     }
 
+    void save_static_order(const Snapshot& s) const {
+        if (static_dir.empty() || !s.static_order || s.static_order_hash.empty()) return;
+        const std::wstring path = static_dir + L"\\" + widen(s.static_order_hash) + L".json";
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return;
+        CreateDirectoryW(static_dir.c_str(), nullptr);
+        std::ofstream f(path, std::ios::binary);
+        f << *s.static_order << "\n";
+    }
     void emit(const std::string& line) {
         if (capture) capture->push_back(line);
         if (file.is_open()) file << line << "\n";
@@ -579,6 +589,7 @@ struct MatchRecorder {
         }
         opp_hand = (int)v.opp_hand_count; opp_deck = v.opp_deck_count;
         const bool resumed = try_resume(v) == 1;      // 记牌器重启：同一局接着写原文件
+        so_out = resumed ? std::string() : s.static_order_hash;
         SYSTEMTIME st; GetLocalTime(&st);
         char stamp[32], iso[32];
         snprintf(stamp, sizeof stamp, "%04d%02d%02d-%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
@@ -602,6 +613,8 @@ struct MatchRecorder {
         // 服务器环境数据（B-082，离线模拟器重放用）：卡池轮换计划 / 禁用卡、服务器配置；没读到不写
         if (s.server_session) o << ",\"session\":" << *s.server_session;
         if (s.server_config) o << ",\"server_config\":" << *s.server_config;
+        // 静态卡库顺序（B-084）：header 只写哈希，内容存进 static_dir（同一游戏版本多半只有一份）；开局时没读到就之后补一条 static_order
+        if (!s.static_order_hash.empty()) { o << ",\"static_order\":" << qs(s.static_order_hash); save_static_order(s); }
         if (s.tournament_id > 0) o << ",\"tournament_id\":" << s.tournament_id;
         if (arena_w0 >= 0) o << ",\"arena\":{\"wins\":" << arena_w0 << ",\"losses\":" << arena_l0 << "}";
         if (!ko0.empty()) o << ",\"knockout\":{\"status\":" << qs(ko0) << ",\"tourney_id\":"
@@ -1137,6 +1150,10 @@ struct MatchRecorder {
         if (!mode_out && !mode_key(s, tr.reserve_mode).empty()) {   // 开局时没读到对局模式（主菜单还没建），之后读到了：补一条
             mode_out = true;
             emit(head("mode", s.turn) + "," + mode_fields(s, tr.reserve_mode) + "}");
+        }
+        if (so_out.empty() && !s.static_order_hash.empty()) {   // 开局时静态卡库顺序还没读到（或续写的记录）：补一条
+            so_out = s.static_order_hash; save_static_order(s);
+            emit(head("static_order", s.turn) + ",\"hash\":" + qs(so_out) + "}");
         }
         // 回合交界（与 MatchTracker 同规则）：回合号变化那一帧里的事件多半是上一回合最后的动作，
         // 记到上一回合，turn 事件放在本帧所有事件之后；例外是 id 表明正是新回合生成的牌

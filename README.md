@@ -401,7 +401,7 @@ Kards-Decktip/
     3 挑战（好友对战）4 锦标赛 5 MiniSitNGo，`EAIMatchType` 1 训练 2 教程 3 对战（匹配转人机）4 竞技场 5 战役 6 解锁，0 = 不是这类大厅、
     null = 没读到；`unranked`：对战的休闲开关原值）、淘汰赛（钢铁赛等）另有 `knockout`（`status`：开局时的进度 round_one / round_two /
     round_three；`tourney_id`；`name`：服务器给的赛事英文名；`kind`：iron 钢铁赛 / blitz 闪击赛 / boot_camp 练兵赛 / classic 经典赛 / brawl 乱斗赛，
-    认不出为 null）、我方套牌 `my_deck`（`id` / `name`：开局卡组按卡牌内容在本地卡组本里认出的套牌——锦标赛另选的卡组也认得出；卡组本里认不出时用出战选卡组界面选中的那套，国家与本局我方一致才写；竞技场不写）、锦标赛对局另有 `tournament_id`、服务器对局类型 `match_type`（竞技场为 draft；没读到为空）与对局编号 `match_id`、服务器下发的卡池环境 `session`（卡池轮换计划、禁用卡、登录时的服务器时间）与服务器配置 `server_config`（离线模拟器重放用；没读到时不写）、
+    认不出为 null）、我方套牌 `my_deck`（`id` / `name`：开局卡组按卡牌内容在本地卡组本里认出的套牌——锦标赛另选的卡组也认得出；卡组本里认不出时用出战选卡组界面选中的那套，国家与本局我方一致才写；竞技场不写）、锦标赛对局另有 `tournament_id`、服务器对局类型 `match_type`（竞技场为 draft；没读到为空）与对局编号 `match_id`、服务器下发的卡池环境 `session`（卡池轮换计划、禁用卡、登录时的服务器时间）与服务器配置 `server_config`（离线模拟器重放用；没读到时不写）、静态卡库顺序的哈希 `static_order`（内容存在 `live\static_order\<哈希>.json`，离线模拟器用；开局时没读到时不写）、
     竞技场对局另有 `arena`（`wins` / `losses`：开局时本轮竞技场的战绩，这局是本轮第 wins + losses + 1 局）、我方左 / 右、接入回合（中途接入 > 1）、先手方 `first`、双方国家 `me_faction` / `opp_faction`
     （主国 + 盟国）、双方总部、我方手牌与牌库（按卡名汇总）、对方张数与公开区。
   - `turn`：回合变化，`active`（me / opp，取自 `IsLocalClientTurn`），附双方手牌 / 牌库张数。
@@ -467,6 +467,7 @@ Kards-Decktip/
     其余变化不补，回合变化照常补 `turn`）/ resync（游戏重连后重新同步，接着记同一局，`seconds` 为中断时长）。
   - `mode`：开局时没读到对局模式（游戏启动后直接重连进对局、主菜单还没建），对局中读到后补写一条：`selected` / `name` /
     `reserve` / `raw`，含义同 header 的 `mode`。每局至多一条，记录页用它补上 header 里缺的模式。
+  - `static_order`：开局时没读到静态卡库顺序（或记牌器重启后续写的记录），之后读到时补一条：`hash` 含义同 header 的 `static_order`。每局至多一条，离线模拟器用。
   - `arena_result`：竞技场对局结算后的本轮战绩（`wins` / `losses`）。游戏在结算约 8 秒后才更新战绩，那时 `footer` 已经写完，
     所以这一行在 `footer` **之后**（footer 后 60 秒内战绩有变化才写；期间关掉记牌器或进了下一局就没有）。
   - `knockout_result`：淘汰赛对局结算后的进度 `status`（下一轮 round_two / round_three、夺冠 champion、出局 loss_1～3），规则同 `arena_result`。

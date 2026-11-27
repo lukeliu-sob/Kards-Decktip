@@ -651,6 +651,7 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
             std::ofstream f;
             long long cur_match = -1;
             int32_t last_seed = 0; bool have_seed = false;
+            bool so_done = false;   // 本局已写静态卡库顺序（B-084）
             std::map<int32_t, std::string> act_seen;
             std::string last_state;
             const ULONGLONG t0 = GetTickCount64();
@@ -670,13 +671,17 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                     }
                     if (s.match_id != cur_match) {
                         if (f.is_open()) f.close();
-                        cur_match = s.match_id; have_seed = false; act_seen.clear(); last_state.clear();
+                        cur_match = s.match_id; have_seed = false; so_done = false; act_seen.clear(); last_state.clear();
                         const std::wstring path = dir + L"\\" + std::to_wstring(cur_match) + L".jsonl";
                         f.open(path, std::ios::binary | std::ios::app);
                         f << "{\"t\":" << (now - t0) << ",\"ev\":\"header\",\"match_id\":" << cur_match << ",\"local_side\":" << s.local_side
                           << ",\"game_build\":" << js(s.exe_digest.substr(0, 16)) << ",\"match_type\":" << js(s.match_type)
                           << ",\"unix_ms\":" << (long long)time(nullptr) * 1000 << ",\"session\":" << r.sim_session_json() << ",\"server_config\":" << r.sim_config_json() << "}\n";
                         printf("match %lld -> %s\n", cur_match, narrow(path).c_str()); fflush(stdout);
+                    }
+                    if (!so_done && s.static_order) {   // 静态卡库顺序（B-084）：开局后读到一次就写
+                        f << "{\"t\":" << (now - t0) << ",\"ev\":\"static_order\",\"hash\":" << js(s.static_order_hash) << ",\"names\":" << *s.static_order << "}\n";
+                        so_done = true;
                     }
                     int32_t init = 0, seed = 0;
                     if (r.read_card_rng(cur_match, init, seed) && (!have_seed || seed != last_seed)) {

@@ -3,6 +3,7 @@
 研究记录含隐藏信息（对方手牌、牌库顺序、随机流种子），只在本地离线用。
 """
 import json
+import os
 
 from .rng import steps_between
 from .vm import UObj
@@ -20,6 +21,16 @@ DISPATCH = {
     "XActionCardToDrawSelected": ("OpponentActionsCardToDrawSelected", "Receive Action XAction Card to Draw Selected", (False,)),
 }
 LOC_ZONE = {1: 1, 2: 1, 9: 1, 3: 0, 4: 0, 5: 2, 6: 2, 7: 4, 8: 3}     # ECardLocationEnum → 研究记录牌区下标
+
+
+def load_static_order_env():
+    """环境变量 KARDS_SIM_STATIC_ORDER：静态卡库顺序文件（live/static_order/<哈希>.json，卡名数组），
+    给没带顺序的旧记录用（同一游戏版本的顺序是否不变见 SIMULATOR 3.4）"""
+    p = os.environ.get("KARDS_SIM_STATIC_ORDER")
+    if not p:
+        return None
+    with open(p, encoding="utf-8") as fp:
+        return json.load(fp)
 
 
 class ReplayBase:
@@ -120,7 +131,7 @@ class ReplayBase:
         p = c.props
         side = p.get("side")
         return {"side": 0 if side == 1 else 1, "zone": LOC_ZONE.get(p.get("Location")), "slot": p.get("locationNumber"),
-                "atk": p.get("maxAttack"), "def": p.get("maxDefense")}
+                "atk": p.get("maxAttack"), "def": p.get("maxDefense"), "n": p.get("Name")}
 
     def sim_cards(self):
         """模拟器里的全部卡（CardID > 0）：{id: 卡牌对象}"""
@@ -132,7 +143,7 @@ class ReplayBase:
 
 
 class Replayer(ReplayBase):
-    def __init__(self, prog, trace_path, session=None, server_config=None):
+    def __init__(self, prog, trace_path, session=None, server_config=None, static_order=None):
         with open(trace_path, encoding="utf-8") as fp:
             self.ev = [json.loads(ln) for ln in fp]
         self.head = next(e for e in self.ev if e["ev"] == "header")
@@ -142,7 +153,9 @@ class Replayer(ReplayBase):
         # 起点：对局最早的一条局面（调度换牌之前）。从它到第一条真实动作之间只有调度（不进动作流），
         # 由 apply_mulligans 按模型补上；不用“第一条动作前的最后一条局面”，因为那可能是调度中途的快照
         self.start = next(i for i, e in enumerate(self.ev) if e["ev"] == "state")
-        self.w = World(prog, self.match_id, 1 if self.head["local_side"] == 0 else 2)
+        # 静态卡库顺序（B-084）：参数 > 研究记录的 static_order 事件 > 环境变量 KARDS_SIM_STATIC_ORDER 指的文件
+        so = static_order or next((e.get("names") for e in self.ev if e["ev"] == "static_order"), None) or load_static_order_env()
+        self.w = World(prog, self.match_id, 1 if self.head["local_side"] == 0 else 2, static_order=so)
         self.vm = self.w.vm
         # 卡池轮换计划：参数给的 > 研究记录 header 里对局当时的 > 导出时的
         sess = session or self.head.get("session") or prog.session
@@ -248,7 +261,32 @@ class Replayer(ReplayBase):
                 break
             if x["ev"] == "state":
                 st = x
-        return name, fn, st, (self.diff_state(st, self.choice_previews(a)) if st else []) + self.diff_kredits(a), 0
+        return name, fn, st, (self.diff_state(st, self.choice_previews(a)) if st else []) + self.diff_kredits(a) + self.diff_options(a), 0
+
+    def diff_options(self, a):
+        """子动作 ZActionSelectCardToDrawPending 的候选（开发 / 选牌，游戏给出的）对模拟器待选队列里同一张来源卡的候选。
+        候选多来自静态卡库的随机抽取，局面比对抓不到（选中的牌名由动作给出）：B-084 的候选池顺序即此"""
+        want = []
+        for name, kvs in a.get("subs") or []:
+            if name == "ZActionSelectCardToDrawPending":
+                d = {k: (t if t else v) for k, v, t in kvs}
+                want.append((d.get("cardBeingPlayed"), d.get("spawnCards") or ""))
+        if not want:
+            return []
+        got = {}
+        for item in self.om.props.get("SelectCardToDrawPendingQueue") or []:
+            vals = {v.get("Name"): v for v in item.get("Values") or []}
+            src = (vals.get("cardBeingPlayed") or {}).get("Value")
+            got.setdefault(src, []).append((vals.get("spawnCards") or {}).get("Text") or "")
+        out = []
+        for src, txt in want:
+            try:
+                src = int(src)
+            except (TypeError, ValueError):
+                pass
+            if src in got and txt not in got[src]:
+                out.append(("options", src, txt, got[src]))
+        return out
 
     def diff_kredits(self, a):
         """我方动作的子动作里每方最后一条 ZActionChangeKredits 的 newKredits 对模拟器的费用（研究记录的局面里没有费用）"""
@@ -307,7 +345,8 @@ class Replayer(ReplayBase):
                 if not (cid >= 1000 and w["n"] in previews):
                     out.append((cid, w["n"], "missing in sim", w))
                 continue
-            for k in ("side", "zone", "slot", "atk", "def"):
+            # 卡名也比（B-084：随机选牌 / 开发选中的牌名不对时，攻防位置可能都对上，原来抓不到）
+            for k in ("side", "zone", "slot", "atk", "def", "n"):
                 if w[k] != h[k] and not (k in ("slot",) and w["zone"] == 1):
                     out.append((cid, w["n"], k, w[k], h[k]))
         for cid, h in have.items():

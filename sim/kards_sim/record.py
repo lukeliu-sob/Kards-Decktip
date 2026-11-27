@@ -36,8 +36,12 @@ class Record:
                     self.ev.append(json.loads(ln))
                 except ValueError:
                     pass                                    # 崩溃时写了一半的行
+        self.path = path
         self.head = next(e for e in self.ev if e["type"] == "header")
         self.match_id = self.head.get("match_id")
+        # 静态卡库顺序（B-084）：header 的哈希，开局时没读到则是之后的 static_order 事件；内容在 live/static_order/<哈希>.json
+        self.static_order_hash = self.head.get("static_order") or next(
+            (e.get("hash") for e in self.ev if e["type"] == "static_order"), None)
         self.local_side = self.head.get("local_side")    # "left" / "right"
         # 同一 idx 的 action 可能写了几次（子动作补全后 revised）：取最后一条
         self.actions = {}

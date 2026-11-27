@@ -278,6 +278,7 @@ IsCardReserved 与禁用卡判定用（docs/SIMULATOR.md 1.7）：
 ```jsonc
 {"t":46906,"ev":"header","match_id":1346285245,"local_side":1,"game_build":"eecda7efaba911a6","match_type":"battle","unix_ms":0,
  "session":{…},"server_config":{…}}                                // 同 --dump-sim-data 的 session / server_config（对局当时的）；2026-11-26 起
+{"t":47156,"ev":"static_order","hash":"…","names":["card_…",…]}   // 静态卡库顺序（B-084，2026-11-27 起）：开局后读到一次就写，同对局记录的 static_order
 {"t":46906,"ev":"rng","init":1346285245,"seed":1346285245}          // BP_CardFunctions_C.cardsRandomStream 变化时（约 50ms 采样）
 {"t":66078,"ev":"action","seed":…,"a":{"idx":1,"aid":-1,"type":"XActionStartOfTurn","player":170274,
    "data":[["键",数值,"文字"]…],"subs":[["ZActionChangeKredits",[["键",数值,"文字"]…]]…]}}   // 新动作或子动作有变化时
@@ -376,6 +377,11 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 之后（schema 不变）加了 `header.session` / `header.server_config`（B-082）：与 `--dump-sim-data` 的同名字段相同（`Reader::sim_session_json` /
 `sim_config_json`），`Reader::read_match_info` 在 `match_id` 变化时读一次（`Snapshot.server_session` / `server_config`，各帧共用一份）；
 没读到时不写。离线模拟器的普通记录重放优先用它们（`RecordReplayer`）。
+再之后加了 `header.static_order`（B-084）：静态卡库顺序（`BP_GameState_Battle_C.AllStaticCardsSortedByName` 里卡名的顺序——名字叫“按名字排序”，
+实际是原生 `GetKardMap` 的遍历顺序，开发 / 随机候选池按它遍历，见 SIMULATOR.md 3.4）的 FNV-1a 64 位哈希（16 位十六进制，对 JSON 数组文本算）。
+内容（卡名 JSON 数组）存在 `live/static_order/<哈希>.json`（`MatchRecorder::save_static_order`，已有就不重写）；`Reader::read_static_order`
+每个 GameState 读到一次非空就缓存（`Snapshot.static_order` / `static_order_hash`）。开局时没读到不写，之后读到时补一条 `static_order` 事件（`hash`）。
+离线模拟器的两种重放用它构造 `CardsClassList`（`World._load_static_cards`），没有时看环境变量 `KARDS_SIM_STATIC_ORDER` 指的文件。
 `action` 的 `side`：turn_start / turn_end 按动作自己的 `side` 参数（left / right）认（B-080，`filter_actions`）；之前的记录在对方超时 / 掉线的回合里
 这两条可能是 me（服务器发来的 player 是我方 id）。
 
