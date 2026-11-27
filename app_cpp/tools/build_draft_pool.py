@@ -12,9 +12,16 @@ arena_pool.json：每张带 id；稀有度取游戏；国家沿用原 arena_pool
 旧 id 换成游戏现在的内部名；只留游戏里存在、且在可获得卡组（kismet_pools.ATTAINABLE_SETS）里的卡牌类。
 同名仍有多张时按游戏里的国家 / 稀有度筛。有卡名对不上 / 有歧义 / 稀有度国家与游戏不符时报错退出，不写文件。
 核对游戏里的实际卡池用 KardsTip.exe --diag-draft-pool。
+
+--from-config：不进收藏界面，按服务器下发的数据推出卡池，再照 --from-game 重写 arena_pool.json。来源是
+--dump-sim-data 的导出或一份对局记录（取 header），需要其中的 server_config 与 session：
+  可获得卡组的卡（kismet_pools.ATTAINABLE_SETS）− 总部 − 此刻被轮换收起的卡 − draft_card_limits.blacklist + draft_card_limits.whitelist
+“此刻”：对局记录取 header.start_unix_ms，--dump-sim-data 的导出取文件修改时间。2026-11-27 与 --dump-draft-pool 逐张一致（936 张）。
+--check：只对比推出的卡池与现在的 draft_pool.json，不写文件（不同时退出码 1）。
 """
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -35,6 +42,8 @@ GAME = os.path.join(APP, "live", "card_data.json")
 
 NATIONS = ["germany", "britain", "japan", "soviet", "usa", "france", "italy", "poland", "finland", "anzac"]  # EFactionEnum 1..10
 RARITIES = ["Standard", "Limited", "Special", "Elite"]                                                     # rarity 1..4
+TYPE_LOCATION = 1                  # ECardType：总部
+UNIX_EPOCH_TICKS = 621355968000000000   # FDateTime 1970-01-01（0001-01-01 起的 100ns 数）
 
 
 def norm(s):
@@ -58,12 +67,76 @@ def title_of(cid, details, titles, aliases):
     return cid
 
 
-def from_game(dump, game, details, titles, aliases):
-    """用 --dump-draft-pool 的导出重写 arena_pool.json。返回 0 成功 / 1 出错（不写文件）。"""
-    d = load(dump)
-    ids = sorted(set(d.get("cards", [])))
-    print(f"游戏导出 {len(ids)} 张（{d.get('source', '?')}）")
-    print(f"filters: {d.get('filters', '')}")
+def load_server_data(path):
+    """--dump-sim-data 的导出或对局记录 → (server_config, session, 服务器时间 unix_ms, 说明)；缺数据时 config 为 None。"""
+    if path.lower().endswith(".jsonl"):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                h = json.loads(line)
+                if h.get("type") == "header":
+                    return h.get("server_config"), h.get("session") or {}, int(h.get("start_unix_ms") or 0), "对局记录 header"
+        return None, {}, 0, "对局记录（没有 header）"
+    d = load(path)
+    return d.get("server_config"), d.get("session") or {}, int(os.path.getmtime(path) * 1000), "--dump-sim-data 导出"
+
+
+def pool_from_config(game, cfg, session, unix_ms):
+    """按服务器数据推出竞技场卡池（内部名集合）。卡池轮换同模拟器 World.set_session / 游戏 IsCardReserved：
+    按生效时间顺序，取服务器时间之前最后一次含这张卡的轮换（to_be_reserved 收起 / coming_back 放回），没有时看卡面 reserved。"""
+    lim = cfg.get("draft_card_limits") or {}
+    black, white = set(lim.get("blacklist") or ()), set(lim.get("whitelist") or ())
+    now = UNIX_EPOCH_TICKS + unix_ms * 10_000
+    reserved = {}
+    changes = sorted(session.get("cards_reserve_changes") or (), key=lambda c: (c.get("activation_date") or {}).get("Ticks", 0))
+    for c in changes:
+        if (c.get("activation_date") or {}).get("Ticks", 0) > now:
+            continue
+        for i in c.get("to_be_reserved") or ():
+            reserved[i] = True
+        for i in c.get("coming_back") or ():
+            reserved[i] = False
+    pool = set()
+    for i, g in game.items():
+        if i in white:
+            pool.add(i)
+        elif (g["set"] in ATTAINABLE_SETS and g["type"] != TYPE_LOCATION and i not in black
+              and not reserved.get(i, bool(g.get("reserved")))):
+            pool.add(i)
+    return pool, len(black), len(white)
+
+
+def from_config(path, game, check):
+    """--from-config：返回 (内部名列表, source, filters)；--check 时只打印差异。出错返回 None。"""
+    cfg, session, unix_ms, kind = load_server_data(path)
+    if not isinstance(cfg, dict) or "draft_card_limits" not in cfg:
+        print(f"{path}（{kind}）里没有 server_config.draft_card_limits：用 V2.25 起的 --dump-sim-data 导出或对局记录")
+        return None
+    pool, nb, nw = pool_from_config(game, cfg, session, unix_ms)
+    when = datetime.datetime.fromtimestamp(unix_ms / 1000).strftime("%Y-%m-%d %H:%M")
+    print(f"按服务器配置推出 {len(pool)} 张（{kind}，{when}；黑名单 {nb}、白名单 {nw}）")
+    if check:
+        cur = set(load(DST).get("cards", {})) if os.path.isfile(DST) else set()
+        add, rem = sorted(pool - cur), sorted(cur - pool)
+        print(f"与 draft_pool.json（{len(cur)} 张）对比：多 {len(add)}，少 {len(rem)}")
+        for i in add:
+            print("  + " + i)
+        for i in rem:
+            print("  - " + i)
+        return sorted(pool), bool(add or rem)
+    return sorted(pool), f"build_draft_pool.py --from-config（{kind}，{when}）", "server_config.draft_card_limits"
+
+
+def from_game(dump, game, details, titles, aliases, derived=None):
+    """用 --dump-draft-pool 的导出（或 --from-config 推出的 (ids, source, filters)）重写 arena_pool.json。
+    返回 0 成功 / 1 出错（不写文件）。"""
+    if derived:
+        ids, source, filters = derived
+        d = {"source": source, "filters": filters}
+    else:
+        d = load(dump)
+        ids = sorted(set(d.get("cards", [])))
+        print(f"游戏导出 {len(ids)} 张（{d.get('source', '?')}）")
+        print(f"filters: {d.get('filters', '')}")
     bad = [i for i in ids if i not in game]
     if bad:
         print(f"{len(bad)} 张不在 card_data.json 里（先重新 --dump-card-data），未写入 {SRC}：")
@@ -108,7 +181,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--game", default=GAME, help="--dump-card-data 的导出（默认 live/card_data.json）")
     ap.add_argument("--from-game", metavar="DUMP", help="KardsTip.exe --dump-draft-pool 的导出：先据此重写 arena_pool.json")
+    ap.add_argument("--from-config", metavar="SRC", help="--dump-sim-data 的导出或对局记录：按服务器配置推出卡池，先据此重写 arena_pool.json")
+    ap.add_argument("--check", action="store_true", help="配合 --from-config：只对比 draft_pool.json，不写文件")
     args = ap.parse_args()
+    if args.from_game and args.from_config:
+        ap.error("--from-game 与 --from-config 只能选一个")
+    if args.check and not args.from_config:
+        ap.error("--check 要配合 --from-config")
     sys.stdout.reconfigure(encoding="utf-8")
     if not os.path.isfile(args.game):
         print(f"找不到 {args.game}：先在游戏运行时执行 KardsTip.exe --dump-card-data {GAME}")
@@ -116,7 +195,15 @@ def main():
 
     details, titles, aliases = load(DETAILS), load(TITLES), load(ALIASES)
     game = {v["card"]["name"]: v["card"] for v in load(args.game)["classes"].values() if "card" in v}
-    if args.from_game and from_game(args.from_game, game, details, titles, aliases):
+    if args.from_config:
+        r = from_config(args.from_config, game, args.check)
+        if r is None:
+            return 1
+        if args.check:
+            return 1 if r[1] else 0
+        if from_game(None, game, details, titles, aliases, derived=r):
+            return 1
+    elif args.from_game and from_game(args.from_game, game, details, titles, aliases):
         return 1
     src = load(SRC)
     old2new = {old: new for new, old in aliases.items()}

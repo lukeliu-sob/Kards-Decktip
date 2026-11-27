@@ -493,6 +493,8 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 `python app_cpp/tools/build_draft_pool.py --from-game app_cpp/live/draft_pool_game.json`（重写 `arena_pool.json` 并生成 `draft_pool.json`，
 列出新进 / 移出的卡；新进卡只有游戏里的单一国家，波兰 PL 等双国家卡手工补 `nations` 后不带 `--from-game` 再跑一次）→ 构建 → 提交。
 只想看差异用 `--diag-draft-pool`。
+不进收藏界面也行（B-087）：卡池能由服务器配置推出（下面“卡池”），`build_draft_pool.py --from-config <--dump-sim-data 的导出或对局记录>`
+代替 `--from-game`（其余步骤相同）；加 `--check` 只对比内置卡池、不写文件。
 
 ### 卡池
 
@@ -508,14 +510,19 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 - 这个数组随界面筛选变化，离开收藏界面后保留最后一次筛选的结果，不能在对局 / 选牌时直接当卡池用。
 - 筛选在原生代码里：`BP_CollectionDisplayController_C.UpdateFilteredCards` 把 `showDraftPool` 传给原生
   `CardLibrary.UpdateFilteredCards`，蓝图里没有判断逻辑。
-- **卡池是人工挑选的名单**，不能从卡牌属性推出：按 `cardSet` × `isReserved` × `isInPermanentPool` 分组都是部分收录
+- **卡池由服务器配置决定**（B-087，2026-11-27）：服务器配置（`ConfigSubsystem`，下面“服务器配置”）的
+  `draft_card_limits = {blacklist: [内部名…], whitelist: [内部名…]}`（实测 117 / 92 张）加卡池轮换计划（会话 `cards_reserve_changes`）：
+  **可获得卡组（`kismet_pools.ATTAINABLE_SETS`）的卡 − 总部 − 此刻被轮换收起的卡（同 `IsCardReserved`）− 黑名单 + 白名单**。
+  2026-11-27 用 `--dump-sim-data` 的导出与一份对局记录 header 推算，都是 936 张，与 `--dump-draft-pool` 逐张一致；白名单全在卡池里
+  （92 张里 89 张此刻被轮换收起），黑名单一张都不在（117 张里 105 张本来没被收起）。实现：`build_draft_pool.py` 的 `pool_from_config`。
+  只看卡牌属性推不出（下一条），B-028 时还没导出服务器配置。
+- 只按卡牌属性推不出：按 `cardSet` × `isReserved` × `isInPermanentPool` 分组都是部分收录
   （如基础系列非 reserved 的常驻卡 184/195）；`isReserved` 是区分度最高的单个字段，也只有 85% 准确。
   卡牌对象（类默认对象与静态卡实例）前 0x900 字节里没有能区分卡池的位。
 - `BaseCardObject.draftBaseWeight` / `draftAllyWeight` 是出牌权重（0.6–2，大部分 1），**全部 2019 张卡都 > 0**，不是卡池标记；
   静态卡实例与类默认对象的值相同。
-- 没找到名单的来源：游戏 EXE 里没有被排除卡的卡名；进程内存里没有含 `"draft` 的 JSON 键；`CardLibrary` / `ConfigSubsystem`
-  （`GetServerConfigRaw` 原生，无反射字段）/ `KardsSession` 对象及其一层指针里没有 936 个元素的容器（除 `filteredCardsOrdered` 本身）。
-  可能是服务器下发后存在没有反射信息的原生结构里，继续找需要反汇编 `CardLibrary::UpdateFilteredCards`。
+- 导出的全部蓝图字节码里没有函数读 `draftBaseWeight` / `draftAllyWeight` / `draft_card_limits`：卡池筛选在原生代码里，
+  选牌候选由服务器下发（`DraftMakePickResponse.next_picks`，下面“选牌过程”），客户端不生成候选。
 
 ### 选牌过程（选牌提示读取，2026-11-14 在选牌界面实测）
 

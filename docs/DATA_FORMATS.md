@@ -25,8 +25,9 @@ assets/arena_pool.json（竞技场卡池名单，中文卡名 + 内部名）+ �
 ../kards/data/cards.db（仓库外，kards 卡牌库：card_rotation.game_id → cards.import_id）
    └─ python app_cpp/tools/extract_import_ids.py     （新扩展上线后重跑，结果已提交）
         → data/import_ids.json（游戏内部名 → 2 字符卡组代码标识，对局记录页“复制代码”用）
-   └─ python app_cpp/tools/build_draft_pool.py [--from-game app_cpp/live/draft_pool_game.json]
-                                                     （卡池更新时运行，结果已提交；--from-game 先按游戏导出重写 arena_pool.json；对不上时报错不写）
+   └─ python app_cpp/tools/build_draft_pool.py [--from-game app_cpp/live/draft_pool_game.json | --from-config app_cpp/live/sim_data.json [--check]]
+                                                     （卡池更新时运行，结果已提交；--from-game 先按游戏导出重写 arena_pool.json；
+                                                      --from-config 改按服务器配置推出卡池（--dump-sim-data 的导出或对局记录 header），--check 只对比；对不上时报错不写）
         → data/draft_pool.json（按内部名；游戏里核对用 KardsTip.exe --diag-draft-pool）
 data/card_aliases.json（手工维护：游戏现名 → 数据里的旧 id，现名沿用旧 id 的详情）
 data/cards.json + 上面两个 json
@@ -176,6 +177,8 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 `KardsTip.exe --dump-draft-pool` 的导出（`{"source", "filters", "total", "cards": [内部名…]}`，默认写 `live/`，不入库）重写
 `arena_pool.json`：每条带 `id`，稀有度取游戏，国家沿用原名单（新进卡池的卡只有游戏里的单一国家，脚本列出来供手工补），
 `meta` = `{total, source, filters}`。`rarity` = Standard / Limited / Special / Elite；`nations` = `faction_key` 的国家名，双国家的卡（波兰 PL 卡等）有两个。
+`--from-config <--dump-sim-data 的导出或对局记录>` 不用游戏导出，按服务器配置 `draft_card_limits` 与卡池轮换计划推出内部名列表
+（规则见 MAINTENANCE.md 第 7 节“卡池”），之后与 `--from-game` 相同；`meta.source` 写推算来源与时间。加 `--check` 只对比 `draft_pool.json`、不写文件。
 → `kDraftPool[]`（`draft_of`）。核对游戏里的实际卡池用 `--diag-draft-pool`（MAINTENANCE.md 第 7 节）。
 
 ### `sources.json`（遗留）

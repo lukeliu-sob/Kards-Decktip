@@ -124,7 +124,7 @@ Kards-Decktip/
                             类型须一致；只有 import_id 或 stem 编号佐证才改名，其余只补空缺；网站独有的新卡也收录）
     tools/extract_generators.py    一次性：用 --dump-card-data 导出的蓝图字节码改写 generators.json 的候选
                             （开发 / 随机 / 三选一候选池按游戏规则逐张筛出；kismet.py 反汇编，kismet_pools.py 解释）
-    tools/build_draft_pool.py      卡池更新时：assets/arena_pool.json（中文卡名的竞技场卡池）→ data/draft_pool.json（需要 --dump-card-data 的导出；--from-game 先按 --dump-draft-pool 的导出重写 arena_pool.json）
+    tools/build_draft_pool.py      卡池更新时：assets/arena_pool.json（中文卡名的竞技场卡池）→ data/draft_pool.json（需要 --dump-card-data 的导出；--from-game 先按 --dump-draft-pool 的导出重写 arena_pool.json；--from-config 改按服务器配置推出卡池，--check 只对比）
     tools/extract_unit_pool.py     一次性：--dump-card-data 之后，单位卡池、乌拉尔类来源卡与卡池里的反制（data/unit_pool.json）
     tools/kismet.py / kismet_pools.py  蓝图字节码反汇编 / 候选池解释（extract_generators.py 用）
     tools/dump_deck_codes.py       离线模拟器研究（B-054）：游戏运行中读出完整的“两字母卡牌标识 → 卡名”表（live/deck_codes.json）
