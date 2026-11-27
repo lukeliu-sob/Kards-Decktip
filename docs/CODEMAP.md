@@ -1004,6 +1004,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 - `ov_paint_tuck` 函数 — 贴边收起后的细条：面板底色 + 中间一段强调色竖条（没有按钮 / 拖动区，鼠标移上来即弹出）
 - `ov_paint` 函数
+- `ov_restack` 函数 — 各悬浮窗按固定次序叠放（id 大的在上，详情窗最上）：最上面那个重新置顶，其余依次插在上一个之下
 - `ov_present` 函数
 - `ov_hide` 函数
 - `overlay_hide` 函数

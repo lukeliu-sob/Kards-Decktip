@@ -1312,7 +1312,7 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
             g_ov_persist = false;
             fill_demo();
             overlay_create(GetModuleHandleW(nullptr));
-            for (auto& p : g_ov) { p.fx = p.fy = p.fh = -1; p.scroll = 0; p.enabled = true; p.minimized = false; }   // 忽略已保存的布局与开关
+            for (auto& p : g_ov) { p.fx = p.fy = p.fh = -1; p.scroll = 0; p.enabled = true; p.minimized = false; p.dock = 0; p.tucked = false; p.away = 0; }   // 忽略已保存的布局、开关与贴边
             auto pump = [](int n) {
                 for (int t = 0; t < n; ++t) {
                     MSG m;

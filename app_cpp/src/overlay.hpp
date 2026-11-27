@@ -1586,6 +1586,18 @@ static void ov_paint(int id) {
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
 }
+// 各悬浮窗按固定次序叠放（id 大的在上，详情窗最上）：最上面那个重新置顶，其余依次插在上一个之下。
+// 不能每次上屏都把该窗单独提到最前——重叠的窗会按上屏先后来回换位，看起来就是闪烁。
+static void ov_restack() {
+    HWND prev = HWND_TOPMOST;
+    for (int id = OVP_COUNT - 1; id >= 0; --id) {
+        const OvWin& p = g_ov[id];
+        if (!p.hwnd || !p.shown) continue;
+        if (prev == HWND_TOPMOST || GetWindow(p.hwnd, GW_HWNDPREV) != prev)
+            SetWindowPos(p.hwnd, prev, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        prev = p.hwnd;
+    }
+}
 static void ov_present(int id) {
     OvWin& p = g_ov[id];
     if (!p.hwnd || !p.mem) return;
@@ -1596,7 +1608,7 @@ static void ov_present(int id) {
     UpdateLayeredWindow(p.hwnd, screen, &pos, &sz, p.mem, &src, 0, &bf, ULW_ALPHA);
     ReleaseDC(nullptr, screen);
     if (!p.shown) { ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); p.shown = true; }
-    SetWindowPos(p.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    ov_restack();
 }
 static void ov_hide(int id) {
     OvWin& p = g_ov[id];
