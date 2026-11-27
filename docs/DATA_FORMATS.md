@@ -382,6 +382,8 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 内容（卡名 JSON 数组）存在 `live/static_order/<哈希>.json`（`MatchRecorder::save_static_order`，已有就不重写）；`Reader::read_static_order`
 每个 GameState 读到一次非空就缓存（`Snapshot.static_order` / `static_order_hash`）。开局时没读到不写，之后读到时补一条 `static_order` 事件（`hash`）。
 离线模拟器的两种重放用它构造 `CardsClassList`（`World._load_static_cards`），没有时看环境变量 `KARDS_SIM_STATIC_ORDER` 指的文件。
+同日起 `state.me.hand` 每张带 `slot`（手牌位置号，界面从左到右，取自 `Snapshot.zones[我方][LOC_HAND]`；`MatchRecorder` 的牌区表里手牌不存位置，
+避免位置变化被当成移动）：离线模拟器按它校正我方手牌顺序（`RecordReplayer._fix_my_hand_slots`，SIMULATOR.md 3.5）。
 `action` 的 `side`：turn_start / turn_end 按动作自己的 `side` 参数（left / right）认（B-080，`filter_actions`）；之前的记录在对方超时 / 掉线的回合里
 这两条可能是 me（服务器发来的 player 是我方 id）。
 

@@ -224,6 +224,10 @@ struct MatchRecorder {
     void state_event(const TrackerView& v, int t) {
         const Snapshot& s = v.s;
         auto num = [](int x) { return x >= 0 ? std::to_string(x) : std::string("null"); };
+        // 我方手牌的位置号（界面上从左到右，玩家看得到）：离线模拟器按它校正手牌顺序（“最左 / 最右的手牌”类效果，
+        // 调度换进来的牌占哪个位置由服务器给，别处推不出）。St 里手牌不存位置（避免位置变化被当成移动），直接取快照
+        std::map<int32_t, int> hand_slot;
+        for (const auto& c : s.zones[v.mine][LOC_HAND]) hand_slot[c.id] = c.slot;
         auto list = [&](int side, int loc, bool unit) {
             std::string r = "[";
             for (const auto& [id, c] : state) {
@@ -235,7 +239,11 @@ struct MatchRecorder {
                     auto hp = hp_now.find(id);
                     r += ",\"slot\":" + num(c.slot) + ",\"atk\":" + num(c.atk) + ",\"def\":" + num(c.def)
                          + ",\"hp\":" + (hp != hp_now.end() ? std::to_string(hp->second) : std::string("null"));
-                } else if (side == 0) r += ",\"cost\":" + num(c.cost);
+                } else if (side == 0) {
+                    r += ",\"cost\":" + num(c.cost);
+                    auto hs = hand_slot.find(id);
+                    if (loc == LOC_HAND && hs != hand_slot.end()) r += ",\"slot\":" + num(hs->second);
+                }
                 r += "}";
             }
             return r + "]";

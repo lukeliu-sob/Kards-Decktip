@@ -1595,7 +1595,7 @@ static int run_filter_selftest() {
         for (const auto& l : lines) if (l.find("\"type\":\"state\"") != std::string::npos) sl = l;
         check(sl.find("\"turn\":2,") != std::string::npos
               && sl.find("\"hand\":[{\"id\":110,\"card\":\"card_event_barrage\"") != std::string::npos
-              && sl.find("\"cost\":2}") != std::string::npos
+              && sl.find("\"cost\":2,\"slot\":0}") != std::string::npos   // 我方手牌带位置号（离线模拟器校正手牌顺序）
               && sl.find("{\"id\":111,\"card\":\"card_unit_x\",\"zh\":null,\"slot\":0,\"atk\":3,\"def\":4,\"hp\":null}") != std::string::npos
               && sl.find("{\"id\":112,\"card\":\"card_unit_y\",\"zh\":null,\"slot\":1,\"atk\":2,\"def\":5,\"hp\":null}") != std::string::npos
               && sl.find("\"hand_count\":1,\"deck_count\":1") != std::string::npos

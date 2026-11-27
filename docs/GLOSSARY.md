@@ -120,3 +120,4 @@
 | 模拟器研究记录 / 随机流种子 | `read_card_rng` `diag-sim-trace` | B-054；含隐藏信息，只写 `live/simtrace`，不进任何输出 |
 | 模拟器导出 / 离线模拟器数据 | `dump_sim_data` | B-054；命令行 `--dump-sim-data`，格式见 DATA_FORMATS.md 第 3 节，结论见 SIMULATOR.md |
 | 静态卡库顺序（模拟器候选池顺序） | `read_static_order` `static_order` `save_static_order` | B-084；全局卡库数据，对局记录 header 写哈希、内容在 `live/static_order`，见 SIMULATOR.md 3.4 |
+| 我方手牌位置号（模拟器校正手牌顺序） | `hand_slot` `state_event` | B-085；模拟器侧 `RecordReplayer._fix_my_hand_slots`；对局记录 `state.me.hand[].slot`，见 SIMULATOR.md 3.5 |

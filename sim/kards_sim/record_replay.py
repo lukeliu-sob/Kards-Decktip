@@ -334,6 +334,16 @@ class RecordReplayer(ReplayBase):
                 return e
         return None
 
+    def _next_opp_choose_id(self, pos):
+        """这条动作之后、本回合内对方的下一条动作若是选牌（choose），返回其来源卡 id"""
+        for e in self.R.ev[pos + 1:pos + 40]:
+            if e["type"] != "action":
+                continue
+            if e.get("act") == "turn_end" or e.get("side") != "opp":
+                return None
+            return e.get("id") if e.get("act") == "choose" else None
+        return None
+
     def _choose_one_index(self, pos, a):
         """对方打出抉择牌（chooseOneCards，如“德意志帝国研发”）：记录里没有选了第几项。选中项生成的牌多半公开
         （move created / reveal），就在局面的深拷贝上逐项试，取生成的牌与记录一致的那项；推断不了返回 None（按 0）"""
@@ -348,9 +358,18 @@ class RecordReplayer(ReplayBase):
                 break
             if e["type"] == "move" and e.get("side") == "opp" and e.get("action") == "created" and e.get("card"):
                 want.add(e["card"])
-        if not want:
-            return None
         before = set(self.sim_cards())
+        # 选中项生成的牌进了对方手牌（不公开移动）时，卡名在之后的动作 / 事件里才露出（“第 44 特混舰队”选“大风”，
+        # 下一条是对 11001 号“大风”的选择）：同一回合里出现的、这条动作之前不存在的局内生成 id → 卡名，按 id 比
+        want_id = {}
+        for e in self.R.ev[pos + 1:pos + 80]:
+            if e["type"] == "action" and e.get("act") == "turn_end":
+                break
+            cid, nm = e.get("id"), e.get("card")
+            if isinstance(cid, int) and cid >= 1000 and cid not in before and nm and e.get("side") in (None, "opp"):
+                want_id.setdefault(cid, nm)
+        if not want and not want_id:
+            return None
         memo = prog_memo(self.vm.prog, self.R)
         for k in range(n):
             trial = copy.deepcopy(self, dict(memo))       # memo 每次复制：deepcopy 会往里记已拷贝的对象
@@ -358,8 +377,12 @@ class RecordReplayer(ReplayBase):
                 trial.apply(self.R.to_raw(dict(a, choice=k)))
             except Exception:                    # noqa: BLE001
                 continue
-            got = {o.props.get("Name") for cid, o in trial.sim_cards().items() if cid not in before}
-            if want <= got:
+            cards = trial.sim_cards()
+            got = {o.props.get("Name") for cid, o in cards.items() if cid not in before}
+            # 按 id 比：这一项生成了这个 id 且卡名对上（没生成的 id 不算证据：可能是之后别的牌生成的）
+            hit = [cid for cid, nm in want_id.items() if cid in cards and cid not in before and cards[cid].props.get("Name") == nm]
+            miss = [cid for cid, nm in want_id.items() if cid in cards and cid not in before and cards[cid].props.get("Name") != nm]
+            if want <= got and not miss and (hit or not want_id or want):
                 return k
         return None
 
@@ -461,6 +484,17 @@ class RecordReplayer(ReplayBase):
                 if n:
                     return n
                 break
+        # 选中的牌进了对方手牌（不公开移动）：之后同一回合露出的、现在还不存在的局内生成 id 的卡名若在候选里，就是它
+        # （“第 44 特混舰队”选“大风”，下一条动作是对 11001 号“大风”的选择；选错了天气牌，后面随机挑变体的步数就不同）
+        opts_all = {x for opts in self._pending_options() for x in opts if x and x != "None"}
+        if opts_all:
+            existing = set(self.sim_cards())
+            for e in self.R.ev[pos + 1:pos + 80]:
+                if e["type"] == "action" and e.get("act") == "turn_end":
+                    break
+                cid, nm = e.get("id"), e.get("card")
+                if isinstance(cid, int) and cid >= 1000 and cid not in existing and nm in opts_all:
+                    return nm
         for opts in self._pending_options():
             n = next((x for x in opts if x and x != "None"), None)
             if n:
@@ -557,6 +591,10 @@ class RecordReplayer(ReplayBase):
                 if a.get("side") == "opp" and a.get("act") == "choose":
                     mv = self._opp_created(pos, a)
                     opp_effect = mv is not None and mv.get("to") == "discard"
+                    # 生成的牌进弃牌堆也可能是被立刻打出（天气牌“狂风”作为天气位打出，之后再对它选一次变体）：
+                    # 下一条对方动作若是对这张牌的选择，它是来源卡、不是效果类选择（2026-11-27 090934 #48）
+                    if opp_effect and self._next_opp_choose_id(pos) == mv.get("id"):
+                        opp_effect = False
                 if a.get("side") == "opp" and a.get("act") == "play":
                     k = self._choose_one_index(pos, a)
                     if k is not None:
@@ -601,10 +639,24 @@ class RecordReplayer(ReplayBase):
                         on_state(out[-1])
             elif e["type"] == "state" and started:
                 d = self.diff_visible(e)
+                self._fix_my_hand_slots(e)
                 out.append((getattr(self, "last_idx", None), e.get("turn"), d))
                 if on_state:
                     on_state(out[-1])
         return out
+
+    def _fix_my_hand_slots(self, st):
+        """state 事件里我方手牌的位置号（2026-11-27 起的记录才有）：手牌与模拟器一致时按它改 locationNumber。
+        调度换进来的牌占哪个位置由服务器给（记录里推不出），“最左 / 最右的手牌”类效果（军司令部）跟着它（SIMULATOR 3.5）"""
+        want = {c["id"]: c["slot"] for c in (st.get("me") or {}).get("hand") or [] if isinstance(c.get("slot"), int)}
+        if not want:
+            return
+        hand_loc = 3 if self.side_enum["me"] == 1 else 4
+        have = {cid: o for cid, o in self.sim_cards().items() if o.props.get("Location") == hand_loc}
+        if set(have) != set(want):
+            return
+        for cid, o in have.items():
+            o.props["locationNumber"] = want[cid]
 
     def _check_my_draws(self, draws, before_loc):
         """这条动作里我方从牌库拿走的牌（记录的 move，可见）与模拟器不同：多半是按条件随机找牌（“从牌库随机抽一张命令”），

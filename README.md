@@ -487,7 +487,7 @@ Kards-Decktip/
   - `reveal`：对方明牌（情报 / 揭示），`where` 为 hand / deck；对方场上的隐蔽单位被揭示时 `where` 为 hq / frontline、带 `covert: true`。
   - `opp_hidden`：对方手牌 / 牌库张数变化（对方抽牌、洗回只体现在这里）。
   - `state`：回合开始的可见局面快照，每回合一条（回合切换 2～5 秒后、回合开始抽牌与费用补满动画之后写；中途接入 / 重启接续时当前回合也补一条；
-    还没写就又换了回合的那一回合没有）。`active`；`me`：`hand`（`id` / `card` / `zh` / `cost` 当前费用）、`hq` / `frontline`
+    还没写就又换了回合的那一回合没有）。`active`；`me`：`hand`（`id` / `card` / `zh` / `cost` 当前费用 / `slot` 手牌从左到右的位置）、`hq` / `frontline`
     （`id` / `card` / `zh` / `slot` / `atk` / `def` 卡面攻防上限 / `hp` 最近一次受伤或治疗后的血量，没受过伤为 null；`hq` 含总部卡本身）、
     `deck_count`、`discard_count`、`hq_hp`、`kredits`（`est` / `slots` / `ui`，同 `kredits` 事件）；`opp`：同上，手牌只有
     认得的 `hand_known` 与张数 `hand_count`。每条自成一体，分析时不必回放事件重建局面；信息范围与其他事件相同。
