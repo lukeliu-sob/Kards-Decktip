@@ -656,6 +656,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 - `OppDeck` 结构体
 - `OppDeckBook` 结构体
+- `OPPDECK_AWAY_FRAMES` 全局 — 对局进行中连续这么多帧（250ms 一帧）读不到对局才当作已离开（没读到结束就退出的对局）
 - `trim` 函数
 - `g_oppdeck_persist` 全局 — false：演示 / 自检，不读写 opp_decks.json
 - `g_opp` 全局 — 界面线程写卡组
@@ -665,8 +666,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- persistence`**
 
 - `oppdeck_path` 函数
-- `oppdeck_load` 函数
-- `oppdeck_save` 函数
+- `oppdeck_load` 函数 — 启动后由轮询线程（oppdeck_poll）第一次调用
+- `oppdeck_save` 函数 — 界面线程和轮询线程都会调用：拼内容和写文件都在锁内，免得旧内容晚于新内容落盘
 
 **`// ---- 编辑（界面线程；默认名称 oppdeck_default_name 在 page_oppdeck.hpp）`**
 
@@ -675,7 +676,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `oppdeck_set_active` 函数
 - `oppdeck_all` 函数 — id 升序（拷贝，界面线程用）
 - `oppdeck_active_id` 函数
-- `oppdeck_poll` 函数 — 轮询线程（持 g_app.mtx）：对局结束（上一帧在对局、这一帧不在）后清除“当前对手”
+- `oppdeck_poll` 函数 — 轮询线程（持 g_app.mtx）：第一次调用时读卡组文件
 
 ## app_cpp/src/board_log.hpp
 
@@ -878,9 +879,9 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `GraveInfo` 结构体
 - `grave_info` 函数
 
-**`// ---- 对手卡组（B-089）：赛前导入的对手卡组里，本局还没公开出现过的牌。只看玩家自己提供的卡组和 MatchTracker 记下的`**
+**`// ---- 对手卡组（B-089）：赛前导入的对手卡组里，本局还没用过的牌。只看玩家自己提供的卡组和 MatchTracker 记下的`**
 
-- `OppImportRow` 结构体 — “对方公开过、来自开局套牌”的张数（PlayedGroup.from_deck），不从隐藏区读任何牌
+- `OppImportRow` 结构体 — “对方公开过、来自开局套牌”的张数（PlayedGroup.from_deck，按实例 id 判定来源，是确定的），不从隐藏区读任何牌：
 - `OppImportInfo` 结构体
 - `opp_import_info` 函数
 
@@ -1008,9 +1009,9 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `ov_covert_h` 函数
 - `ov_paint_covert` 函数
 
-**`// ---- 对手卡组窗（B-089）：赛前导入的对手卡组里，本局还没公开出现过的牌，每个一行（费用、卡名、推测剩余区间）；`**
+**`// ---- 对手卡组窗（B-089）：赛前导入的对手卡组里，本局还没用过的牌，每个一行（费用、卡名、张数）；`**
 
-- `ov_oppdeck_right` 函数 — 全部牌都已出现时只剩一行说明
+- `ov_oppdeck_right` 函数 — 全部用过时只剩一行说明
 - `ov_oppdeck_rows` 函数
 - `ov_oppdeck_h` 函数
 - `ov_paint_oppdeck` 函数
@@ -1444,7 +1445,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- 竞技场选牌记录（B-077）：每选一张写一行（上一帧的候选 + 选了第几张），选满写最终构筑；读数短暂不全不另起一轮 ----`**
 
-**`// ---- 对手卡组（B-089）：卡组代码解析、还没出现的牌与推测区间、对局结束后清除当前对手（不读写磁盘）----`**
+**`// ---- 对手卡组（B-089）：卡组代码解析、还没用过的牌、对局结束后清除当前对手（不读写磁盘）----`**
 
 **`// ---- 排行榜（B-076）：视图保留（公开信息）；内容变化才写一行；记录行可读回 ----`**
 

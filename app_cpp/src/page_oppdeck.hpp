@@ -36,9 +36,7 @@ static const OppDeck* oppdeck_find(const std::vector<OppDeck>& all, int id) {
 }
 // 进入这一页：读卡组文件（演示 / 自检只标记为已读）
 static void oppdeck_page_open() {
-    if (g_oppdeck_persist) { oppdeck_load(); return; }
-    std::lock_guard<std::mutex> lk(g_opp.mtx);
-    g_opp.loaded = true;
+    oppdeck_load();
 }
 static void oppdeck_end_edit() {
     g_od_edit = 0; g_od_name.clear(); g_od_code.clear(); g_od_err.clear();
@@ -138,7 +136,7 @@ static void draw_oppdeck_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
     // ---- 左：卡组列表
     {
         Gdiplus::RectF in = panel(gfx, rList, L"对手卡组", all.empty() ? L"" : std::to_wstring(all.size()) + L" 套");
-        Gdiplus::RectF view(in.X, in.Y, in.Width, in.Y + in.Height - in.Y);
+        Gdiplus::RectF view(in.X, in.Y, in.Width, in.Height);
         Scroller sc(gfx, PNL_OD_LIST, rList, view);
         if (all.empty())
             sc.note(L"还没有对手卡组。把对手的卡组代码粘贴到右边添加；开赛前指定一套为当前对手，对局里就会提示那套卡组还有哪些牌没出现。", 64);
@@ -173,7 +171,7 @@ static void draw_oppdeck_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
         float y = in.Y + 64;
         if (!g_od_err.empty()) { text(gfx, g_od_err, Gdiplus::RectF(in.X + 2, y, in.Width - 4, 18), 11, ui::ERR); y += 20; }
         else if (!g_od_edit) {
-            text(gfx, L"指定当前对手后，对局里多一个“对手卡组”悬浮窗：列出这套卡组里还没出现的牌和推测的剩余张数；对局结束后自动取消。",
+            text(gfx, L"指定当前对手后，对局里多一个“对手卡组”悬浮窗：列出这套卡组里本局还没用过的牌和张数；对局结束后自动取消。",
                  Gdiplus::RectF(in.X + 2, y, in.Width - 4, 36), 11, ui::SMALL, false, 0, true);
             y += 22;
         }
@@ -211,7 +209,7 @@ static void draw_oppdeck_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
             const bool confirm = g_od_del_at && GetTickCount64() - g_od_del_at < 3000;
             add_button(gfx, Gdiplus::RectF(bx, in.Y - 4, confirm ? 96.f : 64.f, 30), confirm ? L"再点一次删除" : L"删除", BTN_OD_DEL, confirm);
         }
-        Gdiplus::RectF view(in.X, in.Y + 34, in.Width, in.Y + in.Height - in.Y - 34);
+        Gdiplus::RectF view(in.X, in.Y + 34, in.Width, in.Height - 34);
         Scroller sc(gfx, PNL_OD_DECK, rDeck, view);
         std::wstring sub = cur ? L"对局中显示“对手卡组”悬浮窗，对局结束后自动取消" : L"还没指定为当前对手";
         if (sel->unknown > 0) sub += L" · 代码里有 " + std::to_wstring(sel->unknown) + L" 张认不出的牌，没有列出来";

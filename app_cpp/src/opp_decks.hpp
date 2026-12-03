@@ -2,7 +2,7 @@
 // 只由 main.cpp 按顺序 #include（仍是单翻译单元），不单独编译；只能使用排在前面的文件里的定义。
 //
 // 赛前把对手的卡组代码存进来（界面线程写），指定一套为“当前对手”；对局里悬浮窗 OVP_OPPDECK 列出这套卡组里
-// 还没公开出现过的牌（对方牌库剩余的推测区间）。内容全部来自玩家自己提供的卡组代码 + 已过滤的 TrackerView / MatchTracker，
+// 本局还没用过的牌。内容全部来自玩家自己提供的卡组代码 + 已过滤的 TrackerView / MatchTracker，
 // 不涉及读取层的隐藏信息。对局结束后“当前对手”自动清除，存下来的卡组保留。
 #pragma once
 
@@ -21,9 +21,13 @@ struct OppDeckBook {
     std::map<int, OppDeck> decks;          // id 升序 = 添加顺序
     int next_id = 1;
     int active = 0;                        // 当前对手（对局结束后轮询线程清掉）
-    bool in_match = false;                 // 轮询线程：上一帧是否在对局
+    bool live = false;                     // 轮询线程：本局进行中（见过在对局、未结束的帧），对局结束 / 离开后复位
+    int away = 0;                          // 轮询线程：live 时连续不在对局的帧数（OPPDECK_AWAY_FRAMES）
     bool loaded = false, dirty = false;
 };
+// 对局进行中连续这么多帧（250ms 一帧）读不到对局才当作已离开（没读到结束就退出的对局）；
+// 偶发一两帧读不到 / 重连加载不算对局结束
+static const int OPPDECK_AWAY_FRAMES = 120;
 static std::string trim(const std::string& s) {
     const size_t a = s.find_first_not_of(" \t\r\n");
     if (a == std::string::npos) return std::string();
@@ -74,11 +78,13 @@ static std::string oppdeck_demo_code(const std::string& head, int n) {
 
 // ---- persistence
 static std::wstring oppdeck_path() { return g_live_dir + L"\\opp_decks.json"; }
+// 启动后由轮询线程（oppdeck_poll）第一次调用；界面线程进页面 / 添加时也会调用，只读一次。演示 / 自检不读文件
 static void oppdeck_load() {
     {
         std::lock_guard<std::mutex> lk(g_opp.mtx);
         if (g_opp.loaded) return;
         g_opp.loaded = true;
+        if (!g_oppdeck_persist) return;
     }
     std::string body, err;
     JVal root;
@@ -106,10 +112,11 @@ static void oppdeck_load() {
     if (g_opp.decks.count(active)) g_opp.active = active;
     g_opp.dirty = false;
 }
+// 界面线程和轮询线程都会调用：拼内容和写文件都在锁内，免得旧内容晚于新内容落盘
 static void oppdeck_save() {
     std::ostringstream o;
+    std::lock_guard<std::mutex> lk(g_opp.mtx);
     {
-        std::lock_guard<std::mutex> lk(g_opp.mtx);
         if (!g_opp.dirty || !g_opp.loaded || !g_oppdeck_persist) return;
         g_opp.dirty = false;
         o << "{\"schema\":1,\"active\":" << g_opp.active << ",\"decks\":[";
@@ -171,16 +178,19 @@ static std::vector<OppDeck> oppdeck_all() {          // id 升序（拷贝，界
     return out;
 }
 static int oppdeck_active_id() { std::lock_guard<std::mutex> lk(g_opp.mtx); return g_opp.active; }
-// 轮询线程（持 g_app.mtx）：对局结束（上一帧在对局、这一帧不在）后清除“当前对手”
+// 轮询线程（持 g_app.mtx）：第一次调用时读卡组文件；本局读到结束（Snapshot.finished）时清除“当前对手”。
+// 没读到结束就离开对局的，连续 OPPDECK_AWAY_FRAMES 帧不在对局才清除——偶发一帧读不到对局不会误清。
+// 结果画面里新指定的当前对手保留到下一局（只在“进行中 → 结束”时清一次）
 static void oppdeck_poll(const TrackerView& v) {
+    oppdeck_load();
     bool save = false;
     {
         std::lock_guard<std::mutex> lk(g_opp.mtx);
-        if (v.in_match) g_opp.in_match = true;
-        else if (g_opp.in_match) {
-            g_opp.in_match = false;
-            if (g_opp.active) { g_opp.active = 0; g_opp.dirty = true; save = true; }
-        }
+        bool clear = false;
+        if (v.in_match && !v.s.finished) { g_opp.live = true; g_opp.away = 0; }
+        else if (g_opp.live && v.in_match) { clear = true; g_opp.live = false; }                 // 对局结束
+        else if (g_opp.live && ++g_opp.away >= OPPDECK_AWAY_FRAMES) { clear = true; g_opp.live = false; g_opp.away = 0; }
+        if (clear && g_opp.active) { g_opp.active = 0; g_opp.dirty = true; save = true; }
     }
     if (save) oppdeck_save();
 }

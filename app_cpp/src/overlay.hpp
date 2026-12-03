@@ -93,9 +93,8 @@ static OvRow ov_top_row(const KnownRow& k) {
     return r;
 }
 
-static std::vector<OvRow> ov_oppdeck_rows(const OppImportInfo& o);
-static std::wstring ov_oppdeck_right(const OppImportInfo& o);   // 对手卡组窗的行（B-089，定义在反制提示窗之后）
-static std::wstring ov_oppdeck_right(const OppImportInfo& o);   // 标题栏右侧的“剩 N～M 张”
+static std::vector<OvRow> ov_oppdeck_rows(const OppImportInfo& o);   // 对手卡组窗的行（B-089，定义在反制提示窗之后）
+static std::wstring ov_oppdeck_right(const OppImportInfo& o);        // 标题栏右侧的“剩 N～M 张”
 // 一帧悬浮窗要显示的全部内容（加锁拷出，之后绘制不再碰共享状态）
 // 局内计数块的一行：左标签、右数值；warn = 数值标红（可致命）
 struct OvCount { std::wstring label, value, note; bool strong = false, warn = false; };
@@ -1137,29 +1136,24 @@ static void ov_paint_covert(Gdiplus::Graphics& g, OvWin& p, float W, float H, co
     for (const auto& r : ov_covert_rows(d.covert)) { ov_row(g, r, 8, y, W - 16, k); y += r.height(); }
 }
 
-// ---- 对手卡组窗（B-089）：赛前导入的对手卡组里，本局还没公开出现过的牌，每个一行（费用、卡名、推测剩余区间）；
-// 全部牌都已出现时只剩一行说明。列表可滚动，拖底边调高（同反制提示，高度存 fh）；只在指定了当前对手且在对局中时显示
+// ---- 对手卡组窗（B-089）：赛前导入的对手卡组里，本局还没用过的牌，每个一行（费用、卡名、张数）；
+// 全部用过时只剩一行说明。列表可滚动，拖底边调高（同反制提示，高度存 fh）；只在指定了当前对手且在对局中时显示
 static std::wstring ov_oppdeck_right(const OppImportInfo& o) {
-    if (o.left_max <= 0) return L"都已出现";
-    return o.left_min < o.left_max ? L"剩 " + std::to_wstring(o.left_min) + L"～" + std::to_wstring(o.left_max) + L" 张"
-                                  : L"剩 " + std::to_wstring(o.left_max) + L" 张";
+    return o.left <= 0 ? L"都已用过" : L"还没用 " + std::to_wstring(o.left) + L" 张";
 }
 static std::vector<OvRow> ov_oppdeck_rows(const OppImportInfo& o) {
     std::vector<OvRow> rows;
     if (!o.active) return rows;
-    rows.push_back(ov_section(o.deck_name + L" · 还没出现（推测）", ov_oppdeck_right(o)));
+    rows.push_back(ov_section(o.deck_name + L" · 还没用过", ov_oppdeck_right(o)));
     for (const auto& x : o.rows) {
         OvRow r;
         r.card = x.name;
         r.name = card_label(x.name, 0);
-        const std::wstring n = x.left_min < x.left_max ? std::to_wstring(x.left_min) + L"～" + std::to_wstring(x.left_max)
-                                                       : std::to_wstring(x.left_max);
-        r.right = n + L" 张";
+        r.right = std::to_wstring(x.left) + L" 张";
         rows.push_back(r);
     }
-    if (o.rows.empty()) rows.push_back(ov_note(L"导入的牌都已出现过"));
-    rows.push_back(ov_note(L"已出现 " + std::to_wstring(o.seen) + L" / " + std::to_wstring(o.total) + L" 张 · 对方手牌 "
-                           + std::to_wstring(o.hand) + L" 张"));
+    if (o.rows.empty()) rows.push_back(ov_note(L"导入的牌都已用过"));
+    rows.push_back(ov_note(L"已用 " + std::to_wstring(o.seen) + L" / " + std::to_wstring(o.total) + L" 张"));
     return rows;
 }
 static float ov_oppdeck_h(const OvData& d) { return ov::HEAD_H + 4 + ov_rows_h(d.od_rows) + ov::GRIP_H + 2; }

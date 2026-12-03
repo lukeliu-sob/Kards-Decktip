@@ -2992,7 +2992,7 @@ static int run_filter_selftest() {
         inm.s.draft.picked = {{"card_location_berlin", 1}}; rec.update(inm);
         check(l3.size() == before, "draft record: nothing recorded while in a match");
     }
-    // ---- 对手卡组（B-089）：卡组代码解析、还没出现的牌与推测区间、对局结束后清除当前对手（不读写磁盘）----
+    // ---- 对手卡组（B-089）：卡组代码解析、还没用过的牌、对局结束后清除当前对手（不读写磁盘）----
     {
         const bool persist = g_oppdeck_persist; g_oppdeck_persist = false;
         std::string mk, ak; std::map<std::string, int> cards; int unk = 0; std::wstring err;
@@ -3006,15 +3006,15 @@ static int run_filter_selftest() {
         check(oppdeck_parse(code, mk, ak, cards, unk, err) && unk == 0, "opp deck: demo code parses with every card recognised");
         int total = 0; for (const auto& [c, n] : cards) total += n;
         check(total == 39, "opp deck: demo code has 39 cards");
-        { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.decks.clear(); g_opp.active = 0; g_opp.next_id = 1; g_opp.in_match = false; g_opp.loaded = true; }
+        { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.decks.clear(); g_opp.active = 0; g_opp.next_id = 1; g_opp.live = false; g_opp.away = 0; g_opp.loaded = true; }
         const int id = oppdeck_add("  决赛 · 对手 X  ", code, err);
         check(id == 1 && oppdeck_add("", code, err) == 1 && oppdeck_active_id() == 0, "opp deck: adding the same code twice keeps one entry; not active unless set");
         TrackerView ov; ov.in_match = true; ov.mine = 0; ov.opp = 1; ov.opp_hand_count = 3;
         check(!opp_import_info(ov, g_app.tracker).active, "opp deck: nothing to show without a current opponent");
         oppdeck_set_active(id);
         const OppImportInfo full = opp_import_info(ov, g_app.tracker);
-        check(full.active && full.total == 39 && full.seen == 0 && full.left_max == 39 && full.left_min == 36 && full.rows.size() == (size_t)full.rows.size()
-              && full.rows.size() == cards.size(), "opp deck: nothing seen yet -> max 39, min 39 minus the 3 opp hand cards");
+        check(full.active && full.total == 39 && full.seen == 0 && full.left == 39
+              && full.rows.size() == cards.size(), "opp deck: nothing used yet -> all 39 left, one row per card");
         const std::string seen_card = cards.begin()->first;
         {
             std::lock_guard<std::mutex> lk(g_app.mtx);
@@ -3023,14 +3023,48 @@ static int run_filter_selftest() {
             mt.opp_groups.push_back(PlayedGroup{}); mt.opp_groups.back().name = seen_card; mt.opp_groups.back().from_deck = 1;
             const OppImportInfo part = opp_import_info(ov, mt);
             const OppImportRow* row = nullptr; for (const auto& r : part.rows) if (r.name == seen_card) row = &r;
-            check(part.seen == 1 && part.left_max == 38 && part.left_min == 35 && (cards.begin()->second == 1 ? !row : row && row->left_max == cards.begin()->second - 1),
+            check(part.seen == 1 && part.left == 38 && (cards.begin()->second == 1 ? !row : row && row->left == cards.begin()->second - 1),
                   "opp deck: a copy the opponent has shown is subtracted from that card");
+            // 局内生成的同名牌不算用掉开局套牌
+            mt.opp_groups.push_back(PlayedGroup{}); mt.opp_groups.back().name = seen_card; mt.opp_groups.back().generated = 1;
+            check(opp_import_info(ov, mt).seen == 1, "opp deck: a generated copy does not count as a deck card used");
             mt.reset(key);
+        }
+        // 弃牌在游戏里可见：对方从手牌弃掉、从牌库直接弃掉的开局套牌都算用过（经 make_tracker_view + MatchTracker 走一遍）
+        {
+            auto ids = [](int from, int n) { Zone z; for (int k = 0; k < n; ++k) z.push_back({from + k, "", k, false}); return z; };
+            const std::string other_card = std::next(cards.begin())->first;
+            MatchTracker dt;
+            Snapshot q; q.local_side = 1; q.match_key = 0xB; q.turn = 1;
+            q.deck_ids_left = ids(100, 12);                                        // 对方开局套牌 id 100..111
+            dt.update(make_tracker_view(q, TOP_FRONT));
+            q.turn = 2; q.deck_ids_left = ids(101, 11);
+            q.zones[0][LOC_HAND] = {{100, "", 0, false}};                          // 100 抽到手里（看不到卡名）
+            dt.update(make_tracker_view(q, TOP_FRONT));
+            q.turn = 3; q.deck_ids_left = ids(102, 10); q.zones[0][LOC_HAND].clear();
+            q.zones[0][LOC_GRAVE] = {{100, seen_card, 0, true}, {101, other_card, 1, true}};   // 100 从手牌弃掉，101 从牌库弃掉
+            const TrackerView qv = make_tracker_view(q, TOP_FRONT);
+            dt.update(qv);
+            const OppImportInfo di = opp_import_info(qv, dt);
+            check(di.active && di.seen == 2 && di.left == 37, "opp deck: cards discarded from hand or deck count as used");
         }
         TrackerView nomatch = ov; nomatch.in_match = false;
         check(!opp_import_info(nomatch, g_app.tracker).active, "opp deck: not in a match -> hidden");
-        oppdeck_poll(ov); oppdeck_poll(nomatch);
+        // 清除当前对手：对局中偶发一帧读不到对局不清；读到对局结束清；结果画面里新指定的保留到下一局；
+        // 没读到结束就离开的，连续 OPPDECK_AWAY_FRAMES 帧不在对局才清
+        TrackerView fin = ov; fin.s.finished = true;
+        oppdeck_poll(ov); oppdeck_poll(nomatch); oppdeck_poll(ov);
+        check(oppdeck_active_id() == id, "opp deck: a single frame out of the match keeps the current opponent");
+        oppdeck_poll(fin);
         check(oppdeck_active_id() == 0, "opp deck: the current opponent is cleared when the match ends");
+        oppdeck_set_active(id); oppdeck_poll(fin);
+        for (int k = 0; k < OPPDECK_AWAY_FRAMES + 2; ++k) oppdeck_poll(nomatch);
+        check(oppdeck_active_id() == id, "opp deck: set on the result screen -> kept for the next match");
+        oppdeck_poll(ov);
+        for (int k = 0; k < OPPDECK_AWAY_FRAMES - 1; ++k) oppdeck_poll(nomatch);
+        const bool kept = oppdeck_active_id() == id;
+        oppdeck_poll(nomatch);
+        check(kept && oppdeck_active_id() == 0, "opp deck: left the match without an end -> cleared after a while out of it");
         check(oppdeck_all().size() == 1, "opp deck: stored decks are kept after the match");
         oppdeck_remove(id);
         oppdeck_remove(99);

@@ -681,17 +681,15 @@ static GraveInfo grave_info(const TrackerView& v, const MatchTracker& tr, int si
     return G;
 }
 
-// ---- 对手卡组（B-089）：赛前导入的对手卡组里，本局还没公开出现过的牌。只看玩家自己提供的卡组和 MatchTracker 记下的
-// “对方公开过、来自开局套牌”的张数（PlayedGroup.from_deck），不从隐藏区读任何牌；剩下的牌在对方牌库还是手牌分不清，
-// 所以给区间：最多 = 导入张数 − 已公开；最少 = 再减对方当前手牌数（下限 0）。整窗都是推测
-struct OppImportRow { std::string name; int left_max = 0, left_min = 0; };
+// ---- 对手卡组（B-089）：赛前导入的对手卡组里，本局还没用过的牌。只看玩家自己提供的卡组和 MatchTracker 记下的
+// “对方公开过、来自开局套牌”的张数（PlayedGroup.from_deck，按实例 id 判定来源，是确定的），不从隐藏区读任何牌：
+// 还没用过 = 导入张数 − 已公开。已公开含进过弃牌区的（从手牌弃掉、从牌库弃掉），公开过一次就一直算
+struct OppImportRow { std::string name; int left = 0; };
 struct OppImportInfo {
     bool active = false;             // 指定了当前对手且在对局中
     std::wstring deck_name;
-    int total = 0, seen = 0;         // 导入张数 / 其中已公开的张数
-    int hand = 0;                    // 对方当前手牌数
-    int left_max = 0, left_min = 0;  // 牌库剩余的推测区间（全部牌合计）
-    std::vector<OppImportRow> rows;  // 还有没出现的牌，按费用、卡名
+    int total = 0, seen = 0, left = 0;   // 导入张数 / 其中已公开的 / 还没用过的
+    std::vector<OppImportRow> rows;  // 还没用过的牌，按费用、卡名
 };
 static OppImportInfo opp_import_info(const TrackerView& v, const MatchTracker& tr) {
     OppImportInfo o;
@@ -706,22 +704,19 @@ static OppImportInfo opp_import_info(const TrackerView& v, const MatchTracker& t
     o.active = true;
     o.deck_name = widen(d.name);
     std::map<std::string, int> seen;          // 卡名（去掉变体后缀）→ 已公开的开局套牌张数
-    for (const auto& g : tr.opp_groups) if (g.from_deck > 0) seen[strip_variant(g.name)] += g.from_deck;
-    o.hand = (int)v.opp_hand_count;
+    for (const auto& g : tr.opp_groups)
+        if (g.from_deck > 0 && !g.name.empty()) seen[strip_variant(g.name)] += g.from_deck;
     for (const auto& [name, n] : d.cards) {
         const auto it = seen.find(strip_variant(name));
         const int s = it == seen.end() ? 0 : std::min(n, it->second);
         o.total += n; o.seen += s;
-        const int left = n - s;
-        if (left <= 0) continue;
-        o.rows.push_back({name, left, std::max(0, left - o.hand)});
+        if (n - s > 0) o.rows.push_back({name, n - s});
     }
+    o.left = o.total - o.seen;
     std::sort(o.rows.begin(), o.rows.end(), [](const OppImportRow& a, const OppImportRow& b) {
         const CardDetail* da = detail_of(a.name); const CardDetail* db = detail_of(b.name);
         const int ca = da ? da->cost : 99, cb = db ? db->cost : 99;
         return ca != cb ? ca < cb : zh_of(a.name) < zh_of(b.name);
     });
-    for (const auto& r : o.rows) { o.left_max += r.left_max; o.left_min += r.left_min; }
-    o.left_min = std::max(0, o.left_max - o.hand);      // 合计的下限只扣一次手牌数（逐张牌下限之和会偏多）
     return o;
 }
