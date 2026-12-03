@@ -14,6 +14,8 @@ static std::wstring exe_dir() {
                                     // 或 ../assets（bin/ 构建目录运行）
 
 static Gdiplus::Image* load_card_art(const std::string& id) {
+    static std::deque<std::string> order;
+    static const size_t MAX_IMAGES = 512;
     auto it = g_app.images.find(id);
     if (it != g_app.images.end()) return it->second;
     std::wstring path = g_assets_dir + L"\\" + widen(id) + L".png";
@@ -21,6 +23,14 @@ static Gdiplus::Image* load_card_art(const std::string& id) {
     if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
         img = new Gdiplus::Image(path.c_str());
     g_app.images[id] = img;    // 可为 null（无图）
+    if (img) {
+        order.push_back(id);
+        while (order.size() > MAX_IMAGES) {
+            auto old = g_app.images.find(order.front());
+            order.pop_front();
+            if (old != g_app.images.end()) { delete old->second; g_app.images.erase(old); }
+        }
+    }
     return img;
 }
 
@@ -217,6 +227,8 @@ static void doc_icon(Gdiplus::Graphics& g, float cx, float cy, float h, Gdiplus:
 // 不再每帧做双三次缩放 + 路径裁剪。仅 UI 线程使用；DPI 变化时按新尺寸另建条目
 static Gdiplus::Bitmap* tile_bitmap(const std::string& name, int w, int h, float rad_px) {
     static std::map<std::string, Gdiplus::Bitmap*> cache;
+    static std::deque<std::string> order;
+    static const size_t MAX_TILES = 512;
     std::string key = name + "#" + std::to_string(w) + "x" + std::to_string(h) + "r" + std::to_string((int)rad_px);
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
@@ -240,7 +252,16 @@ static Gdiplus::Bitmap* tile_bitmap(const std::string& name, int w, int h, float
         Gdiplus::GraphicsPath p2; round_rect_path(p2, Gdiplus::RectF(0.5f, 0.5f, w - 1.0f, h - 1.0f), rad_px);
         bg.DrawPath(&pen, &p2);
     }
-    return cache[key] = bmp;
+    cache[key] = bmp;
+    if (bmp) {
+        order.push_back(key);
+        while (order.size() > MAX_TILES) {
+            auto old = cache.find(order.front());
+            order.pop_front();
+            if (old != cache.end()) { delete old->second; cache.erase(old); }
+        }
+    }
+    return bmp;
 }
 // scale：当前 Graphics 的“逻辑→设备”缩放（须为纯缩放、无平移）；<=0 用主窗口的 g_scale
 static void card_tile(Gdiplus::Graphics& g, const std::string& name, Gdiplus::RectF r, float rad, float scale = 0) {

@@ -1,6 +1,6 @@
 # Kards-Decktip — KARDS 记牌器（C++ 独立版）
 
-当前版本：**V2.27**
+当前版本：**V2.28**
 
 > **只想使用记牌器？** 下载 Release 里的压缩包，用法见 [使用说明.txt](使用说明.txt)。本 README 面向开发者。
 
@@ -137,7 +137,7 @@ Kards-Decktip/
     tools/gen_test_ratings.py      测试用：按卡名哈希生成一套竞技场评分 → live/arena/测试评分.json（调试选牌提示）
     build.cmd               构建入口：定位 MSVC 后调用 CMake 预设（release / debug / test / package）
     app_version.h.in        版本号头文件模板（CMake 生成 app_version.h）
-    data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json、card_aliases.json、draft_pool.json、hq_nations.json、import_ids.json（sources.json 为遗留，未使用）
+    data/                   cards.json、card_details.json、generators.json、reserved.json、converters.json、unit_pool.json、card_aliases.json、draft_pool.json、hq_nations.json、import_ids.json
     tools/bump_version.py   发版：推进版本号（CMakeLists / README / CHANGELOG / BACKLOG 一起改）
     tools/release_notes.py  CI 用：检查 tag 与版本号一致，取 CHANGELOG 对应段落作发布说明
     tools/cpack_post.cmake  打包后处理（CPack 调用，再调 zip_add_guide.py）

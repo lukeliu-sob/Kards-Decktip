@@ -149,5 +149,6 @@ static void fill_demo() {
         for (int i = 0; i < 14; ++i) step();
     }
     g_app.status =L"已连接 · steam 客户端"; g_app.status_kind = 1;
+    g_app.rev.fetch_add(1, std::memory_order_relaxed);
 }
 

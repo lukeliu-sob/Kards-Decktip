@@ -322,19 +322,6 @@ static bool json_parse(const std::string& text, JVal& out, std::string& err) {
     }
     return ok;
 }
-static void json_escape(std::string& o, const std::string& s) {
-    o += '"';
-    for (unsigned char c : s) {
-        if (c == '"') o += "\\\"";
-        else if (c == '\\') o += "\\\\";
-        else if (c == '\n') o += "\\n";
-        else if (c == '\r') o += "\\r";
-        else if (c == '\t') o += "\\t";
-        else if (c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); o += b; }
-        else o += (char)c;
-    }
-    o += '"';
-}
 
 // ---- 评分文件 ↔ ArenaRatings
 struct ArenaImportStats {
@@ -484,25 +471,6 @@ static std::string arena_json(const ArenaRatings& m) {
     }
     o += "\n ]\n}\n";
     return o;
-}
-static bool read_file(const std::wstring& path, std::string& out) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) return false;
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    out = ss.str();
-    return true;
-}
-// 先写 .tmp 再替换，写到一半退出不会弄坏原文件
-static bool write_file_atomic(const std::wstring& path, const std::string& data) {
-    std::wstring tmp = path + L".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f.write(data.data(), (std::streamsize)data.size());
-        if (!f) return false;
-    }
-    return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
 // ---- 评分方案（B-032）：可以有多套评分，切换使用。
 //   用户方案：live/arena/<方案名>.json（用户数据，不在发布包里，更新程序不会覆盖；开发端 live/ 已 gitignore）

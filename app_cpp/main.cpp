@@ -26,6 +26,7 @@
 #include <uxtheme.h>
 #include <string>
 #include <vector>
+#include <deque>
 #include <map>
 #include <tuple>
 #include <set>
@@ -36,7 +37,6 @@
 #include <fstream>
 #include <algorithm>
 #include <climits>
-#include <regex>
 #include <optional>
 
 #pragma comment(lib, "user32.lib")

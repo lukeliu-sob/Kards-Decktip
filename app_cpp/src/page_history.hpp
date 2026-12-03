@@ -705,6 +705,7 @@ static void hist_fix_sel() {
     for (const auto& x : g_hist) if (hist_shown(x)) { g_hist_sel = x.file; break; }
 }
 static ULONGLONG g_hist_scanned = 0;
+static uint64_t g_hist_ver = 0;
 static std::wstring hist_dir() { return g_live_dir + L"\\matches"; }
 // 扫描对局记录目录：文件大小 / 修改时间没变的沿用上次的解析结果（正在进行的一局每次都会重读）
 static void hist_scan(bool force = false) {
@@ -712,26 +713,39 @@ static void hist_scan(bool force = false) {
     const ULONGLONG now = GetTickCount64();
     if (!force && g_hist_scanned && now - g_hist_scanned < 3000) return;
     g_hist_scanned = now;
+    std::unordered_map<std::wstring, size_t> old_idx;
+    old_idx.reserve(g_hist.size());
+    for (size_t i = 0; i < g_hist.size(); ++i) old_idx.emplace(g_hist[i].file, i);
+    const size_t prev_n = g_hist.size();
+    bool changed = false;
     std::vector<HistMatch> out;
+    out.reserve(g_hist.size());
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((hist_dir() + L"\\*.jsonl").c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE) {
         do {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
             const uint64_t size = ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-            const HistMatch* old = nullptr;
-            for (const auto& x : g_hist) if (x.file == fd.cFileName) old = &x;
-            if (old && old->size == size && CompareFileTime(&old->mtime, &fd.ftLastWriteTime) == 0) { out.push_back(*old); continue; }
+            auto it = old_idx.find(fd.cFileName);
+            if (it != old_idx.end()) {
+                HistMatch& old = g_hist[it->second];
+                if (old.size == size && CompareFileTime(&old.mtime, &fd.ftLastWriteTime) == 0) {
+                    out.push_back(std::move(old));
+                    continue;
+                }
+            }
             std::string body;
             if (!read_file(hist_dir() + L"\\" + fd.cFileName, body)) continue;
             HistMatch m = hist_parse(body);
             if (m.schema == 0) continue;                     // 没有 header：不是对局记录
             m.file = fd.cFileName; m.size = size; m.mtime = fd.ftLastWriteTime;
             out.push_back(std::move(m));
+            changed = true;
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
     std::sort(out.begin(), out.end(), [](const HistMatch& a, const HistMatch& b) { return a.file > b.file; });
+    if (changed || out.size() != prev_n) ++g_hist_ver;
     g_hist = std::move(out);
     hist_fix_sel();
 }

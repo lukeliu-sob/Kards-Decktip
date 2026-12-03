@@ -432,6 +432,9 @@ struct OvWin {
     Gdiplus::RectF grip;                     // 拖动调高区（底边；空 = 不可调高）
     Gdiplus::RectF sbar, thumb;              // 滚动条命中区（轨道 / 滑块；空 = 内容放得下）
     std::vector<OvClick> clicks;             // 每次绘制重建
+    uint64_t paint_sig = 0;                  // 上次重绘时的内容签名（内容未变时跳过重绘）
+    bool paint_valid = false;
+    bool paint_mini = false, paint_tucked = false;
 };
 static OvWin g_ov[OVP_COUNT];
 static OvData g_ov_data;                     // 最近一次采集的内容（位置跟随时复用）
@@ -1615,6 +1618,140 @@ static void ov_paint_tuck(Gdiplus::Graphics& g, OvWin& p, float W, float H) {
     const float bh = std::min(80.f, std::max(16.f, H * 0.6f));
     fill_round_grad(g, Gdiplus::RectF(W / 2 - 1.5f, (H - bh) / 2, 3, bh), 1.5f, ui::ACCENT2, ui::ACCENT);
 }
+// 单窗内容签名（FNV-1a 64 位）：每个悬浮窗只对自身渲染用到的数据做哈希，内容未变时跳过重绘与 UpdateLayeredWindow
+static uint64_t ov_win_sig(int id, const OvData& d) {
+    uint64_t h = 14695981039346656037ULL;
+    auto mix_u64 = [&](uint64_t v) { h ^= v; h *= 1099511628211ULL; };
+    auto mix_i = [&](int64_t v) { mix_u64((uint64_t)v); };
+    auto mix_f = [&](double v) { uint64_t b = 0; memcpy(&b, &v, 8); mix_u64(b); };
+    auto mix_s = [&](const std::string& s) {
+        mix_u64(s.size());
+        for (unsigned char c : s) mix_u64(c);
+    };
+    auto mix_w = [&](const std::wstring& s) {
+        mix_u64(s.size());
+        for (wchar_t c : s) mix_u64((uint32_t)c);
+    };
+    auto mix_rows = [&](const std::vector<OvRow>& rows) {
+        mix_u64(rows.size());
+        for (const auto& r : rows) {
+            mix_i(r.kind); mix_w(r.badge); mix_u64(r.badge_c.GetValue()); mix_s(r.card);
+            mix_w(r.name); mix_w(r.sub); mix_w(r.right); mix_i(r.strong); mix_i(r.count);
+            mix_s(r.click); mix_i(r.cost);
+        }
+    };
+    auto mix_counts = [&](const std::vector<OvCount>& cs) {
+        mix_u64(cs.size());
+        for (const auto& c : cs) { mix_w(c.label); mix_w(c.value); mix_w(c.note); mix_i(c.strong); mix_i(c.warn); }
+    };
+    const OvWin& p = g_ov[id];
+    mix_i(id); mix_i(d.in_match); mix_i(p.minimized); mix_i(p.tucked); mix_i(p.dock);
+    mix_i((int)lround(p.scroll * 10.f));
+    switch (id) {
+    case OVP_HAND:
+        mix_u64(d.hand.size());
+        mix_u64(d.hand_groups.size());
+        for (const auto& g : d.hand_groups) {
+            mix_i(g.kind); mix_s(g.name); mix_s(g.src); mix_i(g.n); mix_i(g.why);
+            mix_i(g.gen); mix_i(g.conv); mix_i(g.turn); mix_i(g.wx);
+        }
+        mix_u64(d.hand_notes.size());
+        for (const auto& n : d.hand_notes) mix_w(n);
+        break;
+    case OVP_MY:
+        mix_i(d.my_total); mix_counts(d.my_counts); mix_rows(d.my_rows);
+        break;
+    case OVP_OPP:
+        mix_i(d.opp_total); mix_i(d.opp_stats[0]); mix_i(d.opp_stats[1]);
+        mix_counts(d.opp_counts); mix_rows(d.opp_rows);
+        break;
+    case OVP_SLOTS:
+        mix_i(d.slots_lost[0]); mix_i(d.slots_lost[1]); mix_i(d.slots_cur[0]); mix_i(d.slots_cur[1]);
+        break;
+    case OVP_ATK_MY: case OVP_ATK_OPP: {
+        const int k = id == OVP_ATK_OPP ? 1 : 0;
+        mix_i(d.atk[k]); mix_i(d.atk_lethal[k]);
+        break;
+    }
+    case OVP_FAT_MY: case OVP_FAT_OPP: {
+        const int k = id == OVP_FAT_OPP ? 1 : 0;
+        mix_i(d.fatigue[k]); mix_i(d.deck_left[k]);
+        break;
+    }
+    case OVP_UPRISING:
+        mix_i(d.up.relevant); mix_i(d.up.total); mix_i(d.up.side[0]); mix_i(d.up.side[1]);
+        break;
+    case OVP_D73_MY: case OVP_D73_OPP: {
+        const DrSummary& dr = d.dr[id == OVP_D73_OPP ? 1 : 0];
+        mix_i(dr.relevant); mix_i(dr.from_turn); mix_i(dr.dead); mix_i(dr.pre_attach);
+        mix_i(dr.triggers); mix_i(dr.doubled); mix_i(dr.matsumoto); mix_i(dr.oita);
+        mix_u64(dr.rows.size());
+        for (const auto& r : dr.rows) {
+            mix_i(r.id); mix_s(r.name); mix_i(r.turn); mix_i(r.extra);
+            mix_u64(r.lines.size());
+            for (const auto& ln : r.lines) { mix_w(ln.text); mix_s(ln.src); }
+        }
+        mix_u64(dr.unresolved.size());
+        for (const auto& u : dr.unresolved) mix_s(u);
+        break;
+    }
+    case OVP_LAST_MY: case OVP_LAST_OPP: {
+        const LastDeadInfo& L = d.last[id == OVP_LAST_OPP ? 1 : 0];
+        mix_i(L.relevant); mix_i(L.count); mix_i(L.id); mix_s(L.name); mix_i(L.turn);
+        mix_i(L.gid); mix_s(L.gname); mix_i(L.gturn); mix_i(L.ground_unsure);
+        break;
+    }
+    case OVP_UPGRADE:
+        mix_i(d.upg.relevant); mix_u64(d.upg.secs.size());
+        for (const auto& s : d.upg.secs) {
+            mix_s(s.src); mix_i(s.delta); mix_i(s.faction); mix_i(s.result_type); mix_i(s.target_type);
+            mix_u64(s.targets.size());
+            for (const auto& t : s.targets) {
+                mix_i(t.id); mix_s(t.name); mix_i(t.front); mix_i(t.cost); mix_i(t.extra);
+                mix_i(t.cost_unsure); mix_w(t.nation); mix_u64(t.cands.size());
+                for (const auto& c : t.cands) mix_s(c);
+            }
+        }
+        break;
+    case OVP_GRAVE_MY: case OVP_GRAVE_OPP: {
+        const int k = id == OVP_GRAVE_OPP ? 1 : 0;
+        mix_i(d.grave[k].relevant); mix_i(d.grave[k].total); mix_rows(d.grave_rows[k]);
+        break;
+    }
+    case OVP_COUNTER:
+        mix_i(d.cm.relevant); mix_i(d.cm.kredits); mix_i(d.cm.hand_n); mix_i(d.cm.over);
+        mix_i(d.cm.ally_unknown); mix_i(g_cm_exclude.load()); mix_rows(d.cm_rows);
+        break;
+    case OVP_COVERT:
+        mix_i(d.covert.relevant); mix_i(d.covert.supported); mix_u64(d.covert.units.size());
+        for (const auto& u : d.covert.units) {
+            mix_i(u.id); mix_i(u.loc); mix_i(u.pos); mix_i(u.of); mix_i(u.since); mix_i(u.turns); mix_i(u.at_least);
+        }
+        break;
+    case OVP_DRAFT:
+        mix_i(d.draft.active); mix_i(d.draft.picked); mix_i(d.draft.picked_known);
+        mix_u64(d.draft.cols.size());
+        for (const auto& col : d.draft.cols) mix_w(col);
+        mix_u64(d.draft.opts.size());
+        for (const auto& o : d.draft.opts) {
+            mix_s(o.card); mix_i(o.nth); mix_i(o.max); mix_i(o.copies); mix_i(o.nation);
+            mix_i(o.full); mix_i(o.top); mix_f(o.cx); mix_f(o.cy); mix_f(o.w); mix_f(o.h);
+            mix_u64(o.sc.size());
+            for (const auto& sc : o.sc) { mix_i(sc.rated); mix_i(sc.best); mix_f(sc.rating); }
+        }
+        break;
+    case OVP_OPPDECK:
+        mix_i(d.od.active); mix_w(d.od.deck_name); mix_i(d.od.total); mix_i(d.od.seen); mix_i(d.od.left);
+        mix_rows(d.od_rows);
+        break;
+    case OVP_DETAIL:
+        mix_i(g_ov_det_stage); mix_i(g_reserve_mode.load()); mix_u64(g_ov_detail.size());
+        for (const auto& it : g_ov_detail) { mix_s(it.card); mix_i(it.wx); }
+        break;
+    default: break;
+    }
+    return h;
+}
 static void ov_paint(int id) {
     OvWin& p = g_ov[id];
     int w = p.rc.right - p.rc.left, h = p.rc.bottom - p.rc.top;
@@ -1656,6 +1793,10 @@ static void ov_paint(int id) {
     else if (id == OVP_DRAFT) ov_paint_draft(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
+    p.paint_sig = ov_win_sig(id, g_ov_data);
+    p.paint_valid = true;
+    p.paint_mini = p.minimized;
+    p.paint_tucked = p.tucked;
 }
 // 各悬浮窗按固定次序叠放（id 大的在上，详情窗最上）：最上面那个重新置顶，其余依次插在上一个之下。
 // 不能每次上屏都把该窗单独提到最前——重叠的窗会按上屏先后来回换位，看起来就是闪烁。
@@ -1669,7 +1810,7 @@ static void ov_restack() {
         prev = p.hwnd;
     }
 }
-static void ov_present(int id) {
+static void ov_present(int id, bool restack = true) {
     OvWin& p = g_ov[id];
     if (!p.hwnd || !p.mem) return;
     POINT pos{p.rc.left, p.rc.top}, src{0, 0};
@@ -1679,7 +1820,7 @@ static void ov_present(int id) {
     UpdateLayeredWindow(p.hwnd, screen, &pos, &sz, p.mem, &src, 0, &bf, ULW_ALPHA);
     ReleaseDC(nullptr, screen);
     if (!p.shown) { ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); p.shown = true; }
-    ov_restack();
+    if (restack) ov_restack();
 }
 static void ov_hide(int id) {
     OvWin& p = g_ov[id];
@@ -1839,16 +1980,20 @@ static void overlay_tick(bool redraw) {
     ov_dock_update();
     OvLayout L = ov_layout(G, k, g_ov_data);
     g_ov_hand_sw = L.hand_sw;
+    bool any_presented = false;
     for (int id = 0; id < OVP_COUNT; ++id) {
         OvWin& p = g_ov[id];
         if (!L.show[id]) { ov_hide(id); continue; }
         const RECT& r = L.rc[id];
         bool sized = (r.right - r.left) != (p.rc.right - p.rc.left) || (r.bottom - r.top) != (p.rc.bottom - p.rc.top);
         bool moved = r.left != p.rc.left || r.top != p.rc.top;
+        bool state_changed = !p.paint_valid || p.minimized != p.paint_mini || p.tucked != p.paint_tucked;
+        bool content_dirty = state_changed || (redraw && ov_win_sig(id, g_ov_data) != p.paint_sig);
         p.rc = r;
-        if (redraw || sized || rescale || !p.shown || !p.mem) ov_paint(id);
-        if (redraw || sized || moved || rescale || !p.shown) ov_present(id);
+        if (content_dirty || sized || rescale || !p.shown || !p.mem) ov_paint(id);
+        if (content_dirty || sized || moved || rescale || !p.shown) { ov_present(id, false); any_presented = true; }
     }
+    if (any_presented || redraw) ov_restack();
 }
 
 // ---- 交互：拖动移动 / 拖底边调高 / 滚动 / 双击复位

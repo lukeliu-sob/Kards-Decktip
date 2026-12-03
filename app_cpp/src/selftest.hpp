@@ -3185,5 +3185,87 @@ static int run_filter_selftest() {
         for (int id = 0; id < OVP_COUNT; ++id) once = once && seen[id] == 1;
         check(once, "overlay page: 4 categories, every window listed exactly once");
     }
+    // ---- 变体去后缀（strip_variant，B-093） ----
+    {
+        check(strip_variant("card_event_overcast_bal") == "card_event_overcast"
+              && strip_variant("card_event_overcast_bal12") == "card_event_overcast"
+              && strip_variant("card_event_foo_cam") == "card_event_foo"
+              && strip_variant("card_event_foo_cam3") == "card_event_foo"
+              && strip_variant("card_event_foo_tut") == "card_event_foo"
+              && strip_variant("card_event_foo_test") == "card_event_foo"
+              && strip_variant("card_event_foo_test9") == "card_event_foo"
+              && strip_variant("card_event_foo_skirm") == "card_event_foo"
+              && strip_variant("card_event_foo_inv") == "card_event_foo"
+              && strip_variant("card_event_foo_new") == "card_event_foo"
+              && strip_variant("card_event_foo_new2") == "card_event_foo"
+              && strip_variant("card_event_foo_eg") == "card_event_foo"
+              && strip_variant("card_event_foo_brawl") == "card_event_foo"
+              && strip_variant("card_event_foo_brawl_x_bal") == "card_event_foo"
+              && strip_variant("card_event_bal_brawl_1") == "card_event_bal"
+              && strip_variant("card_event_foo_bal2x") == "card_event_foo_bal2x"
+              && strip_variant("card_event_foo_tut1") == "card_event_foo_tut1"
+              && strip_variant("card_unit_panzer_iii_f") == "card_unit_panzer_iii_f",
+              "strip_variant: hand-written suffix parser matches VARIANT_RT");
+    }
+    // ---- 快照输出（B-091）：中文路径、JSON 转义、内容未变不重复写盘 ----
+    {
+        wchar_t tmpd[MAX_PATH];
+        GetTempPathW(MAX_PATH, tmpd);
+        const std::wstring dir = std::wstring(tmpd) + L"kardstip_snap_测试_" + std::to_wstring(GetCurrentProcessId());
+        const std::wstring prev_dir = g_live_dir;
+        g_live_dir = dir;
+        write_status_snapshot("waiting_or_error", "含\"引号\"与\\反斜杠\n换行");
+        std::string body;
+        JVal root; std::string err;
+        bool ok_read = read_file(dir + L"\\snapshot.json", body);
+        bool ok_parse = ok_read && json_parse(body, root, err);
+        const JVal* jm = ok_parse ? root.get("message") : nullptr;
+        check(ok_read && ok_parse && jm && jm->t == JVal::STR && jm->s == "含\"引号\"与\\反斜杠\n换行",
+              "snapshot io: Chinese path atomic write and JSON escaping (status)");
+        // 内容未变时不重写文件（写回后内容应与第一次字节一致，包括 captured_unix_ms）
+        Sleep(15);
+        write_status_snapshot("waiting_or_error", "含\"引号\"与\\反斜杠\n换行");
+        std::string body2;
+        check(read_file(dir + L"\\snapshot.json", body2) && body2 == body,
+              "snapshot io: unchanged status skips disk write");
+        // write_snapshot：含特殊字符客户端名也能合法转义，且内容不变时不重写
+        {
+            std::lock_guard<std::mutex> lk(g_app.mtx);
+            g_app.view = TrackerView();
+            g_app.view.s.client = "steam \"test\"\\1";
+            g_app.tracker = MatchTracker();
+        }
+        write_snapshot();
+        std::string sbody, sbody2;
+        JVal sroot;
+        bool sok = read_file(dir + L"\\snapshot.json", sbody) && json_parse(sbody, sroot, err);
+        const JVal* jc = sok ? sroot.get("client") : nullptr;
+        Sleep(15);
+        write_snapshot();
+        check(sok && jc && jc->t == JVal::STR && jc->s == "steam \"test\"\\1"
+              && read_file(dir + L"\\snapshot.json", sbody2) && sbody2 == sbody,
+              "snapshot io: write_snapshot escapes strings and deduplicates unchanged frames");
+        DeleteFileW((dir + L"\\snapshot.json").c_str());
+        RemoveDirectoryW(dir.c_str());
+        g_live_dir = prev_dir;
+        { std::lock_guard<std::mutex> lk(g_app.mtx); g_app.view = TrackerView(); g_app.tracker = MatchTracker(); }
+    }
+    // ---- 悬浮窗内容签名（B-093）：按窗精准检测变化 ----
+    {
+        OvData d;
+        d.in_match = true; d.atk[0] = 5; d.atk[1] = 3; d.my_total = 20; d.opp_total = 18;
+        const uint64_t a0 = ov_win_sig(OVP_ATK_MY, d), a1 = ov_win_sig(OVP_ATK_OPP, d), m0 = ov_win_sig(OVP_MY, d);
+        check(ov_win_sig(OVP_ATK_MY, d) == a0 && ov_win_sig(OVP_MY, d) == m0,
+              "overlay sig: deterministic for identical data");
+        d.atk[0] = 8;
+        check(ov_win_sig(OVP_ATK_MY, d) != a0 && ov_win_sig(OVP_ATK_OPP, d) == a1 && ov_win_sig(OVP_MY, d) == m0,
+              "overlay sig: changing my atk invalidates only OVP_ATK_MY");
+        // 统计页缓存键不依赖 vector 地址（复制一份到新容器时键值不变）
+        std::vector<HistMatch> ha(1), hb;
+        ha[0].file = L"20261203-100000.jsonl"; ha[0].size = 123; ha[0].result = "win";
+        hb = ha;
+        check(ha.data() != hb.data() && stats_cache_key(ha) == stats_cache_key(hb),
+              "stats cache key: independent of vector buffer address");
+    }
     return fails ? 1 : 0;
 }

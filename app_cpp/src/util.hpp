@@ -25,10 +25,27 @@ static const T* find_by_id(const T* arr, size_t n, const std::string& id) {
     }
     return nullptr;
 }
-// 去掉变体后缀（_bal 平衡版、_cam 战役版等）；与 gen_data_inc.py 同一规则
+// 去掉变体后缀（_bal 平衡版、_cam 战役版等）；与 gen_data_inc.py 的 VARIANT_RT 同一规则
 static std::string strip_variant(const std::string& id) {
-    static const std::regex variant("_(bal\\d*|cam\\d*|tut|test\\d*|skirm|inv|new\\d*|eg|brawl.*)$");
-    return std::regex_replace(id, variant, "");
+    if (const size_t bp = id.find("_brawl"); bp != std::string::npos) return id.substr(0, bp);
+    const size_t p = id.rfind('_');
+    if (p == std::string::npos) return id;
+    const char* s = id.c_str() + p + 1;
+    const size_t n = id.size() - p - 1;
+    auto digits = [&](size_t off) {
+        if (n < off) return false;
+        for (size_t i = off; i < n; ++i) if (!isdigit((unsigned char)s[i])) return false;
+        return true;
+    };
+    const bool hit = (n >= 3 && memcmp(s, "bal", 3) == 0 && digits(3))
+                  || (n >= 3 && memcmp(s, "cam", 3) == 0 && digits(3))
+                  || (n >= 4 && memcmp(s, "test", 4) == 0 && digits(4))
+                  || (n >= 3 && memcmp(s, "new", 3) == 0 && digits(3))
+                  || (n == 3 && memcmp(s, "tut", 3) == 0)
+                  || (n == 5 && memcmp(s, "skirm", 5) == 0)
+                  || (n == 3 && memcmp(s, "inv", 3) == 0)
+                  || (n == 2 && memcmp(s, "eg", 2) == 0);
+    return hit ? id.substr(0, p) : id;
 }
 // 拼写容错查找：游戏报出数据里没有的内部名（新卡 / 网站 id 与内部名拼写不同）时，
 // 去掉 card_<类型>_ 前缀与变体后缀，依次按“字母数字归一”“辅音骨架”在 kCardKeys 里找唯一匹配
@@ -81,14 +98,20 @@ static const DraftCard* draft_of(const std::string& id) {
 static int hq_nation_of(const std::string& id) {
     if (id.empty()) return 0;
     const HqNation* h = find_by_id(kHqNations, kHqNationsCount, id);
-    if (!h && strip_variant(id) != id) h = find_by_id(kHqNations, kHqNationsCount, strip_variant(id));
+    if (!h) {
+        std::string base = strip_variant(id);
+        if (base != id) h = find_by_id(kHqNations, kHqNationsCount, base);
+    }
     return h ? h->nation : 0;
 }
 // 卡组代码标识（data/import_ids.json → kImportIds，tools/extract_import_ids.py 生成）：2 字符；没有返回 nullptr
 static const char* import_id_of(const std::string& id) {
     if (id.empty()) return nullptr;
     const ImportId* m = find_by_id(kImportIds, kImportIdsCount, id);
-    if (!m && strip_variant(id) != id) m = find_by_id(kImportIds, kImportIdsCount, strip_variant(id));
+    if (!m) {
+        std::string base = strip_variant(id);
+        if (base != id) m = find_by_id(kImportIds, kImportIdsCount, base);
+    }
     return m ? m->code : nullptr;
 }
 static const CardGen* gen_of(const std::string& id) { const CardGen* g = gen_any(id); return g && !g->enemy ? g : nullptr; }
@@ -242,5 +265,44 @@ static std::string narrow(const std::wstring& w) {
     std::string s(n, '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
     return s;
+}
+
+static void json_escape(std::string& o, const std::string& s) {
+    o += '"';
+    for (unsigned char c : s) {
+        if (c == '"') o += "\\\"";
+        else if (c == '\\') o += "\\\\";
+        else if (c == '\n') o += "\\n";
+        else if (c == '\r') o += "\\r";
+        else if (c == '\t') o += "\\t";
+        else if (c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); o += b; }
+        else o += (char)c;
+    }
+    o += '"';
+}
+static std::string json_quoted(const std::string& s) {
+    std::string o;
+    o.reserve(s.size() + 2);
+    json_escape(o, s);
+    return o;
+}
+static bool read_file(const std::wstring& path, std::string& out) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return false;
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    out = ss.str();
+    return true;
+}
+// 先写 .tmp 再替换，写到一半退出不会弄坏原文件
+static bool write_file_atomic(const std::wstring& path, const std::string& data) {
+    std::wstring tmp = path + L".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return false;
+        f.write(data.data(), (std::streamsize)data.size());
+        if (!f) return false;
+    }
+    return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
 

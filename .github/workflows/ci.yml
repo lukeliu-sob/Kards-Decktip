@@ -34,6 +34,10 @@ jobs:
         shell: cmd
         run: app_cpp\build.cmd test
 
+      - name: 离线模拟器单元测试（sim/tests）
+        shell: pwsh
+        run: python -m unittest discover -s sim/tests -v
+
       - name: 检查已提交的 .inc 与 data/*.json 一致
         shell: pwsh
         run: |

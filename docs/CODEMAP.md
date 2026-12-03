@@ -243,6 +243,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `Reader::Layout` 结构体
   - `Reader::resolve_spawner` 成员函数 — 生成者字段：先按已知候选名精确匹配，再按名字特征模糊匹配
   - `Reader::resolve_layout` 成员函数
+  - `Reader::super_of` 成员函数 — 类对象的 SuperStruct(@+0x40) 缓存：读失败或返回 0 不写缓存（永久根类 Object 除外），避免偶发读失败截断继承链
+  - `Reader::is_subclass` 成员函数
   - `Reader::is_instance_of` 成员函数 — instance-of 语义：对局卡牌是 BaseCardObject 的蓝图子类（card_xxx_C），
   - `Reader::logic_alive` 成员函数
   - `Reader::gs_of_logic` 成员函数
@@ -308,6 +310,10 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `zh_of` 函数
 - `widen` 函数
 - `narrow` 函数
+- `json_escape` 函数
+- `json_quoted` 函数
+- `read_file` 函数
+- `write_file_atomic` 函数 — 先写 .tmp 再替换，写到一半退出不会弄坏原文件
 
 ## app_cpp/src/tracker_view.hpp
 
@@ -442,6 +448,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 - `g_live_dir` 全局 — 快照输出目录：exe 同目录 live（bin/ 时 ../live）
 - `g_assets_dir` 全局 — 初始化于 main：exe 同目录 assets，
+- 全局：`g_snap_io_mtx` `g_snap_last_dir`
+- `g_snap_last_key` 全局 — 上次落盘的快照去时间戳正文（不变时不写盘）
 - `unix_ms` 函数
 - `write_status_snapshot` 函数
 - `write_snapshot` 函数
@@ -567,7 +575,6 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `JParser::str` 成员函数
   - `JParser::val` 成员函数
 - `json_parse` 函数 — 解析整个文本
-- `json_escape` 函数
 
 **`// ---- 评分文件 ↔ ArenaRatings`**
 
@@ -576,8 +583,6 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `arena_parse_range` 函数 — 一个区间：{"range": [A, B], "rating": C}
 - `arena_parse` 函数 — 解析评分文件
 - `arena_json` 函数 — 写出：卡池里每张卡一行（没评分的 ratings 为 []），按内部名排序
-- `read_file` 函数
-- `write_file_atomic` 函数 — 先写 .tmp 再替换，写到一半退出不会弄坏原文件
 
 **`// ---- 评分方案（B-032）：可以有多套评分，切换使用。`**
 
@@ -1047,6 +1052,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 每窗的离屏画布与上屏`**
 
 - `ov_paint_tuck` 函数 — 贴边收起后的细条：面板底色 + 中间一段强调色竖条（没有按钮 / 拖动区，鼠标移上来即弹出）
+- `ov_win_sig` 函数 — 单窗内容签名（FNV-1a 64 位）：每个悬浮窗只对自身渲染用到的数据做哈希，内容未变时跳过重绘与 UpdateLayeredWindow
 - `ov_paint` 函数
 - `ov_restack` 函数 — 各悬浮窗按固定次序叠放（id 大的在上，详情窗最上）：最上面那个重新置顶，其余依次插在上一个之下
 - `ov_present` 函数
@@ -1184,7 +1190,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `g_hist_mode` 全局 — 模式筛选（B-058）：-1 全部，否则 kHistModes 下标
 - `hist_shown` 函数
 - `hist_fix_sel` 函数 — 选中的对局不在筛选结果里时，改选筛选结果的第一局
-- 全局：`g_hist_scanned`
+- 全局：`g_hist_scanned` `g_hist_ver`
 - `hist_dir` 函数
 - `hist_scan` 函数 — 扫描对局记录目录：文件大小 / 修改时间没变的沿用上次的解析结果（正在进行的一局每次都会重读）
 - `hist_selected` 函数
@@ -1301,6 +1307,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `st_rate_bar` 函数 — 胜率条（行右侧）：底色 + 胜率部分
 - `st_rate_text` 函数
 - `st_row` 函数 — 一行统计：[卡图] 标题 / 小字
+- `stats_cache_key` 函数 — 统计页汇总缓存键：只依赖对局扫描版本号、卡组本版本号与列表摘要，不依赖 vector 地址（hist_scan 未变化时不失效）
 - `draw_stats_page` 函数
 
 **`// ---- 左上：各模式`**
@@ -1456,6 +1463,12 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 统计页（B-069）：各模式 / 套牌 / 对阵的汇总；胜率只算分出胜负的局 ----`**
 
 **`// ---- 悬浮窗设置页：每个悬浮窗恰好属于一个分类 ----`**
+
+**`// ---- 变体去后缀（strip_variant，B-093） ----`**
+
+**`// ---- 快照输出（B-091）：中文路径、JSON 转义、内容未变不重复写盘 ----`**
+
+**`// ---- 悬浮窗内容签名（B-093）：按窗精准检测变化 ----`**
 
 ## app_cpp/src/cli.hpp
 

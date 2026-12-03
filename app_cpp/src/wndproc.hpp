@@ -125,11 +125,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         POINT pt{(LONG)g_mouse.X, (LONG)g_mouse.Y};
         std::wstring tip;
         int hover_idx = -1;
-        {
-            std::lock_guard<std::mutex> lk(g_app.mtx);
-            for (size_t k = 0; k < g_app.hovers.size(); ++k)
-                if (PtInRect(&g_app.hovers[k].rc, pt)) { tip = g_app.hovers[k].tip; hover_idx = (int)k; break; }
-        }
+        for (size_t k = 0; k < g_app.hovers.size(); ++k)
+            if (PtInRect(&g_app.hovers[k].rc, pt)) { tip = g_app.hovers[k].tip; hover_idx = (int)k; break; }
         // 只在悬停目标（行 / 按钮 / 可点击项 / 滚动条）变化时重绘：整窗重绘约 10~20ms，逐像素移动不必重画
         {
             int btn = -1, clk = -1, trk = -1;
@@ -227,8 +224,58 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     case WM_TIMER:
-        if (wp == 1) {                       // 数据刷新：主窗口重绘 + 叠加层重画
-            InvalidateRect(hwnd, nullptr, FALSE);
+        if (wp == 1) {                       // 数据刷新：按需重绘主窗口 + 叠加层按内容变化重画
+            if (!IsIconic(hwnd)) {
+                static uint64_t last_rev = UINT64_MAX;
+                static int last_kind = -1, last_turn = -2, last_od_act = -1;
+                static bool last_in_match = false, last_unstable = false;
+                static std::wstring last_status;
+                static std::string last_client;
+                const uint64_t cur_rev = g_app.rev.load(std::memory_order_relaxed);
+                bool need_paint = false;
+                if (cur_rev != last_rev) {
+                    last_rev = cur_rev;
+                    if (g_page == PAGE_LIVE) {
+                        need_paint = true;
+                    } else {
+                        int kind = 0, turn = -1; bool in_m = false, unst = false;
+                        std::wstring st; std::string cli;
+                        {
+                            std::lock_guard<std::mutex> lk(g_app.mtx);
+                            kind = g_app.status_kind; st = g_app.status;
+                            in_m = g_app.view.in_match; turn = turn_round(g_app.view.s.turn);
+                            unst = g_app.unstable_run >= UNSTABLE_SHOW; cli = g_app.view.s.client;
+                        }
+                        if (kind != last_kind || st != last_status || in_m != last_in_match
+                            || turn != last_turn || unst != last_unstable || cli != last_client) {
+                            last_kind = kind; last_status = std::move(st); last_in_match = in_m;
+                            last_turn = turn; last_unstable = unst; last_client = std::move(cli);
+                            need_paint = true;
+                        }
+                    }
+                }
+                const ULONGLONG now = GetTickCount64();
+                if (!need_paint && g_page == PAGE_OPPDECK) {
+                    int od_act = 0;
+                    { std::lock_guard<std::mutex> lk(g_opp.mtx); od_act = g_opp.active; }
+                    if (od_act != last_od_act) { last_od_act = od_act; need_paint = true; }
+                }
+                if (!need_paint) {
+                    if ((g_page == PAGE_HISTORY || g_page == PAGE_STATS) && g_hist_scan_on && (!g_hist_scanned || now - g_hist_scanned >= 3000))
+                        need_paint = true;
+                    else if (g_page == PAGE_STATS && g_boards_scan_on && (!g_boards_scanned || now - g_boards_scanned >= 3000))
+                        need_paint = true;
+                    else if (g_page == PAGE_DRAFT && g_draft_scan_on && (!g_draft_scanned || now - g_draft_scanned >= 3000))
+                        need_paint = true;
+                    else if (g_page == PAGE_HISTORY && g_hist_copy_at && now - g_hist_copy_at < 2500)
+                        need_paint = true;
+                    else if (g_page == PAGE_DRAFT && g_draft_msg_at && now - g_draft_msg_at < 2500)
+                        need_paint = true;
+                    else if (g_page == PAGE_OPPDECK && ((g_od_msg_at && now - g_od_msg_at < 2500) || (g_od_del_at && now - g_od_del_at < 3500)))
+                        need_paint = true;
+                }
+                if (need_paint) InvalidateRect(hwnd, nullptr, FALSE);
+            }
             overlay_tick(true);
         } else if (wp == 2) {                // 高频：叠加层只跟随游戏窗口位置
             overlay_tick(false);

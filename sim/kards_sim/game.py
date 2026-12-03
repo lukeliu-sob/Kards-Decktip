@@ -117,6 +117,7 @@ class Rules:
             turn = self.w.gs.props.get("CurrentTurnNumberInBattle", 1)
             kred = self.kredits(side)
             front = self.front()
+            loc_cache = {}
             for o in [c for c in board if c.props.get("side") == side and self.out(c, "IsUnit")]:
                 cid = o.props["CardID"]
                 if not self.out(lg, "CanCardDoAnything", cid):
@@ -124,9 +125,13 @@ class Rules:
                 for t in board:
                     if t.props.get("side") == side:
                         continue
-                    fo = self.vm.call(self.w.gs, "FetchCardsByLocation", t.props.get("Location"))[1]
-                    cards_loc = next((v for k, v in fo.items() if "AllCardsInLocation" in k), [])
-                    r = self.vm.call(util, "CanAttack", o, t, kred, turn, cards_loc, lg)[1]
+                    tloc = t.props.get("Location")
+                    cards_loc = loc_cache.get(tloc)
+                    if cards_loc is None:
+                        fo = self.vm.call(self.w.gs, "FetchCardsByLocation", tloc)[1]
+                        cards_loc = next((v for k, v in fo.items() if "AllCardsInLocation" in k), [])
+                        loc_cache[tloc] = cards_loc
+                    r = self.vm.call(util, "CanAttack", o, t, kred, turn, list(cards_loc), lg)[1]
                     if r.get("CanAttack"):
                         acts.append({"type": "XActionAttackCard", "data": [_kv("0", cid), _kv("1", t.props["CardID"]),
                                                                          _kv("2", code_of(o.props.get("Name"))), _kv("3", code_of(t.props.get("Name")))]})

@@ -388,9 +388,31 @@ static std::optional<int> run_cli_console(int argc, wchar_t** argv) {
                 // 其余筛选必须为空（字段见 MAINTENANCE.md 第 7 节）：*Filter(s) 数组为 [0:]、searchString 为空、
                 // show* 开关除 showDraftPool / showAllCards（实测不影响结果）外都是 false
                 std::vector<std::string> extra;
-                static const std::regex kv(R"((\w+)=(\[[^\]]*\]|"[^"]*"|\w+))");
-                for (std::sregex_iterator it(cv.filters.begin(), cv.filters.end(), kv), end; it != end; ++it) {
-                    std::string k = (*it)[1], val = (*it)[2];
+                auto is_word = [](char c) { return isalnum((unsigned char)c) || c == '_'; };
+                for (size_t pos = 0; pos < cv.filters.size();) {
+                    while (pos < cv.filters.size() && !is_word(cv.filters[pos])) ++pos;
+                    const size_t k0 = pos;
+                    while (pos < cv.filters.size() && is_word(cv.filters[pos])) ++pos;
+                    if (pos == k0 || pos >= cv.filters.size() || cv.filters[pos] != '=') continue;
+                    std::string k = cv.filters.substr(k0, pos - k0);
+                    ++pos;
+                    if (pos >= cv.filters.size()) break;
+                    std::string val;
+                    if (cv.filters[pos] == '[') {
+                        const size_t e = cv.filters.find(']', pos + 1);
+                        if (e == std::string::npos) continue;
+                        val = cv.filters.substr(pos, e - pos + 1);
+                        pos = e + 1;
+                    } else if (cv.filters[pos] == '"') {
+                        const size_t e = cv.filters.find('"', pos + 1);
+                        if (e == std::string::npos) continue;
+                        val = cv.filters.substr(pos, e - pos + 1);
+                        pos = e + 1;
+                    } else if (is_word(cv.filters[pos])) {
+                        const size_t v0 = pos;
+                        while (pos < cv.filters.size() && is_word(cv.filters[pos])) ++pos;
+                        val = cv.filters.substr(v0, pos - v0);
+                    } else continue;
                     bool list = k.size() > 6 && (k.compare(k.size() - 6, 6, "Filter") == 0 || k.compare(k.size() - 7, 7, "Filters") == 0);
                     if ((list && val != "[0:]") || (k == "searchString" && val != "\"\"")
                         || (k.rfind("show", 0) == 0 && k != "showDraftPool" && k != "showAllCards" && val == "true"))

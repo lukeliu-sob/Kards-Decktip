@@ -452,7 +452,7 @@ public:
     // 完整 attach 管线（复刻 0x1400295b0 顺序）
     void attach(uint32_t want_pid = 0) {
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
-        fname_cache_.clear(); cls_name_cache_.clear();   // 重连可能是新进程
+        fname_cache_.clear(); cls_name_cache_.clear(); super_cache_.clear();   // 重连可能是新进程
         gs_ = logic_ = card_cls_ = gs_scan_fallback_ = 0; layout_ = Layout(); frame_ = 0; last_logic_scan_ = -1000;
         mode_key_ = 0; mode_raw_.clear(); mc_ = ds_ = md_ = ks_ = 0; mc_found_ = false; mc_scan_ = mi_frame_ = -1000;
         ai_off_ = pvp_off_ = -1; lobby_tried_ = false;
@@ -515,7 +515,9 @@ public:
             last_layout_try_ = frame_;
         }
         ++frame_;
-        if (!logic_alive() || frame_ - last_logic_scan_ >= LOGIC_RESCAN_FRAMES) find_logic();
+        const bool alive = logic_alive();
+        const int scan_gap = !alive ? ((logic_ || !draft_objs_.empty()) ? 1 : 2) : LOGIC_RESCAN_FRAMES;
+        if (frame_ - last_logic_scan_ >= scan_gap) find_logic();
         read_match();
         // 战斗日志：每帧增量读；没有生成者字段时，用它给局内生成的牌补上生成者 id
         bool from_log = false;
@@ -544,6 +546,7 @@ public:
         s.exe_digest = digest_;
         // 对局模式：换局时读一次；没读到就在对局进行中约每 5 秒重读（结束后不再读：那时的菜单可能已换了选择）
         if (gs_ && (gs_ != mode_key_ || (!finished_ && game_mode_from_raw(mode_raw_) < 0 && frame_ - mode_try_ >= LOGIC_RESCAN_FRAMES))) {
+            if (gs_ != mode_key_) { cls_name_cache_.clear(); super_cache_.clear(); }   // 换局清类指针缓存，防 GC 复用地址
             mode_key_ = gs_; mode_raw_ = read_mode_raw(); mode_try_ = frame_;
         }
         if (gs_) {
@@ -695,7 +698,7 @@ public:
             UObjectHead u;
             if (!uobject(ptr, u) || !u.cls) return;
             if (u.cls != bc_cls_ && class_name_cached(u.cls).find("BoardCard") == std::string::npos) return;
-            if (!is_instance_of(ptr, bc_cls_, "BP_BoardCard_C")) return;
+            if (!is_subclass(u.cls, bc_cls_, "BP_BoardCard_C")) return;
             std::string on;
             try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
             if (on.rfind("Default__", 0) == 0) return;
@@ -775,7 +778,7 @@ public:
     template <typename Fn>
     void for_each_property(uint64_t cls, Fn&& fn) {
         int guard_cls = 0;
-        for (uint64_t st = cls; st && guard_cls < 64; st = safe_u64(st + 0x40), ++guard_cls) {   // SuperStruct@+0x40
+        for (uint64_t st = cls; st && guard_cls < 64; st = super_of(st), ++guard_cls) {   // SuperStruct@+0x40
             int32_t class_size = -1;
             try { class_size = i32(st + 0x58); } catch (...) {}                 // PropertiesSize
             int guard = 0;
@@ -3651,19 +3654,29 @@ private:
         card_cls_ = layout_.card_cls;
     }
 
+    // 类对象的 SuperStruct(@+0x40) 缓存：读失败或返回 0 不写缓存（永久根类 Object 除外），避免偶发读失败截断继承链；
+    // 换局时与 cls_name_cache_ 一并清空，防止已回收类地址被复用
+    uint64_t super_of(uint64_t cls) {
+        auto it = super_cache_.find(cls);
+        if (it != super_cache_.end()) return it->second;
+        uint64_t next = 0;
+        if (!read(cls + 0x40, &next, 8)) return 0;
+        if (next || class_name_cached(cls) == "Object") super_cache_[cls] = next;
+        return next;
+    }
+    bool is_subclass(uint64_t c, uint64_t cls, const char* cname) {
+        for (int depth = 0; c && depth < 64; ++depth) {
+            if (cls ? (c == cls) : (class_name_cached(c) == cname)) return true;
+            c = super_of(c);
+        }
+        return false;
+    }
     // instance-of 语义：对局卡牌是 BaseCardObject 的蓝图子类（card_xxx_C），
     // 须沿 SuperStruct(@+0x40) 继承链判定，而非类指针严格相等。
     bool is_instance_of(uint64_t ptr, uint64_t cls, const char* cname) {
         UObjectHead u;
         if (!ptr || !uobject(ptr, u) || !u.cls) return false;
-        uint64_t c = u.cls;
-        for (int depth = 0; c && depth < 64; ++depth) {
-            if (cls ? (c == cls) : (class_name_cached(c) == cname)) return true;
-            uint64_t next;
-            try { next = u64(c + 0x40); } catch (...) { return false; }
-            c = next;
-        }
-        return false;
+        return is_subclass(u.cls, cls, cname);
     }
     bool logic_alive() { return logic_ && is_instance_of(logic_, layout_.logic_cls, "BP_Logic_C"); }
 
@@ -3741,14 +3754,14 @@ private:
                 return;
             }
             // HUD 实例（类名含 HUD 才做继承链判定，避免每个对象都走一遍）
-            if (hud_cls_ && cn.find("HUD") != std::string::npos && is_instance_of(ptr, hud_cls_, "BP_Widget_Battle_HUD_C")) {
+            if (hud_cls_ && cn.find("HUD") != std::string::npos && is_subclass(u.cls, hud_cls_, "BP_Widget_Battle_HUD_C")) {
                 std::string on;
                 try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
                 if (on.rfind("Default__", 0) != 0) hud_new.push_back(ptr);
                 return;
             }
-            bool is_logic = is_instance_of(ptr, layout_.logic_cls, "BP_Logic_C");
-            bool is_gs = is_instance_of(ptr, layout_.gs_cls, "BP_GameState_Battle_C");
+            bool is_logic = is_subclass(u.cls, layout_.logic_cls, "BP_Logic_C");
+            bool is_gs = is_subclass(u.cls, layout_.gs_cls, "BP_GameState_Battle_C");
             if (!is_logic && !is_gs) return;
             std::string on;
             try { on = fname(u.name_idx, u.name_num); } catch (...) { return; }
@@ -4123,15 +4136,19 @@ private:
     }
 
     bool read_card(uint64_t ptr, Card& c) {
-        if (!is_instance_of(ptr, layout_.card_cls, "BaseCardObject")) return false;
+        if (!ptr) return false;
         const Layout& L = layout_;
         uint8_t buf[0x400];
-        int32_t hi = std::max({L.c_name + 8, L.c_id + 4, L.c_side + 1, L.c_loc + 1, L.c_locnum + 4, L.c_seen + 1,
+        const bool json_in_buf = L.c_json >= 0 && L.c_json + 8 <= (int32_t)sizeof(buf);
+        int32_t hi = std::max({(int32_t)0x28, L.c_name + 8, L.c_id + 4, L.c_side + 1, L.c_loc + 1, L.c_locnum + 4, L.c_seen + 1,
                                L.c_revealed + 1, L.c_covert + 1, L.c_spawner >= 0 ? L.c_spawner + 8 : 0,
                                L.c_spawn_chosen >= 0 ? L.c_spawn_chosen + 16 : 0,
                                L.c_max_atk + 4, L.c_max_def + 4, L.c_atk_count + 4, L.c_target >= 0 ? L.c_target + 8 : 0,
-                               L.c_cost + 4, L.c_cost_buff + 4});
+                               L.c_cost + 4, L.c_cost_buff + 4, json_in_buf ? L.c_json + 8 : 0});
         if (hi > (int32_t)sizeof(buf) || !read(ptr, buf, (size_t)hi)) return false;
+        uint32_t uflags; uint64_t ucls;
+        memcpy(&uflags, buf + 0x08, 4); memcpy(&ucls, buf + 0x10, 8);
+        if ((uflags & 0x18000) != 0 || !ucls || !is_subclass(ucls, L.card_cls, "BaseCardObject")) return false;
         c.ptr = ptr;
         memcpy(&c.card_id, buf + L.c_id, 4);
         uint32_t nidx, nnum;
@@ -4159,9 +4176,12 @@ private:
         c.cost = i32_at(L.c_cost);
         c.cost_buff = i32_at(L.c_cost_buff);
         c.op_count = -1;
-        if (L.c_json >= 0) {
+        if (L.c_json >= 0 && c.location >= 5 && c.location <= 7) {
+            uint64_t jptr = 0;
+            if (json_in_buf) memcpy(&jptr, buf + L.c_json, 8);
+            else jptr = safe_u64(ptr + L.c_json);
             double v;
-            if (json_number(safe_u64(ptr + L.c_json), "operationCount", v) && v >= 0 && v < 1000) c.op_count = (int32_t)v;
+            if (jptr && json_number(jptr, "operationCount", v) && v >= 0 && v < 1000) c.op_count = (int32_t)v;
         }
         c.target = -1;
         if (L.c_target >= 0) {
@@ -4301,6 +4321,7 @@ private:
     bool stable_ = true;
     std::string read_error_;
     std::unordered_map<uint64_t, std::string> cls_name_cache_;
+    std::unordered_map<uint64_t, uint64_t> super_cache_;
 public:
     const std::string& last_read_error() const { return read_error_; }
     // 调试探针：直接读地址 / 把地址当 FName(index,number) 解码

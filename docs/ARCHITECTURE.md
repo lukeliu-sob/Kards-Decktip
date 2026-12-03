@@ -167,17 +167,16 @@ app_cpp/
 ## 5. 线程、锁与定时器
 
 - **轮询线程** `poll_loop`：每 250ms `take_snapshot` → `DeckWatch::observe` → `make_tracker_view`，然后**持 `g_app.mtx`**
-  依次写 `g_app.view`、`g_app.tracker.update`、`g_rec.update`、状态文字；解锁后 `write_snapshot()`（内部再加锁）。
+  依次写 `g_app.view`、`g_app.tracker.update`、`g_rec.update`、状态文字并递增 `g_app.rev`；解锁后再执行 `deck_book_save()` 与 `write_snapshot()`（`write_snapshot` 先在锁内拼串、解锁后仅内容变化时原子写盘）。
   已连接时 `take_snapshot` 抛 `ReaderError`、游戏进程还在（`Reader::process_alive`）：保留连接、上一帧视图与读取层缓存，
   下一帧重读，连续 `READ_FAIL_GRACE` 帧才按断开处理（实测对局中约每分钟一次单帧出错，多半是游戏回收对象）。
   断开 / 未连接时清空视图、`g_rec.on_disconnect(错误信息)`；退出时 `g_rec.finish("app_exit")`。
-- **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 都在 `g_app.mtx` 下读 `g_app.view` / `g_app.tracker`，所以绘制期间轮询线程会等。
-  `ov_collect` 把需要的东西拷进 `OvData` 后立即解锁，之后的悬浮窗布局 / 绘制不持锁。
-- 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_detail`、`g_scroll`、`g_ov*`、`g_hist` / `g_drafts` / `g_boards`（UI 线程）；
+- **UI 线程**：`wndproc`。`draw` 和 `ov_collect` 只在开头短时间持 `g_app.mtx` 拷出本帧需要的数据后立即解锁，之后的 GDI+ 绘制不持锁。
+- 只在一个线程用的全局（不加锁）：`g_buttons`、`g_clicks`、`g_app.hovers`、`g_app.images`、`g_detail`、`g_scroll`、`g_ov*`、`g_hist` / `g_drafts` / `g_boards`（UI 线程）；
   `g_rec`、`g_draft_rec`、`g_lb_log`（轮询线程，持 `g_app.mtx` 时）。
-- 跨线程原子量：`g_app.stop`、`g_app.reconnect`、`g_reserve_mode`（tracker 写、`gen_cands` 读）。
+- 跨线程原子量：`g_app.rev`、`g_app.stop`、`g_app.reconnect`、`g_reserve_mode`（tracker 写、`gen_cands` 读）、`g_decks.ver`。
 - `detail_fuzzy` / `gen_of` 有自己的 `static std::mutex` 缓存，两个线程都可调用。
-- 主窗口定时器 1（`POLL_MS`）：重绘 + `overlay_tick(true)`（重新采集并绘制悬浮窗）；
+- 主窗口定时器 1（`POLL_MS`）：按 `g_app.rev` / 页面扫描周期按需重绘主窗口 + `overlay_tick(true)`（按 `ov_win_sig` 仅重画内容变化的悬浮窗，循环后统一 `ov_restack`）；
   定时器 2（50ms）：`overlay_tick(false)`（只跟随游戏窗口位置）。`WM_HOTKEY` = Ctrl+Shift+K 切换悬浮窗。
 - 关闭窗口：消息循环结束后置 `g_app.stop`，等轮询线程 1.5s，超时直接 `TerminateProcess`（读内存卡住时），否则 `join` 后 `ExitProcess`。
 
@@ -248,8 +247,7 @@ app_cpp/
 **改主窗口和悬浮窗都显示的内容**：先改 `opp_deck_summary` / `opp_hand_slots` / `group_hand`，再分别改 `draw` 与
 `ov_collect` / `ov_paint_*` 的呈现。
 
-**给 `snapshot.json` 加字段**：`write_snapshot`（手写 `ostringstream`，注意逗号与转义；字符串目前不转义，卡名来自内部名是安全的，
-中文 / 用户可控文本要转义）。改了结构就提升 `schema` 并更新 DATA_FORMATS.md。
+**给 `snapshot.json` 加字段**：`write_snapshot`（字符串字段用 `json_quoted` 转义，锁内拼串、解锁后仅内容变化时经 `write_file_atomic` 落盘）。改了结构就提升 `schema` 并更新 DATA_FORMATS.md。
 
 **加对局记录事件**：`MatchRecorder::update`，用 `head(type, turn)` 起头、`emit(line)` 输出；同帧事件的排序规则见 README“对局记录”。
 更新 README 的事件说明和自检用例。

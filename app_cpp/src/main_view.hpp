@@ -160,11 +160,27 @@ static void draw(HDC hdc, RECT& rc) {
     // 只有本帧画出来的面板可滚动（别的页面留下的面板区域不接滚轮 / 滚动条点击）
     for (auto& ps : g_scroll) ps.frame = ps.track = ps.thumb = Gdiplus::RectF();
 
-    std::lock_guard<std::mutex> lk(g_app.mtx);
+    // 仅在加锁期间拷出本帧需要的数据，立即解锁再做 GDI+ 绘制，避免渲染阻塞轮询线程
+    std::wstring st_text;
+    int st_kind = 0, st_unstable = 0, st_turn = -1;
+    std::string st_client;
+    bool st_in_match = false;
+    TrackerView v;
+    MatchTracker tr;
+    {
+        std::lock_guard<std::mutex> lk(g_app.mtx);
+        st_text = g_app.status;
+        st_kind = g_app.status_kind;
+        st_unstable = g_app.unstable_run;
+        st_client = g_app.view.s.client;
+        st_in_match = g_app.view.in_match;
+        st_turn = g_app.view.s.turn;
+        if (g_page == PAGE_LIVE) {
+            v = g_app.view;
+            tr = g_app.tracker;
+        }
+    }
     g_app.hovers.clear();
-    const TrackerView& v = g_app.view;
-    const Snapshot& s = v.s;
-    const MatchTracker& tr = g_app.tracker;
 
     float cx0 = 222, cx1 = W - 28;
     // ---- 内容卡片 ----
@@ -208,10 +224,10 @@ static void draw(HDC hdc, RECT& rc) {
     {
         static Gdiplus::Bitmap* bg = nullptr;
         static int bgw = 0, bgh = 0;
-        static float bg_hint = -1;
+        static float bg_hint = -1, bg_scale = -1;
         static int bg_page = -1;
-        if (!bg || bgw != rc.right || bgh != rc.bottom || bg_hint != hint_h || bg_page != g_page) {
-            bg_page = g_page;
+        if (!bg || bgw != rc.right || bgh != rc.bottom || bg_hint != hint_h || bg_page != g_page || bg_scale != g_scale) {
+            bg_page = g_page; bg_scale = g_scale;
             delete bg;
             bgw = rc.right; bgh = rc.bottom; bg_hint = hint_h;
             bg = new Gdiplus::Bitmap(std::max(1, bgw), std::max(1, bgh), PixelFormat32bppPARGB);
@@ -323,19 +339,19 @@ static void draw(HDC hdc, RECT& rc) {
     fill_round(gfx, st, 16, ui::SURFACE);
     stroke_round(gfx, st, 16, ui::HAIR);
     {
-        Gdiplus::Color dc = g_app.status_kind == 1 ? ui::OK : g_app.status_kind == 2 ? ui::ERR : ui::WAIT;
+        Gdiplus::Color dc = st_kind == 1 ? ui::OK : st_kind == 2 ? ui::ERR : ui::WAIT;
         Gdiplus::SolidBrush halo(with_alpha(dc, 0x38)), db(dc);
         gfx.FillEllipse(&halo, st.X + 12, st.Y + 17, 14.f, 14.f);   // 状态点外圈光晕
         gfx.FillEllipse(&db, st.X + 15.5f, st.Y + 20.5f, 7.f, 7.f);
-        std::wstring head = g_app.status_kind == 1 ? (L"已连接 · " + widen(s.client))
-                          : g_app.status_kind == 2 ? L"连接异常" : L"等待游戏";
+        std::wstring head = st_kind == 1 ? (L"已连接 · " + widen(st_client))
+                          : st_kind == 2 ? L"连接异常" : L"等待游戏";
         text(gfx, head, Gdiplus::RectF(st.X + 32, st.Y + 12, st.Width - 40, 24), 12.5f, ui::HEAD, true);
         hline(gfx, st.X + 14, st.X + st.Width - 14, st.Y + 44.5f, ui::HAIR);
-        std::wstring turn = (g_app.status_kind == 1 && v.in_match) ? (L"第 " + std::to_wstring(turn_round(s.turn)) + L" 回合")
-                          : g_app.status_kind == 1 ? L"不在对局中" : L"—";
+        std::wstring turn = (st_kind == 1 && st_in_match) ? (L"第 " + std::to_wstring(turn_round(st_turn)) + L" 回合")
+                          : st_kind == 1 ? L"不在对局中" : L"—";
         text(gfx, turn, Gdiplus::RectF(st.X + 14, st.Y + 52, st.Width - 24, 22), 13, ui::NAME, true);
-        std::wstring det = g_app.status_kind == 1 ? std::wstring() : g_app.status;
-        if (g_app.status_kind == 1 && g_app.unstable_run >= UNSTABLE_SHOW) det = L"游戏正在结算，稍后自动恢复";
+        std::wstring det = st_kind == 1 ? std::wstring() : st_text;
+        if (st_kind == 1 && st_unstable >= UNSTABLE_SHOW) det = L"游戏正在结算，稍后自动恢复";
         text(gfx, det, Gdiplus::RectF(st.X + 14, st.Y + 76, st.Width - 24, 42), 10.5f, ui::SMALL, false, 0, true);
     }
     {
@@ -373,12 +389,12 @@ static void draw(HDC hdc, RECT& rc) {
     }
     add_button(gfx, Gdiplus::RectF(W - 138, 64, 110, 34), L"重新连接", BTN_RECONNECT, false);
     {
-        std::wstring lbl = g_app.status_kind == 1 ? (widen(s.client) + L" 客户端") : L"未连接";
+        std::wstring lbl = st_kind == 1 ? (widen(st_client) + L" 客户端") : L"未连接";
         float lw = text_width(gfx, lbl, 11, true) + 28;
         Gdiplus::RectF pr(W - 150 - lw, 69, lw, 24);
         fill_round(gfx, pr, 12, ui::SURFACE);
         stroke_round(gfx, pr, 12, ui::CARD_EDGE);
-        Gdiplus::SolidBrush db(g_app.status_kind == 1 ? ui::OK : g_app.status_kind == 2 ? ui::ERR : ui::WAIT);
+        Gdiplus::SolidBrush db(st_kind == 1 ? ui::OK : st_kind == 2 ? ui::ERR : ui::WAIT);
         gfx.FillEllipse(&db, pr.X + 10, pr.Y + 9, 6.f, 6.f);
         text(gfx, lbl, Gdiplus::RectF(pr.X + 20, pr.Y, pr.Width - 26, pr.Height), 11, ui::LIGHT_TXT, true, 1);
     }

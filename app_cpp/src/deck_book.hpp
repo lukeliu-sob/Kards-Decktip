@@ -41,17 +41,20 @@ struct DeckBook {
     std::mutex mtx;
     std::map<long long, UserDeck> decks;
     bool loaded = false, dirty = false;
+    std::atomic<uint64_t> ver{0};
     // 读到的套牌并进来（同编号的以新读到的为准；读不到上次使用时间时保留旧值）；有变化时 dirty
     void merge(const std::vector<UserDeck>& in) {
         std::lock_guard<std::mutex> lk(mtx);
+        bool changed = false;
         for (const auto& d : in) {
             if (d.id <= 0) continue;
             UserDeck& o = decks[d.id];
             const long long lp = std::max(o.last_played, d.last_played);
             if (o.id != d.id || o.name != d.name || o.main != d.main || o.ally != d.ally || o.code != d.code || o.last_played != lp) {
-                o = d; o.last_played = lp; dirty = true;
+                o = d; o.last_played = lp; dirty = true; changed = true;
             }
         }
+        if (changed) ver.fetch_add(1, std::memory_order_relaxed);
     }
     // 按卡牌内容找这套卡组：国家相同、相似度 ≥ 0.8 里最像的；一样像时优先 prefer（出战界面选中的那套），再取最近用过的
     bool match(const std::map<std::string, int>& cards, const std::string& main, const std::string& ally, long long prefer, UserDeck& out) {

@@ -219,13 +219,39 @@ static void st_row(Gdiplus::Graphics& g, Scroller& sc, const StatRow& r, bool on
     if (btn) { g_buttons.push_back({rr, btn}); ar_clip_last_button(clip); }
 }
 
+// 统计页汇总缓存键：只依赖对局扫描版本号、卡组本版本号与列表摘要，不依赖 vector 地址（hist_scan 未变化时不失效）
+static uint64_t stats_cache_key(const std::vector<HistMatch>& hist) {
+    uint64_t h = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ULL; };
+    mix(g_hist_ver);
+    mix(g_decks.ver.load(std::memory_order_relaxed));
+    mix(hist.size());
+    if (!hist.empty()) {
+        for (const HistMatch* p : {&hist.front(), &hist.back()}) {
+            mix(p->size); mix(p->events.size());
+            for (wchar_t c : p->file) mix((uint32_t)c);
+            for (unsigned char c : p->result) mix(c);
+        }
+    }
+    return h;
+}
+
 static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplus::RectF rDeck, Gdiplus::RectF rVs, Gdiplus::RectF rBoard) {
     hist_scan();
     board_scan();
     if (g_hist_scan_on) deck_book_load();
+    const uint64_t skey = stats_cache_key(g_hist);
+    struct RankRow { std::string result; std::wstring left, right; };   // 值拷贝：不持有指向 g_hist 的指针
+    static uint64_t c_mode_key = 0, c_deck_key = 0, c_vs_key = 0, c_rank_key = 0;
+    static int c_deck_mode = INT_MIN, c_vs_mode = INT_MIN;
+    static bool c_vs_pairs = false;
+    static bool c_mode_ok = false, c_deck_ok = false, c_vs_ok = false, c_rank_ok = false;
+    static std::vector<StatRow> c_mode_rows, c_deck_rows, c_vs_rows;
+    static std::vector<RankRow> c_rank_rows;
     // ---- 左上：各模式
     {
-        const auto rows = stats_by_mode(g_hist);
+        if (!c_mode_ok || c_mode_key != skey) { c_mode_rows = stats_by_mode(g_hist); c_mode_key = skey; c_mode_ok = true; }
+        const auto& rows = c_mode_rows;
         g_st_modes.clear();
         for (size_t i = 1; i < rows.size(); ++i) g_st_modes.push_back(rows[i].key);
         if (g_st_mode >= (int)g_st_modes.size()) g_st_mode = -1;
@@ -242,7 +268,10 @@ static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplu
     const std::wstring scope = g_st_mode < 0 ? L"全部模式" : st_mode_title(g_st_modes[(size_t)g_st_mode]);
     // ---- 左下：套牌
     {
-        const auto rows = stats_by_deck(g_hist);
+        if (!c_deck_ok || c_deck_key != skey || c_deck_mode != g_st_mode) {
+            c_deck_rows = stats_by_deck(g_hist); c_deck_key = skey; c_deck_mode = g_st_mode; c_deck_ok = true;
+        }
+        const auto& rows = c_deck_rows;
         Gdiplus::RectF in = panel(gfx, rDeck, L"套牌胜率", scope + (rows.empty() ? L"" : L" · " + std::to_wstring(rows.size()) + L" 套"));
         Scroller sc(gfx, PNL_ST_DECK, rDeck, in);
         if (rows.empty()) sc.note(L"没有记录到我方卡组的对局");
@@ -251,7 +280,10 @@ static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplu
     }
     // ---- 右上：对阵
     {
-        const auto rows = stats_matchups(g_hist, g_st_pairs);
+        if (!c_vs_ok || c_vs_key != skey || c_vs_mode != g_st_mode || c_vs_pairs != g_st_pairs) {
+            c_vs_rows = stats_matchups(g_hist, g_st_pairs); c_vs_key = skey; c_vs_mode = g_st_mode; c_vs_pairs = g_st_pairs; c_vs_ok = true;
+        }
+        const auto& rows = c_vs_rows;
         Gdiplus::RectF in = panel(gfx, rVs, L"卡组对阵", scope);
         add_button(gfx, Gdiplus::RectF(in.X, in.Y - 4, 92, 28), L"按主国家", BTN_ST_VS_MAIN, !g_st_pairs);
         add_button(gfx, Gdiplus::RectF(in.X + 98, in.Y - 4, 104, 28), L"按国家组合", BTN_ST_VS_PAIR, g_st_pairs);
@@ -285,18 +317,24 @@ static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplu
         Gdiplus::RectF view(in.X, in.Y + 32, in.Width, in.Height - 32);
         Scroller sc(gfx, PNL_ST_BOARD, rBoard, view);
         if (tab == "me") {
-            const auto rh = rank_history(g_hist);
+            if (!c_rank_ok || c_rank_key != skey) {
+                c_rank_rows.clear();
+                for (const HistMatch* m : rank_history(g_hist))
+                    c_rank_rows.push_back({m->result, hist_time(m->start) + L" · " + hist_mode_label(*m), hist_rank_text(*m)});
+                c_rank_key = skey; c_rank_ok = true;
+            }
+            const auto& rh = c_rank_rows;
             if (rh.empty())
                 sc.note(L"打完排位对局后，这里自动记下每局结算时的段位、星数和军官俱乐部名次的变化（可能读不到）。", 50);
             const float RH = 40;
-            for (const HistMatch* m : rh) {
+            for (const auto& m : rh) {
                 Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
                 sc.y += RH + 4;
                 if (!sc.visible(r)) continue;
                 fill_round(gfx, r, 9, ui::ROW);
-                hist_badge(gfx, Gdiplus::RectF(r.X + 6, r.Y + 6, 28, 28), m->result);
-                text(gfx, hist_time(m->start) + L" · " + hist_mode_label(*m), Gdiplus::RectF(r.X + 42, r.Y, 200, RH), 11, ui::SMALL);
-                text(gfx, hist_rank_text(*m), Gdiplus::RectF(r.X + 246, r.Y, r.Width - 252, RH), 12, ui::NAME, true);
+                hist_badge(gfx, Gdiplus::RectF(r.X + 6, r.Y + 6, 28, 28), m.result);
+                text(gfx, m.left, Gdiplus::RectF(r.X + 42, r.Y, 200, RH), 11, ui::SMALL);
+                text(gfx, m.right, Gdiplus::RectF(r.X + 246, r.Y, r.Width - 252, RH), 12, ui::NAME, true);
             }
         } else if (bf) {
             const BoardSnap& cur = bf->snaps.back();

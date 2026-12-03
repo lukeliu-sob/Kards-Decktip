@@ -39,7 +39,6 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 
 - 构建时 CMake 按依赖自动运行 `gen_data_inc.py`（`data/*.json` 或脚本比 `.inc` 新就重新生成，需要 Python 3）；生成的 `.inc` 要一起提交。
 - 新增被 `gen_data_inc.py` 读取的 json 时，同时加进 `CMakeLists.txt` 里该自定义命令的 `DEPENDS`。
-- `data/sources.json` 是遗留文件，没有代码读取它。
 - 读 `cards.db` 要用只读 URI（`file:cards.db?mode=ro`），避免生成 WAL 附属文件。
 
 ## 1. 输入数据 `app_cpp/data/`
@@ -180,10 +179,6 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 `--from-config <--dump-sim-data 的导出或对局记录>` 不用游戏导出，按服务器配置 `draft_card_limits` 与卡池轮换计划推出内部名列表
 （规则见 MAINTENANCE.md 第 7 节“卡池”），之后与 `--from-game` 相同；`meta.source` 写推算来源与时间。加 `--check` 只对比 `draft_pool.json`、不写文件。
 → `kDraftPool[]`（`draft_of`）。核对游戏里的实际卡池用 `--diag-draft-pool`（MAINTENANCE.md 第 7 节）。
-
-### `sources.json`（遗留）
-
-`[{"id", "mode", "mode_name"}]`，早期的开发来源列表。当前没有任何脚本或代码读取它，已被 `generators.json` 取代。
 
 ## 2. 生成的 C++ 表（`gen_data_inc.py`，勿手改）
 
