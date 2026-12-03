@@ -68,6 +68,7 @@ static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 #include "src/demo.hpp"
 #include "src/arena.hpp"
 #include "src/draft_record.hpp"
+#include "src/opp_decks.hpp"
 #include "src/board_log.hpp"
 #include "src/poll.hpp"
 #include "src/ui_base.hpp"
@@ -78,6 +79,7 @@ static const wchar_t* WAITING = L"等待游戏中的 KARDS 客户端";
 #include "src/page_arena.hpp"
 #include "src/page_history.hpp"
 #include "src/page_draft.hpp"
+#include "src/page_oppdeck.hpp"
 #include "src/page_stats.hpp"
 #include "src/wndproc.hpp"
 

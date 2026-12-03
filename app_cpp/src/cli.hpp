@@ -863,6 +863,25 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                     if (const wchar_t* h = wcschr(q, L'#')) g_draft_round = _wtoi(h + 1);
                 }
             }
+            // oppdeck[-demo][:序号]：对手卡组页（读 live\opp_decks.json；-demo 用合成的两套对手卡组并把第一套设为当前对手，不读写文件），选中第几套
+            if (i + 3 < argc && wcsncmp(argv[i + 3], L"oppdeck", 7) == 0) {
+                g_page = PAGE_OPPDECK;
+                const wchar_t* q = argv[i + 3] + 7;
+                oppdeck_load();
+                if (!wcsncmp(q, L"-demo", 5)) {
+                    q += 5;
+                    g_oppdeck_persist = false;
+                    std::wstring err;
+                    const int a = oppdeck_add(narrow(L"八强赛 · 对手 A"), oppdeck_demo_code("%%43|", 39), err);
+                    oppdeck_add("", oppdeck_demo_code("%%45|", 40), err);
+                    g_od_sel = a ? a : g_od_sel;
+                }
+                if (*q == L':') {
+                    const auto all = oppdeck_all();
+                    const size_t k = (size_t)_wtoi(q + 1);
+                    if (k < all.size()) g_od_sel = all[k].id;
+                }
+            }
             // stats[-demo][:页签]：统计页（读 live\matches 与 live\leaderboards；-demo 用合成的排行榜），页签 = 排行榜下的第几个
             if (i + 3 < argc && wcsncmp(argv[i + 3], L"stats", 5) == 0) {
                 g_page = PAGE_STATS;
@@ -915,7 +934,7 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
 
     // --render-overlay-png <out.png> [宽] [高] [default|custom|detail|detail-hand|mini|draft]：离屏渲染游戏内悬浮窗
     //   （draft：竞技场选牌界面，不在对局，只有选牌提示 A / B / C 与状态条）
-    //   （detail / detail-hand：模拟点击对方牌库最后一行 / 手牌条最后一个卡位，打开卡牌详情窗）
+    //   （oppdeck：对手卡组窗，B-089）（detail / detail-hand：模拟点击对方牌库最后一行 / 手牌条最后一个卡位，打开卡牌详情窗）
     //   （演示数据，叠在示意的游戏画面上；custom = 移动过位置、调过高度的布局），并输出三个窗每帧的绘制耗时
     for (int i = 1; i < argc; ++i)
         if (wcscmp(argv[i], L"--render-overlay-png") == 0 && i + 1 < argc) {
@@ -937,6 +956,16 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 raw.local_side = -1;
                 raw.draft = demo_draft(g_arena);
                 g_app.view = make_tracker_view(raw);
+            }
+            if (state == L"oppdeck") {                                      // 对手卡组（B-089）：演示卡组设为当前对手，其中几张已在演示对局里出现
+                g_oppdeck_persist = false;
+                { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.loaded = true; }
+                std::wstring e;
+                const int odid = oppdeck_add("", oppdeck_demo_code("%%43|", 36), e);
+                std::lock_guard<std::mutex> lk(g_app.mtx);
+                std::lock_guard<std::mutex> lk2(g_opp.mtx);
+                for (const auto& g : g_app.tracker.opp_groups) if (!is_hq_card(g.name) && !g.name.empty()) g_opp.decks[odid].cards[g.name] += 1;
+                g_opp.active = odid;
             }
             if (state == L"custom") {
                 g_ov[OVP_MY].fh = 0.30f;                                            // 我方牌库调矮（出现滚动条）
@@ -1340,7 +1369,7 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                     || (w == OVP_D73_OPP && !g_ov_data.dr[1].relevant) || (w == OVP_LAST_MY && !g_ov_data.last[0].relevant)
                     || (w == OVP_LAST_OPP && !g_ov_data.last[1].relevant) || (w == OVP_UPGRADE && !g_ov_data.upg.relevant)
                     || (w == OVP_COUNTER && !g_ov_data.cm.relevant)
-                    || (w == OVP_COVERT && !g_ov_data.covert.relevant)
+                    || (w == OVP_COVERT && !g_ov_data.covert.relevant) || (w == OVP_OPPDECK && !g_ov_data.od.active)
                     || w == OVP_DRAFT) {   // 只在相关时显示的窗（选牌提示只在不在对局时）
                     styles = styles && !IsWindowVisible(p.hwnd);
                     continue;
@@ -1390,6 +1419,22 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 check(g_ov_data.covert.relevant && g_ov_data.covert.units.size() == 1 && cv.shown && cv.rc.right <= od.rc.left
                       && cv.rc.top >= cm.rc.bottom && go.rc.top >= cv.rc.bottom && cv.rc.bottom <= G.bottom,
                       "covert: own window in the opp column, under the counter hint, above the grave");
+                // 对手卡组（B-089）：指定当前对手后出现在对方那一列（隐蔽窗下、坟场上），取消后隐藏
+                {
+                    g_oppdeck_persist = false;
+                    { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.loaded = true; }
+                    std::wstring e;
+                    const int odid = oppdeck_add("", oppdeck_demo_code("%%43|", 39), e);
+                    oppdeck_set_active(odid);
+                    overlay_tick(true); pump(6);
+                    const OvWin& ow = g_ov[OVP_OPPDECK];
+                    check(odid > 0 && g_ov_data.od.active && g_ov_data.od.total == 39 && ow.shown && ow.rc.right <= od.rc.left
+                          && ow.rc.top >= cv.rc.bottom && go.rc.top >= ow.rc.bottom && ow.rc.bottom <= G.bottom,
+                          "opp deck import: own window in the opp column, under covert, above the grave");
+                    oppdeck_set_active(0);
+                    overlay_tick(true); pump(6);
+                    check(!g_ov_data.od.active && !IsWindowVisible(ow.hwnd), "opp deck import: hidden again once no opponent is set");
+                }
             }
             const LONG margin = lround(ov::SIDE_MARGIN * k);
             check(std::abs(my.rc.left - G.left - margin) <= 1 && H(my.rc) < H(G), "my deck: floating window, default at left");

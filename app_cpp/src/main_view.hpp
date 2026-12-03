@@ -176,7 +176,7 @@ static void draw(HDC hdc, RECT& rc) {
     float rx = rOpp.X + wOpp + gap;
     float hint_h = std::max(140.f, std::min((y1 - y0) * 0.48f, 74.f + std::max<size_t>(1, tr.gen_hints.size()) * 50.f));
     Gdiplus::RectF rHints(rx, y0, wR, hint_h), rPlayed(rx, y0 + hint_h + gap, wR, y1 - y0 - hint_h - gap);
-    const float NAV_STEP = 44;   // 侧栏页面间距（六页时最后一页与状态卡不重叠：最小窗口高 680）
+    const float NAV_STEP = 40, NAV_ROW_H = 38;   // 侧栏页面间距 / 行高（七页时最后一页与状态卡不重叠：最小窗口高 704）
     Gdiplus::RectF side(18, 18, 184, H - 36), logo(38, 44, 40, 40), nav(30, 148 + g_page * NAV_STEP, 160, 40);
     // 悬浮窗页：总开关（上）+ 各悬浮窗（下）
     const float set_w = std::min(cx1 - cx0, 760.f);
@@ -193,6 +193,10 @@ static void draw(HDC hdc, RECT& rc) {
     const float dr_rh = std::floor(std::min(330.f, (y1 - y0 - gap) * 0.5f));
     Gdiplus::RectF rDrList(cx0, y0, hi_wl, y1 - y0), rDrRound(rHiDeck.X, y0, rHiDeck.Width, dr_rh),
         rDrDeck(rHiDeck.X, y0 + dr_rh + gap, rHiDeck.Width, y1 - y0 - dr_rh - gap);
+    // 对手卡组页（B-089）：卡组列表（左）｜ 导入（右上，固定高）+ 选中卡组的牌（右下）
+    const float od_th = std::min(232.f, y1 - y0 - gap);
+    Gdiplus::RectF rOdList(cx0, y0, hi_wl, y1 - y0), rOdAdd(cx0 + hi_wl + gap, y0, cx1 - cx0 - hi_wl - gap, od_th),
+        rOdDeck(rOdAdd.X, y0 + od_th + gap, rOdAdd.Width, y1 - y0 - od_th - gap);
     // 统计页：各模式（左上）+ 套牌（左下）｜ 对阵（右上）+ 排行榜（右下）
     const float st_wl = std::floor((cx1 - cx0 - gap) * 0.5f), st_th = std::floor((y1 - y0 - gap) * 0.42f);
     Gdiplus::RectF rStMode(cx0, y0, st_wl, st_th), rStDeck(cx0, y0 + st_th + gap, st_wl, y1 - y0 - st_th - gap),
@@ -241,11 +245,12 @@ static void draw(HDC hdc, RECT& rc) {
             hline(bgg, 38, 182, 108.5f, ui::SIDEBAR_EDGE);
             soft_shadow(bgg, nav, 12, 8, 2, 0x14);
             fill_round(bgg, nav, 12, ui::SURFACE);
-            fill_round_grad(bgg, Gdiplus::RectF(nav.X + 6, nav.Y + 11, 3, 20), 1.5f, ui::ACCENT2, ui::ACCENT);
+            fill_round_grad(bgg, Gdiplus::RectF(nav.X + 6, nav.Y + 9, 3, NAV_ROW_H - 18), 1.5f, ui::ACCENT2, ui::ACCENT);
             if (g_page == PAGE_OVERLAY) for (const auto& r : {rMaster, rWins}) panel_chrome(bgg, r);
             else if (g_page == PAGE_ARENA) for (const auto& r : {rArList, rArEdit, rArData}) panel_chrome(bgg, r);
             else if (g_page == PAGE_HISTORY) for (const auto& r : {rHiList, rHiDeck, rHiLog}) panel_chrome(bgg, r);
             else if (g_page == PAGE_DRAFT) for (const auto& r : {rDrList, rDrRound, rDrDeck}) panel_chrome(bgg, r);
+            else if (g_page == PAGE_OPPDECK) for (const auto& r : {rOdList, rOdAdd, rOdDeck}) panel_chrome(bgg, r);
             else if (g_page == PAGE_STATS) for (const auto& r : {rStMode, rStDeck, rStVs, rStBoard}) panel_chrome(bgg, r);
             else for (const auto& r : {rMy, rOpp, rHints, rPlayed}) panel_chrome(bgg, r);
         }
@@ -262,47 +267,53 @@ static void draw(HDC hdc, RECT& rc) {
     text(gfx, L"对局助手", Gdiplus::RectF(89, 69, 110, 18), 11, ui::NAV);
     text(gfx, L"工作台", Gdiplus::RectF(40, 122, 100, 18), 10.5f, ui::SUB, true);
     {   // 页面导航：当前页的底色在背景缓存里；其余页悬停时出淡底
-        const wchar_t* names[PAGE_COUNT] = {L"实时记牌", L"悬浮窗", L"竞技场", L"选牌记录", L"对局记录", L"统计"};
+        const wchar_t* names[PAGE_COUNT] = {L"实时记牌", L"悬浮窗", L"竞技场", L"选牌记录", L"对局记录", L"对手卡组", L"统计"};
         for (int pg = 0; pg < PAGE_COUNT; ++pg) {
-            Gdiplus::RectF r(30, 148 + pg * NAV_STEP, 160, 40);
+            Gdiplus::RectF r(30, 148 + pg * NAV_STEP, 160, NAV_ROW_H);
             const bool act = pg == g_page;
             if (!act && hovered(r)) fill_round(gfx, r, 12, with_alpha(ui::SURFACE, 0x90));
             Gdiplus::Color ic = act ? ui::ACCENT : ui::NAV;
-            if (pg == PAGE_LIVE) doc_icon(gfx, 54, r.Y + 21, 16, ic);
+            const float cy = r.Y + NAV_ROW_H / 2;   // 图标中心
+            if (pg == PAGE_LIVE) doc_icon(gfx, 54, r.Y + 20, 16, ic);
             else if (pg == PAGE_ARENA) {   // 竞技场图标：五角星（评分）
                 Gdiplus::PointF pts[10];
                 for (int k = 0; k < 10; ++k) {
                     const float a = -1.5707963f + k * 0.6283185f, rad = k % 2 ? 3.6f : 8.5f;
-                    pts[k] = Gdiplus::PointF(54 + rad * std::cos(a), r.Y + 22 + rad * std::sin(a));
+                    pts[k] = Gdiplus::PointF(54 + rad * std::cos(a), r.Y + 21 + rad * std::sin(a));
                 }
                 Gdiplus::Pen pen(ic, 1.6f);
                 pen.SetLineJoin(Gdiplus::LineJoinRound);
                 gfx.DrawPolygon(&pen, pts, 10);
             } else if (pg == PAGE_DRAFT) {     // 选牌记录图标：三张并排的卡，中间一张高起（选中）
                 Gdiplus::Pen pen(ic, 1.5f);
-                gfx.DrawRectangle(&pen, 44.f, r.Y + 16, 5.5f, 9.f);
-                gfx.DrawRectangle(&pen, 51.f, r.Y + 12, 5.5f, 9.f);
-                gfx.DrawRectangle(&pen, 58.f, r.Y + 16, 5.5f, 9.f);
+                gfx.DrawRectangle(&pen, 44.f, r.Y + 15, 5.5f, 9.f);
+                gfx.DrawRectangle(&pen, 51.f, r.Y + 11, 5.5f, 9.f);
+                gfx.DrawRectangle(&pen, 58.f, r.Y + 15, 5.5f, 9.f);
             } else if (pg == PAGE_STATS) {     // 统计图标：柱状图
                 Gdiplus::Pen pen(ic, 1.6f);
                 pen.SetStartCap(Gdiplus::LineCapRound); pen.SetEndCap(Gdiplus::LineCapRound);
-                gfx.DrawLine(&pen, 45.f, r.Y + 28, 63.f, r.Y + 28);
+                gfx.DrawLine(&pen, 45.f, r.Y + 27, 63.f, r.Y + 27);
                 Gdiplus::SolidBrush b(ic);
-                gfx.FillRectangle(&b, 47.f, r.Y + 20, 3.5f, 7.f);
-                gfx.FillRectangle(&b, 52.5f, r.Y + 14, 3.5f, 13.f);
-                gfx.FillRectangle(&b, 58.f, r.Y + 17, 3.5f, 10.f);
+                gfx.FillRectangle(&b, 47.f, r.Y + 19, 3.5f, 7.f);
+                gfx.FillRectangle(&b, 52.5f, r.Y + 13, 3.5f, 13.f);
+                gfx.FillRectangle(&b, 58.f, r.Y + 16, 3.5f, 10.f);
             } else if (pg == PAGE_HISTORY) {   // 对局记录图标：时钟
                 Gdiplus::Pen pen(ic, 1.6f);
                 pen.SetStartCap(Gdiplus::LineCapRound); pen.SetEndCap(Gdiplus::LineCapRound);
-                gfx.DrawEllipse(&pen, 46.f, r.Y + 13, 16.f, 16.f);
-                gfx.DrawLine(&pen, 54.f, r.Y + 21, 54.f, r.Y + 16.5f);
-                gfx.DrawLine(&pen, 54.f, r.Y + 21, 57.5f, r.Y + 23);
+                gfx.DrawEllipse(&pen, 46.f, r.Y + 12, 16.f, 16.f);
+                gfx.DrawLine(&pen, 54.f, r.Y + 20, 54.f, r.Y + 15.5f);
+                gfx.DrawLine(&pen, 54.f, r.Y + 20, 57.5f, r.Y + 22);
+            } else if (pg == PAGE_OPPDECK) {   // 对手卡组图标：两张错开的卡，上面一张带一道斜线（对手）
+                Gdiplus::Pen pen(ic, 1.5f);
+                gfx.DrawRectangle(&pen, 43.f, cy - 7, 12.f, 14.f);
+                gfx.DrawRectangle(&pen, 50.f, cy - 5, 12.f, 14.f);
+                gfx.DrawLine(&pen, 52.f, cy + 7, 60.f, cy - 3);
             } else {   // 悬浮窗图标：两个叠放的小窗
                 Gdiplus::Pen pen(ic, 1.6f);
-                gfx.DrawRectangle(&pen, 46.f, r.Y + 13, 13.f, 10.f);
-                gfx.DrawRectangle(&pen, 50.f, r.Y + 18, 13.f, 10.f);
+                gfx.DrawRectangle(&pen, 46.f, r.Y + 12, 13.f, 10.f);
+                gfx.DrawRectangle(&pen, 50.f, r.Y + 17, 13.f, 10.f);
             }
-            text(gfx, names[pg], Gdiplus::RectF(74, r.Y, 110, 40), 14, act ? ui::NAV_ACT : ui::NAV, act);
+            text(gfx, names[pg], Gdiplus::RectF(74, r.Y, 110, NAV_ROW_H), 14, act ? ui::NAV_ACT : ui::NAV, act);
             if (!act) g_buttons.push_back({r, BTN_PAGE0 + pg});
         }
     }
@@ -338,12 +349,13 @@ static void draw(HDC hdc, RECT& rc) {
 
     // ---- 标题区 ----
     text(gfx, g_page == PAGE_OVERLAY ? L"悬浮窗" : g_page == PAGE_ARENA ? L"竞技场" : g_page == PAGE_HISTORY ? L"对局记录"
-            : g_page == PAGE_DRAFT ? L"选牌记录" : g_page == PAGE_STATS ? L"统计" : L"实时记牌",
+            : g_page == PAGE_DRAFT ? L"选牌记录" : g_page == PAGE_OPPDECK ? L"对手卡组" : g_page == PAGE_STATS ? L"统计" : L"实时记牌",
          Gdiplus::RectF(cx0, 32, 400, 40), 26, ui::TITLE, true);
     text(gfx, g_page == PAGE_OVERLAY ? L"选择在游戏画面上显示哪些悬浮窗；悬浮窗标题栏的“–”可把它最小化成小条"
             : g_page == PAGE_ARENA ? L"给竞技场卡池的卡打分，选牌时在候选卡上方显示；可保存多套评分方案"
             : g_page == PAGE_HISTORY ? L"查看以前的对局：胜负、双方卡组和每回合的记录，点卡牌看详情"
             : g_page == PAGE_DRAFT ? L"逐轮回看竞技场选牌：每轮的候选和你的选择，可导入 / 导出记录、复制构筑"
+            : g_page == PAGE_OPPDECK ? L"赛前存下对手的卡组代码并指定当前对手：对局里提示那套卡组还有哪些牌没出现"
             : g_page == PAGE_STATS ? L"各模式与套牌的胜率、卡组对阵，以及游戏里打开过的排行榜"
                                    : L"只显示游戏里本来就能看到、或本局公开过的信息",
          Gdiplus::RectF(cx0 + 2, 74, std::max(300.f, W - 222 - 420), 22), 12, ui::SUB);
@@ -388,6 +400,11 @@ static void draw(HDC hdc, RECT& rc) {
     }
     if (g_page == PAGE_DRAFT) {
         draw_draft_page(gfx, rDrList, rDrRound, rDrDeck);
+        draw_detail(gfx, W, H);
+        return;
+    }
+    if (g_page == PAGE_OPPDECK) {
+        draw_oppdeck_page(gfx, rOdList, rOdAdd, rOdDeck);
         draw_detail(gfx, W, H);
         return;
     }

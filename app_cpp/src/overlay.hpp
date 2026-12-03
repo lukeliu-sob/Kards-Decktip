@@ -46,6 +46,7 @@ static const float CHIP_H = 20, CHIP_GAP = 4;                     // 候选卡�
 static const float GRAVE_W = PANEL_W, GRAVE_MAX = 0.5f;           // 坟场（列表面板）：默认最高占画面比例
 static const float COV_W = PANEL_W, COV_HEAD = CARD_HEAD;                         // 隐蔽（信息卡）
 static const float CM_W = PANEL_W, CM_MAX = 0.3f;                                  // 反制提示（列表面板）：默认最高占画面比例
+static const float OD_W = PANEL_W, OD_MAX = 0.4f;                                  // 对手卡组（列表面板）：默认最高占画面比例
 // 竞技场选牌提示（信息卡）：本轮候选 A / B / C 各一行；默认水平居中、上沿在画面高 × DRAFT_Y（候选卡下方；游戏里的实际位置
 // 未实测，可拖动调整，位置会保存）
 // 竞技场选牌提示：每张候选卡上方一个标签，每行“方案名：分数”（每个启用的评分方案一行）。标签宽随卡宽（DRAFT_LW_MIN ~ MAX），
@@ -92,6 +93,9 @@ static OvRow ov_top_row(const KnownRow& k) {
     return r;
 }
 
+static std::vector<OvRow> ov_oppdeck_rows(const OppImportInfo& o);
+static std::wstring ov_oppdeck_right(const OppImportInfo& o);   // 对手卡组窗的行（B-089，定义在反制提示窗之后）
+static std::wstring ov_oppdeck_right(const OppImportInfo& o);   // 标题栏右侧的“剩 N～M 张”
 // 一帧悬浮窗要显示的全部内容（加锁拷出，之后绘制不再碰共享状态）
 // 局内计数块的一行：左标签、右数值；warn = 数值标红（可致命）
 struct OvCount { std::wstring label, value, note; bool strong = false, warn = false; };
@@ -116,6 +120,8 @@ struct OvData {
     std::vector<OvRow> grave_rows[2];      // 坟场窗的列表（生效中 + 各类别）
     CounterInfo cm;                        // 反制提示：对方剩余指挥点够触发的反制
     CovertInfo covert;                     // 隐蔽：对方场上隐蔽中的单位
+    OppImportInfo od;                      // 对手卡组（B-089）：赛前导入的卡组里还没公开出现过的牌
+    std::vector<OvRow> od_rows;
     std::vector<OvRow> cm_rows;
     int turn = -1;
     DraftHint draft;                       // 竞技场选牌提示（只在不在对局时采集）
@@ -172,6 +178,8 @@ static OvData ov_collect() {
         d.last[1] = last_dead_info(v, tr, v.opp);
         d.upg = upgrade_info(v, tr);
         d.covert = covert_info(v, tr);
+        d.od = opp_import_info(v, tr);
+        d.od_rows = ov_oppdeck_rows(d.od);
         d.turn = v.s.turn;
         // 坟场：生效中的持续效果在前，之后按类别分段（段内按费用从低到高），同名同来源合并计数
         for (int s = 0; s < 2; ++s) {
@@ -387,10 +395,11 @@ static void ov_row(Gdiplus::Graphics& g, const OvRow& r, float x, float y, float
 // 炸槽计数（双方失去过的指挥点槽）、场攻 / 疲劳（我方 / 对方各一个“友方 / 敌方场攻：X”+“下一次疲劳伤害：X”）是独立的小窗，可单独开关
 // 疲劳（我方 / 对方各一个“下一次疲劳伤害：X”）、起义（被消灭的波兰单位数）、步兵第七十三联队（我方 / 对方各一个，
 // 会触发的亡计）、上一个阵亡（我方 / 对方各一个）、乌拉尔类卡牌（我方场上单位的候选）也都是独立小窗；
-// 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示；坟场（我方 / 对方各一个）在对局中一直显示，可拖底边调高
+// 起义 / 七十三联队 / 上一个阵亡 / 乌拉尔工厂只在相关时显示；坟场（我方 / 对方各一个）在对局中一直显示，可拖底边调高；
+// 对手卡组（B-089）在“对手卡组”页指定了当前对手且在对局中时显示，可拖底边调高
 enum OvPanelId { OVP_HAND = 0, OVP_MY, OVP_OPP, OVP_SLOTS, OVP_ATK_MY, OVP_ATK_OPP, OVP_FAT_MY, OVP_FAT_OPP,
                  OVP_UPRISING, OVP_D73_MY, OVP_D73_OPP, OVP_LAST_MY, OVP_LAST_OPP, OVP_UPGRADE, OVP_GRAVE_MY, OVP_GRAVE_OPP,
-                 OVP_COUNTER, OVP_COVERT, OVP_DRAFT, OVP_DETAIL, OVP_COUNT };
+                 OVP_COUNTER, OVP_COVERT, OVP_DRAFT, OVP_OPPDECK, OVP_DETAIL, OVP_COUNT };
 static const int OVP_SAVED = OVP_DETAIL;      // 详情窗之前的窗保存位置；详情窗跟随点击处，不保存
 static_assert(OVP_COUNT <= BTN_OVMIN0 - BTN_OVW0 && OVP_COUNT <= BTN_OVRESET0 - BTN_OVMIN0 && OVP_COUNT <= BTN_OVCAT0 - BTN_OVRESET0,
               "overlay page button id ranges overlap: widen BTN_OVW0 / BTN_OVMIN0 / BTN_OVRESET0 / BTN_OVCAT0");
@@ -518,6 +527,7 @@ static void ov_paint_mini(Gdiplus::Graphics& g, int id, OvWin& p, float W, float
     }
     else if (id == OVP_COUNTER) { title = L"可能的反制"; right = std::to_wstring(d.cm.opts.size()) + L" 种"; }
     else if (id == OVP_COVERT) { title = L"隐蔽 · 对方"; right = std::to_wstring(d.covert.units.size()) + L" 个单位"; }
+    else if (id == OVP_OPPDECK) { title = L"对手卡组"; right = d.od.active ? ov_oppdeck_right(d.od) : L""; }
     else if (id == OVP_UPGRADE) {
         title = upgrade_title(d.upg);   // 胶囊条
         right = d.upg.secs.empty() ? L"" : std::to_wstring(d.upg.secs[0].targets.size()) + L" 个目标";
@@ -1127,6 +1137,58 @@ static void ov_paint_covert(Gdiplus::Graphics& g, OvWin& p, float W, float H, co
     for (const auto& r : ov_covert_rows(d.covert)) { ov_row(g, r, 8, y, W - 16, k); y += r.height(); }
 }
 
+// ---- 对手卡组窗（B-089）：赛前导入的对手卡组里，本局还没公开出现过的牌，每个一行（费用、卡名、推测剩余区间）；
+// 全部牌都已出现时只剩一行说明。列表可滚动，拖底边调高（同反制提示，高度存 fh）；只在指定了当前对手且在对局中时显示
+static std::wstring ov_oppdeck_right(const OppImportInfo& o) {
+    if (o.left_max <= 0) return L"都已出现";
+    return o.left_min < o.left_max ? L"剩 " + std::to_wstring(o.left_min) + L"～" + std::to_wstring(o.left_max) + L" 张"
+                                  : L"剩 " + std::to_wstring(o.left_max) + L" 张";
+}
+static std::vector<OvRow> ov_oppdeck_rows(const OppImportInfo& o) {
+    std::vector<OvRow> rows;
+    if (!o.active) return rows;
+    rows.push_back(ov_section(o.deck_name + L" · 还没出现（推测）", ov_oppdeck_right(o)));
+    for (const auto& x : o.rows) {
+        OvRow r;
+        r.card = x.name;
+        r.name = card_label(x.name, 0);
+        const std::wstring n = x.left_min < x.left_max ? std::to_wstring(x.left_min) + L"～" + std::to_wstring(x.left_max)
+                                                       : std::to_wstring(x.left_max);
+        r.right = n + L" 张";
+        rows.push_back(r);
+    }
+    if (o.rows.empty()) rows.push_back(ov_note(L"导入的牌都已出现过"));
+    rows.push_back(ov_note(L"已出现 " + std::to_wstring(o.seen) + L" / " + std::to_wstring(o.total) + L" 张 · 对方手牌 "
+                           + std::to_wstring(o.hand) + L" 张"));
+    return rows;
+}
+static float ov_oppdeck_h(const OvData& d) { return ov::HEAD_H + 4 + ov_rows_h(d.od_rows) + ov::GRIP_H + 2; }
+static void ov_paint_oppdeck(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k) {
+    using namespace ov;
+    const float cy = ov_list_begin(g, p, W, H, L"对手卡组", ov_oppdeck_right(d.od));
+    Gdiplus::RectF view(8, cy, W - 16, std::max(0.f, H - cy - GRIP_H - 2));
+    p.view = view.Height;
+    p.content = ov_rows_h(d.od_rows);
+    p.scroll = std::max(0.f, std::min(p.scroll, std::max(0.f, p.content - p.view)));
+    Gdiplus::Region saved; g.GetClip(&saved);
+    g.SetClip(view, Gdiplus::CombineModeIntersect);
+    float y = view.Y - p.scroll;
+    const float rw = view.Width - (p.content > p.view + 0.5f ? 8 : 0);
+    for (const auto& r : d.od_rows) {
+        const float h = r.height();
+        if (y + h > view.Y && y < view.Y + view.Height) {
+            ov_row(g, r, view.X, y, rw, k);
+            Gdiplus::RectF hit;
+            if (r.kind == OvRow::CARD && !r.card.empty()
+                && Gdiplus::RectF::Intersect(hit, Gdiplus::RectF(view.X, y, rw, h - ROW_GAP), view))
+                p.clicks.push_back({hit, {r.card}});
+        }
+        y += h;
+    }
+    g.SetClip(&saved, Gdiplus::CombineModeReplace);
+    ov_scrollbar(g, p, view, W);
+}
+
 // ---- 乌拉尔类卡牌窗：我方场上每个单位被指向时会随机变成的单位（候选点开看详情）。
 // measure = true 时只量内容高度，写 g_ov_upg_content
 static void ov_paint_upgrade(Gdiplus::Graphics& g, OvWin& p, float W, float H, const OvData& d, float k, bool measure) {
@@ -1480,6 +1542,20 @@ static OvLayout ov_layout(const RECT& G, float k, const OvData& d) {
         place(OVP_COVERT, p.fx < 0 ? dx : p.fx * Wd, p.fy < 0 ? next_y_opp : p.fy * Hd, w, h);
         if (p.fx < 0 && p.fy < 0) next_y_opp = (L.rc[OVP_COVERT].bottom - G.top) / k + 8;
     }
+    // 对手卡组：指定了当前对手且在对局中时显示，接在对方那一列下面；可拖底边调高（fh，同反制提示）
+    if (g_ov[OVP_OPPDECK].enabled && d.od.active) {
+        const OvWin& p = g_ov[OVP_OPPDECK];
+        const float w = p.minimized ? MINI_W : OD_W;
+        const float y = p.fy < 0 ? next_y_opp : p.fy * Hd;
+        float h = MINI_H;
+        if (!p.minimized) {
+            h = p.fh >= 0 ? p.fh * Hd : std::min(ov_oppdeck_h(d), OD_MAX * Hd);
+            h = std::max(std::min(MIN_H, Hd - y), std::min(h, Hd - y - 10));
+        }
+        const float dx = Wd - SIDE_MARGIN - SIDE_W - 12 - w;
+        place(OVP_OPPDECK, p.fx < 0 ? dx : p.fx * Wd, y, w, h);
+        if (p.fx < 0 && p.fy < 0) next_y_opp = (L.rc[OVP_OPPDECK].bottom - G.top) / k + 8;
+    }
     // 乌拉尔类卡牌：手里有时显示，默认接在我方那一列下面（我方坟场在默认位置时给它留出下面的空间）
     const OvWin& gm = g_ov[OVP_GRAVE_MY];
     const float grave_reserve = gm.enabled && d.grave[0].relevant && gm.fx < 0 && gm.fy < 0
@@ -1582,6 +1658,7 @@ static void ov_paint(int id) {
     else if (id == OVP_GRAVE_MY || id == OVP_GRAVE_OPP) ov_paint_grave(gfx, p, w / k, h / k, g_ov_data, id == OVP_GRAVE_OPP, k);
     else if (id == OVP_COUNTER) ov_paint_counter(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_COVERT) ov_paint_covert(gfx, p, w / k, h / k, g_ov_data, k);
+    else if (id == OVP_OPPDECK) ov_paint_oppdeck(gfx, p, w / k, h / k, g_ov_data, k);
     else if (id == OVP_DRAFT) ov_paint_draft(gfx, p, w / k, h / k, g_ov_data);
     else if (id == OVP_DETAIL) ov_paint_detail(gfx, p, w / k, h / k, k, false);
     else ov_paint_side(gfx, id, p, w / k, h / k, g_ov_data, k);
@@ -1620,7 +1697,7 @@ static void overlay_hide() { for (int i = 0; i < OVP_COUNT; ++i) ov_hide(i); }
 static std::wstring ov_ini() { return g_live_dir + L"\\overlay.ini"; }
 static const wchar_t* OV_KEY[OVP_COUNT] = {L"hand", L"my", L"opp", L"slots", L"atk_my", L"atk_opp", L"fat_my", L"fat_opp",
                                           L"uprising", L"d73_my", L"d73_opp", L"last_my", L"last_opp", L"upgrade",
-                                          L"grave_my", L"grave_opp", L"counter", L"covert", L"draft", L"detail"};
+                                          L"grave_my", L"grave_opp", L"counter", L"covert", L"draft", L"oppdeck", L"detail"};
 static void ov_save() {
     if (!g_ov_persist || g_live_dir.empty()) return;
     CreateDirectoryW(g_live_dir.c_str(), nullptr);

@@ -325,7 +325,7 @@ static void draw_draft_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplu
         Scroller sr(gfx, PNL_DRAFT_ROUNDS, rDeck, Gdiplus::RectF(view.X + colw + 12, view.Y, view.Width - colw - 12, view.Height));
         if (sel) {
             if (!sel->prior.empty()) {
-                int pc = 0; for (const auto& [c, k] : sel->prior) pc += k;
+                int pc = 0; for (const auto& [c, k] : sel->prior) if (!is_hq_name(c)) pc += k;
                 sr.note(L"开始记录前已选 " + std::to_wstring(pc) + L" 张（没有候选）", 26);
             }
             const float RH = 30;

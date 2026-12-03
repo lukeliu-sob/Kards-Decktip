@@ -94,6 +94,8 @@
 | 选牌 / 选牌提示 | `draft_hint` `DraftHint` `OVP_DRAFT` `ov_paint_draft` `read_draft` | |
 | 选牌界面位置 / 相机投影 | `draft_geometry` `read_pov` `project` | |
 | 选牌记录 / 选牌回放 / 逐轮回看 | `DraftRecorder` `g_draft_rec` `draft_parse` `DraftRun` `draw_draft_page` `draft_page_button` | B-077；`live/drafts/*.jsonl` |
+| 对手卡组 / 当前对手 / 导入对手卡组 | `OppDeck` `OppDeckBook` `g_opp` `oppdeck_parse` `oppdeck_add` `oppdeck_set_active` `oppdeck_poll` `draw_oppdeck_page` | B-089；`live/opp_decks.json` |
+| 对手卡组提示（还没出现的牌） | `OppImportInfo` `opp_import_info` `ov_oppdeck_rows` `OVP_OPPDECK` | B-089 |
 | 张数上限 / 稀有度 | `kRarityMaxCopies` `arena_max_copies` `arena_is_flat` | |
 
 ## 读取层、主窗口与工具

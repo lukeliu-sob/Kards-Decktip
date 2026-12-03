@@ -633,6 +633,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 - `local_stamp` 函数 — 竞技场选牌记录（B-077）：轮询线程每帧看【已过滤】的 TrackerView.s.draft（选牌界面的候选与已选，玩家画面上本来就有…
 - `is_hq_name` 函数
+- `DRAFT_DECK_CARDS` 全局 — 卡组张数（不含总部）：游戏的 TotalCardCount 把第一轮选的总部也算在内（40 = 总部 + 39 张），未读到时按 39
+- `draft_deck_total` 函数
 - `DraftPickRec` 结构体 — 一轮选牌记录（jsonl 全文）→ 结构（选牌记录页、自检、接续都用）
 - `DraftRun` 结构体
   - `DraftRun::count` 成员函数
@@ -647,6 +649,33 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `DraftRecorder::begin` 成员函数
   - `DraftRecorder::update` 成员函数
 - `g_draft_rec` 全局 — 只在轮询线程（持 g_app.mtx）里使用
+
+## app_cpp/src/opp_decks.hpp
+
+**`// ---- opp deck book`**
+
+- `OppDeck` 结构体
+- `OppDeckBook` 结构体
+- `trim` 函数
+- `g_oppdeck_persist` 全局 — false：演示 / 自检，不读写 opp_decks.json
+- `g_opp` 全局 — 界面线程写卡组
+- `oppdeck_parse` 函数 — 游戏卡组代码 → 国家与牌
+- `oppdeck_demo_code` 函数 — 演示 / 自检用的一副卡组代码（B-089 的界面预览）：从卡组代码标识表里顺次取 n 张非总部卡，每 5 张有一张是 2 张（总数按 n…
+
+**`// ---- persistence`**
+
+- `oppdeck_path` 函数
+- `oppdeck_load` 函数
+- `oppdeck_save` 函数
+
+**`// ---- 编辑（界面线程；默认名称 oppdeck_default_name 在 page_oppdeck.hpp）`**
+
+- `oppdeck_add` 函数 — 添加卡组：同一份代码已经存过时不重复添加，直接返回那一套的 id
+- `oppdeck_remove` 函数
+- `oppdeck_set_active` 函数
+- `oppdeck_all` 函数 — id 升序（拷贝，界面线程用）
+- `oppdeck_active_id` 函数
+- `oppdeck_poll` 函数 — 轮询线程（持 g_app.mtx）：对局结束（上一帧在对局、这一帧不在）后清除“当前对手”
 
 ## app_cpp/src/board_log.hpp
 
@@ -849,6 +878,12 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `GraveInfo` 结构体
 - `grave_info` 函数
 
+**`// ---- 对手卡组（B-089）：赛前导入的对手卡组里，本局还没公开出现过的牌。只看玩家自己提供的卡组和 MatchTracker 记下的`**
+
+- `OppImportRow` 结构体 — “对方公开过、来自开局套牌”的张数（PlayedGroup.from_deck），不从隐藏区读任何牌
+- `OppImportInfo` 结构体
+- `opp_import_info` 函数
+
 ## app_cpp/src/overlay.hpp
 
 **`// ---- 游戏内悬浮窗`**
@@ -881,6 +916,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `ov::GRAVE_W` 全局 — 坟场（列表面板）：默认最高占画面比例
 - `ov::COV_W` 全局 — 隐蔽（信息卡）
 - `ov::CM_W` 全局 — 反制提示（列表面板）：默认最高占画面比例
+- `ov::OD_W` 全局 — 对手卡组（列表面板）：默认最高占画面比例
 - `ov::DRAFT_ROW` 全局 — 竞技场选牌提示（信息卡）：本轮候选 A / B / C 各一行
 - 全局：`ov::DRAFT_FALLBACK_STEP`
 - `OvRow` 结构体
@@ -971,6 +1007,13 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `ov_covert_rows` 函数
 - `ov_covert_h` 函数
 - `ov_paint_covert` 函数
+
+**`// ---- 对手卡组窗（B-089）：赛前导入的对手卡组里，本局还没公开出现过的牌，每个一行（费用、卡名、推测剩余区间）；`**
+
+- `ov_oppdeck_right` 函数 — 全部牌都已出现时只剩一行说明
+- `ov_oppdeck_rows` 函数
+- `ov_oppdeck_h` 函数
+- `ov_paint_oppdeck` 函数
 
 **`// ---- 乌拉尔类卡牌窗：我方场上每个单位被指向时会随机变成的单位（候选点开看详情）。`**
 
@@ -1196,6 +1239,36 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 - `draft_page_button` 函数
 
+## app_cpp/src/page_oppdeck.hpp
+
+**`// ---- 主窗口“对手卡组”页（B-089）`**
+
+- `g_od_sel` 全局 — 选中的卡组 id
+- `g_od_edit` 全局 — 正在输入的框：0 无 / BTN_OD_NAME / BTN_OD_CODE
+- `g_od_code` 全局 — 两个输入框的内容（点进框时带进 ArEdit 风格的编辑状态）
+- `g_od_err` 全局 — 添加失败的原因（成功后清空）
+- `g_od_msg_btn` 全局 — 刚点过的按钮：按钮上显示结果 2 秒
+- 全局：`g_od_msg_ok` `g_od_msg_at`
+- `g_od_del_at` 全局 — 第一次点“删除”的时刻（3 秒内再点才删）
+- `oppdeck_default_name` 函数
+- `oppdeck_title` 函数
+- `oppdeck_cards` 函数 — 按费用、卡名
+- `oppdeck_find` 函数
+- `oppdeck_page_open` 函数 — 进入这一页：读卡组文件（演示 / 自检只标记为已读）
+- `oppdeck_end_edit` 函数
+- `oppdeck_char` 函数 — 输入：可打印字符进输入框，Ctrl+V 粘贴（只取第一行）
+- `oppdeck_add_from_fields` 函数 — 添加
+- `oppdeck_page_button` 函数 — 按钮
+- `oppdeck_key` 函数 — 按键：Enter = 添加并设为当前对手，Esc = 放弃输入
+- `od_field` 函数 — 输入框
+- `draw_oppdeck_page` 函数
+
+**`// ---- 左：卡组列表`**
+
+**`// ---- 右上：添加`**
+
+**`// ---- 右下：选中的卡组`**
+
 ## app_cpp/src/page_stats.hpp
 
 **`// ---- 主窗口“统计”页（B-069）`**
@@ -1370,6 +1443,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 竞技场选牌提示：候选按“再选它是第几张”取评分，最高分强调；不在对局时视图保留选牌信息 ----`**
 
 **`// ---- 竞技场选牌记录（B-077）：每选一张写一行（上一帧的候选 + 选了第几张），选满写最终构筑；读数短暂不全不另起一轮 ----`**
+
+**`// ---- 对手卡组（B-089）：卡组代码解析、还没出现的牌与推测区间、对局结束后清除当前对手（不读写磁盘）----`**
 
 **`// ---- 排行榜（B-076）：视图保留（公开信息）；内容变化才写一行；记录行可读回 ----`**
 

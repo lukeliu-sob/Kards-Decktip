@@ -296,7 +296,7 @@ struct DraftState {
     bool supported = false;          // 选牌界面类已加载（进过选牌界面）
     bool found = false;              // 有选牌界面实例
     int can_pick = -1;               // CanPick：1 可以选 / 0 不可选（动画中）/ -1 未读到
-    int total = -1;                  // TotalCardCount（-1 = 未读到）
+    int total = -1;                  // TotalCardCount（-1 = 未读到）；含第一轮选的总部（40 = 总部 + 39 张）
     std::vector<DraftOption> options;     // 本轮候选，按界面位置
     std::map<std::string, int> picked;    // 已选的牌：内部卡名 → 张数
     int picked_total = 0;

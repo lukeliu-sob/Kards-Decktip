@@ -396,7 +396,7 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 
 | `type` | 字段 |
 | --- | --- |
-| `draft_header` | `schema`（1）、`start`（本地时间 ISO）、`start_unix_ms`、`total`（卡组张数，`TotalCardCount`，不含总部）、`app`（记牌器版本） |
+| `draft_header` | `schema`（1）、`start`（本地时间 ISO）、`start_unix_ms`、`total`（卡组张数，不含总部，39；游戏的 `TotalCardCount` 是 40，含第一轮选的总部。V2.23 写的记录这里是 40，读回按 39）、`app`（记牌器版本） |
 | `prior` | 开始记录时已选的牌：`cards: [{card, count}]`（记牌器选到一半才打开时；这些轮没有候选） |
 | `pick` | 一轮：`t`（距开始秒数）、`round`（从 1 起，第 1 轮是选总部）、`options: [{card, copies}]`（这一轮的候选，按界面从左到右；没读到时为空）、`choice`（选了第几个，0 起；-1 = 没记下候选）、`card` / `copies`（选到的牌与张数） |
 | `deck` | 选满后一次：`hq`、`count`、`cards: [{card, count}]`（最终构筑，不含总部） |
@@ -405,6 +405,17 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 候选取“已选的牌变化前一帧”读全了卡名的那份（选中的那一帧游戏已换成下一轮候选），找不到选中的牌时再看本帧。
 一轮的识别：已选的牌只增不减；连续 `NEW_RUN_FRAMES` 帧（约 1 秒）读到的已选牌不包含已记下的才另起一个文件。
 
+
+## 对手卡组 `live/opp_decks.json`（B-089）
+
+“对手卡组”页存下的对手卡组（`OppDeckBook` / `g_opp`），有变化时整份重写（先写 `.tmp` 再替换）：
+
+```json
+{"schema": 1, "active": 2, "decks": [{"id": 1, "name": "八强赛 · 对手 A", "code": "%%43|…", "added": "1796181816648"}]}
+```
+
+- `decks[]`：`id`（递增）、`name`（可空，界面按国家和张数显示）、`code`（游戏卡组代码，`deck_code_cards` 只取主卡组；牌在读取时由 `import_ids.json` 还原，认不出的不计）、`added`（添加时刻，unix 毫秒，写成字符串）。
+- `active`：当前对手的 `id`（0 = 没有）。对局结束（上一帧在对局、这一帧不在）后轮询线程清掉并重写文件。
 
 ## 卡组本 `live/decks.json`（B-078）
 

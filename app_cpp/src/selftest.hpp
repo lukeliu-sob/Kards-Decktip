@@ -2958,8 +2958,8 @@ static int run_filter_selftest() {
               "draft record: a round whose options were not seen still records the pick");
         const DraftRun full = demo_draft_run(60);
         int n = 0; for (const auto& c : draft_deck_upto(full, (int)full.picks.size() - 1)) n += c.count;
-        check(full.finished && full.count() >= 40 && n == full.count() && !full.hq.empty(),
-              "draft record: a deck line once 40 cards are picked; the final build excludes the HQ");
+        check(full.finished && full.count() >= DRAFT_DECK_CARDS && n == full.count() && !full.hq.empty(),
+              "draft record: a deck line once 39 non-HQ cards are picked; the final build excludes the HQ");
         std::string mk, ak; draft_nations(full, mk, ak);
         check(mk == "soviet" || mk == "usa" || mk == "germany", "draft record: main nation from the HQ");
         // 防抖：一帧读到空的已选不另起一轮；连续几帧不包含已记下的牌才换一轮（新文件 = 新 header）
@@ -2977,9 +2977,65 @@ static int run_filter_selftest() {
         for (int k = 0; k < DraftRecorder::NEW_RUN_FRAMES; ++k) rec.update(dv);
         headers = 0; for (const auto& l : l3) headers += l.find("draft_header") != std::string::npos;
         check(headers == 2, "draft record: picks gone for several frames -> a new run");
+        // B-088：游戏的总数含总部（40），记录里的张数不含总部（39）；旧记录（header 写 40）读回也按 39
+        {
+            std::vector<std::string> l4; DraftRecorder r4; r4.capture = &l4;
+            TrackerView v4; v4.s.draft.supported = v4.s.draft.found = v4.s.draft.picked_supported = true; v4.s.draft.total = 40;
+            v4.s.draft.picked = {{"card_location_stalingrad", 1}}; r4.update(v4);
+            std::string h4; for (const auto& l : l4) h4 += l + "\n";
+            const DraftRun p4 = draft_parse(h4);
+            check(p4.total == 39, "draft record: deck size excludes the HQ (game total 40 -> 39)");
+            std::string old = "{\"type\":\"draft_header\",\"schema\":1,\"start\":\"2026-12-02T11:23:36\",\"total\":40,\"app\":\"V2.23\"}\n";
+            check(draft_parse(old).total == 39, "draft record: older files with the HQ counted in the header total read back as 39");
+        }
         TrackerView inm = dv; inm.in_match = true; const size_t before = l3.size();
         inm.s.draft.picked = {{"card_location_berlin", 1}}; rec.update(inm);
         check(l3.size() == before, "draft record: nothing recorded while in a match");
+    }
+    // ---- 对手卡组（B-089）：卡组代码解析、还没出现的牌与推测区间、对局结束后清除当前对手（不读写磁盘）----
+    {
+        const bool persist = g_oppdeck_persist; g_oppdeck_persist = false;
+        std::string mk, ak; std::map<std::string, int> cards; int unk = 0; std::wstring err;
+        check(!oppdeck_parse("", mk, ak, cards, unk, err) && !err.empty() && !oppdeck_parse("abc", mk, ak, cards, unk, err)
+              && !oppdeck_parse("%%43|", mk, ak, cards, unk, err), "opp deck: rejects an empty / malformed code");
+        const std::string cr = std::string(1, (char)13) + (char)10;
+        const std::string code0 = oppdeck_demo_code("%%43|", 39);
+        check(oppdeck_parse("  " + code0 + cr, mk, ak, cards, unk, err) && mk == kNationKeys[4] && ak == kNationKeys[3],
+              "opp deck: nations from the code header, surrounding whitespace and line breaks ignored");
+        const std::string code = oppdeck_demo_code("%%45|", 39);
+        check(oppdeck_parse(code, mk, ak, cards, unk, err) && unk == 0, "opp deck: demo code parses with every card recognised");
+        int total = 0; for (const auto& [c, n] : cards) total += n;
+        check(total == 39, "opp deck: demo code has 39 cards");
+        { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.decks.clear(); g_opp.active = 0; g_opp.next_id = 1; g_opp.in_match = false; g_opp.loaded = true; }
+        const int id = oppdeck_add("  决赛 · 对手 X  ", code, err);
+        check(id == 1 && oppdeck_add("", code, err) == 1 && oppdeck_active_id() == 0, "opp deck: adding the same code twice keeps one entry; not active unless set");
+        TrackerView ov; ov.in_match = true; ov.mine = 0; ov.opp = 1; ov.opp_hand_count = 3;
+        check(!opp_import_info(ov, g_app.tracker).active, "opp deck: nothing to show without a current opponent");
+        oppdeck_set_active(id);
+        const OppImportInfo full = opp_import_info(ov, g_app.tracker);
+        check(full.active && full.total == 39 && full.seen == 0 && full.left_max == 39 && full.left_min == 36 && full.rows.size() == (size_t)full.rows.size()
+              && full.rows.size() == cards.size(), "opp deck: nothing seen yet -> max 39, min 39 minus the 3 opp hand cards");
+        const std::string seen_card = cards.begin()->first;
+        {
+            std::lock_guard<std::mutex> lk(g_app.mtx);
+            MatchTracker& mt = const_cast<MatchTracker&>(g_app.tracker);
+            const uint64_t key = mt.key; mt.reset(key);
+            mt.opp_groups.push_back(PlayedGroup{}); mt.opp_groups.back().name = seen_card; mt.opp_groups.back().from_deck = 1;
+            const OppImportInfo part = opp_import_info(ov, mt);
+            const OppImportRow* row = nullptr; for (const auto& r : part.rows) if (r.name == seen_card) row = &r;
+            check(part.seen == 1 && part.left_max == 38 && part.left_min == 35 && (cards.begin()->second == 1 ? !row : row && row->left_max == cards.begin()->second - 1),
+                  "opp deck: a copy the opponent has shown is subtracted from that card");
+            mt.reset(key);
+        }
+        TrackerView nomatch = ov; nomatch.in_match = false;
+        check(!opp_import_info(nomatch, g_app.tracker).active, "opp deck: not in a match -> hidden");
+        oppdeck_poll(ov); oppdeck_poll(nomatch);
+        check(oppdeck_active_id() == 0, "opp deck: the current opponent is cleared when the match ends");
+        check(oppdeck_all().size() == 1, "opp deck: stored decks are kept after the match");
+        oppdeck_remove(id);
+        oppdeck_remove(99);
+        check(oppdeck_all().empty(), "opp deck: removing an entry");
+        g_oppdeck_persist = persist;
     }
     // ---- 排行榜（B-076）：视图保留（公开信息）；内容变化才写一行；记录行可读回 ----
     {

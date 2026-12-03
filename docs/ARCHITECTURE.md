@@ -57,6 +57,7 @@ app_cpp/
 | 7 | `demo.hpp` | `fill_demo`（`--demo` 合成数据） |
 | 8 | `arena.hpp` | `// ---- arena ratings`：竞技场评分、选牌提示、评分方案 |
 | 9 | `draft_record.hpp` | `// ---- draft recorder`：竞技场选牌记录 `DraftRecorder` / `g_draft_rec`、记录解析 `draft_parse`（B-077） |
+| 10 | `opp_decks.hpp` | `// ---- opp deck book`：对手卡组 `OppDeck` / `OppDeckBook` / `g_opp`、卡组代码解析 `oppdeck_parse`、`live/opp_decks.json` 读写、对局结束清除 `oppdeck_poll`（B-089） |
 | 10 | `board_log.hpp` | `// ---- leaderboard log`：排行榜记录 `LeaderLog` / `g_lb_log`、记录行解析 `board_parse_line`（B-076） |
 | 11 | `poll.hpp` | `// ---- poll thread`：`poll_loop` |
 | 12 | `ui_base.hpp` | `// ---- rendering`、`// ---- UI 风格`、`// ---- 面板滚动`：绘图原语、卡牌详情层 |
@@ -67,6 +68,7 @@ app_cpp/
 | 17 | `page_arena.hpp` | `// ---- 主窗口“竞技场”页`；末尾 `// ---- 主窗口命中测试`（`button_at` / `logical`） |
 | 18 | `page_history.hpp` | `// ---- 对局记录页（B-039）`（含战报 `hist_report`，B-038） |
 | 19 | `page_draft.hpp` | `// ---- 主窗口“选牌记录”页（B-077）` |
+| 20 | `page_oppdeck.hpp` | `// ---- 主窗口“对手卡组”页（B-089）` |
 | 20 | `page_stats.hpp` | `// ---- 主窗口“统计”页（B-069）`（含排行榜，B-076） |
 | 21 | `wndproc.hpp` | `// ---- wndproc` |
 | 22 | `selftest.hpp` | `// ---- filter selftest`：`run_filter_selftest` |
@@ -151,6 +153,9 @@ app_cpp/
 | `// ---- 对局记录页（B-039）` | `HistCard` / `HistEvent`（`HistKind` HE_*）/ `HistMatch`, `hist_parse`（一局 jsonl → 列表信息、双方卡组（有 `opp_deck` 时对方为完整卡组，`opp_full`）、按回合的事件；对方的牌不用之后公开的卡名回填；
 动作按序号只整理一次（第一次出现的位置、最后一版内容 `act_final`）；开发 / 预报选项行 `HE_CHOICE`（`pending` 取 `SelectCardToDrawPending`）、
 洗入 / 加入行 `HE_EFFECT`（`add_fx` 合并相邻同来源同去处）），模式筛选 `kHistModes` / `hist_mode_zh` / `g_hist_mode` / `hist_shown` / `hist_fix_sel`（按钮 `BTN_HI_MODE0`）, `hist_round`（游戏回合 → 完整回合）, `deck_code` / `copy_to_clipboard`（“复制代码”按钮 `BTN_HI_COPY_MY` / `BTN_HI_COPY_OPP`）, `g_hist` / `g_hist_sel` / `g_hist_scan_on`, `hist_scan`（按文件大小 / 修改时间增量重读，最多每 3 秒一次）, `hist_badge` / `hist_deck_col`, `draw_history_page`, `history_page_button`（`BTN_HI_ROW0` / `BTN_HI_REFRESH` / `BTN_HI_OPEN_DIR`） | 对局记录页：读 `live/matches/*.jsonl`；仅 UI 线程。位置在 `wndproc` 之前 |
+| `// ---- opp deck book` | `OppDeck` / `OppDeckBook` / `g_opp`（`mtx`；界面线程写卡组，轮询线程只改 `active` / `in_match`）, `oppdeck_parse`（卡组代码 → 国家 + 牌）, `oppdeck_load` / `oppdeck_save` / `oppdeck_add` / `oppdeck_remove` / `oppdeck_set_active` / `oppdeck_all`, `oppdeck_poll`（对局结束清除当前对手）, `oppdeck_demo_code` | 对手卡组（B-089）：`live/opp_decks.json` |
+| `// ---- 对手卡组（B-089）` | `OppImportInfo` / `OppImportRow`, `opp_import_info`（导入张数 − 已公开的开局套牌张数 = 最多，再减对方手牌数 = 最少） | 对手卡组悬浮窗的数据汇总（`counters.hpp`） |
+| `// ---- 主窗口“对手卡组”页（B-089）` | `g_od_sel` / `g_od_edit` / `g_od_name` / `g_od_code` / `g_od_err`, `oppdeck_page_open`, `oppdeck_char` / `oppdeck_key`, `oppdeck_page_button`（`BTN_OD_*`）, `od_field`, `draw_oppdeck_page` | 对手卡组页：列表 / 添加 / 选中卡组；仅 UI 线程 |
 | `// ---- 主窗口“选牌记录”页（B-077）` | `g_drafts` / `g_draft_sel` / `g_draft_round`, `draft_scan`, `draft_nations` / `draft_deck_upto` / `draft_deck_code`, `draft_option_rating`, `draft_import` / `draft_file_dialog`, 演示 `demo_draft_lines` / `demo_draft_run`, `draw_draft_page`, `draft_page_button`（`BTN_DR_*`） | 选牌记录页：读 `live/drafts/*.jsonl`；仅 UI 线程 |
 | `// ---- 主窗口“统计”页（B-069）` | `StatRow`, 汇总 `stats_by_mode` / `stats_by_deck` / `stats_matchups`（模式筛选 `g_st_mode` / `st_in_mode`）, 排行榜 `BoardSnap` / `BoardFile` / `g_boards` / `board_scan` / `board_snapshots` / `board_trend`, `rank_history`, `st_row`, `draw_stats_page`, `stats_page_button`（`BTN_ST_*`） | 统计页：对局记录（`g_hist`）+ 排行榜记录；仅 UI 线程 |
 | `// ---- 主窗口“竞技场”页` | `ArEdit` / `g_ar_edit`（自绘输入框的焦点与内容）, `g_ar_sel`, 筛选 `g_ar_nation` / `g_ar_rarity` / `g_ar_rated` / `g_ar_search`, `g_ar_list`, `ar_cards`, `ar_field` / `ar_chip`, `draw_arena_page`, `ar_commit` / `ar_begin` / `ar_step`, `arena_char`（`WM_CHAR`）/ `arena_key`（`WM_KEYDOWN`）/ `arena_page_button` | 竞技场页：卡池列表、评分编辑、导入 / 导出 |
@@ -183,7 +188,7 @@ app_cpp/
   用 `Scroller` 包一段内容（每帧开头清掉所有面板的 `frame` / `track`，只有本帧画出的面板接滚轮）。详情层 `draw_detail` 读 `g_detail` 栈顶。
   侧栏页面 `g_page`：`PAGE_LIVE` / `PAGE_OVERLAY`（`draw_overlay_page`）/ `PAGE_ARENA`（`draw_arena_page`）/ `PAGE_DRAFT`（`draw_draft_page`，面板 `PNL_DRAFT` /
   `PNL_DRAFT_DECK` / `PNL_DRAFT_ROUNDS`）/ `PAGE_HISTORY`（`draw_history_page`，面板 `PNL_HIST` / `PNL_HIST_DECK` / `PNL_HIST_LOG`）/
-  `PAGE_STATS`（`draw_stats_page`，面板 `PNL_ST_MODE` / `PNL_ST_DECK` / `PNL_ST_VS` / `PNL_ST_BOARD`）。侧栏六页间距 `NAV_STEP` = 44（最小窗口高 680 时不压到状态卡）；
+  `PAGE_OPPDECK`（`draw_oppdeck_page`，面板 `PNL_OD_LIST` / `PNL_OD_DECK`）/ `PAGE_STATS`（`draw_stats_page`，面板 `PNL_ST_MODE` / `PNL_ST_DECK` / `PNL_ST_VS` / `PNL_ST_BOARD`）。侧栏七页间距 `NAV_STEP` = 40、行高 `NAV_ROW_H` = 38（最小窗口高 704 时不压到状态卡）；
   后面文件里的页面绘制函数在 `ui_base.hpp` 里前置声明。加页面：`AppPage` 加一项 → `main_view.hpp` 的布局矩形、背景缓存里的 `panel_chrome`、
   侧栏名字与图标、标题 / 副标题、分派 → `wndproc` 的按钮分派（与切页时的刷新）→ `--render-png` 参数。
   竞技场页的输入框是自绘的：点击时 `ar_begin` 设焦点，`WM_CHAR` → `arena_char`，Enter / Tab / Esc → `arena_key`，
@@ -217,7 +222,8 @@ app_cpp/
   | `OVP_GRAVE_MY/OPP` 坟场 | `grave_info`；跨帧位置记录在 `MatchTracker::track_grave` | 可拖底边调高（`fh`） |
   | `OVP_COVERT` 隐蔽 · 对方 | `covert_info`：对方场上隐蔽中的单位（`MatchTracker::covert`），阵线第几个、已结束的对方回合数 | 相关时才显示；不显示卡名 |
   | `OVP_COUNTER` 反制提示 | `counter_info`：我方回合、对方剩余指挥点够触发的反制；减费按 `opp_hand_mods` / `opp_deck_mods`；本回合按操作排除见 `MatchTracker::track_counter_turn` / `kCmRules` | 实验性，次级开关 `g_cm_exclude` |
-  | `OVP_DRAFT` 竞技场选牌提示 | `draft_hint`：每张候选卡上方一个标签，每行“方案名：分数”；位置来自读取层的相机投影（`DraftOption.cx/cy/w/h`）；选总部那一轮给国家评分 | 只在不在对局、读到选牌界面（`Snapshot.draft`）时显示 |
+  | `OVP_OPPDECK` 对手卡组 | `opp_import_info` → `ov_oppdeck_rows`；列表面板，可拖底边调高（`fh`），最高 `OD_MAX` | 相关时才显示：在“对手卡组”页指定了当前对手且在对局中；默认接在对方那一列隐蔽窗下面 |
+| `OVP_DRAFT` 竞技场选牌提示 | `draft_hint`：每张候选卡上方一个标签，每行“方案名：分数”；位置来自读取层的相机投影（`DraftOption.cx/cy/w/h`）；选总部那一轮给国家评分 | 只在不在对局、读到选牌界面（`Snapshot.draft`）时显示 |
 
   **新增悬浮窗**（约束见 CLAUDE.md“计数器 / 悬浮窗解耦”）：加 `OVP_*` → `OV_KEY`、窗口标题、设置页 `items`、某个 `kOvCats` 分类，
   按钮在 `overlay_page_button` 处理；样式从 `ov_counter` / `ov_card_begin` / `ov_list_begin` 三选一；数据汇总函数单独写；

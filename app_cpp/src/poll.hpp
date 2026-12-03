@@ -74,6 +74,7 @@ static void poll_loop() {
                 if (!g_app.view.s.decks.empty()) { deck_book_load(); g_decks.merge(g_app.view.s.decks); deck_book_save(); }
                 g_rec.update(g_app.view, g_app.tracker);
                 g_draft_rec.update(g_app.view);
+                oppdeck_poll(g_app.view);
                 g_lb_log.update(g_app.view);
                 g_app.status = std::wstring(L"已连接 · ") + widen(s.client) + L" 客户端";
                 g_app.status_kind = 1;

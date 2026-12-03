@@ -14,6 +14,9 @@ static void local_stamp(char (&stamp)[32], char (&iso)[32]) {
     snprintf(iso, sizeof iso, "%04d-%02d-%02dT%02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 }
 static bool is_hq_name(const std::string& n) { return n.rfind("card_location_", 0) == 0; }
+// 卡组张数（不含总部）：游戏的 TotalCardCount 把第一轮选的总部也算在内（40 = 总部 + 39 张），未读到时按 39
+static constexpr int DRAFT_DECK_CARDS = 39;
+static int draft_deck_total(int game_total) { return game_total > 0 ? game_total - 1 : DRAFT_DECK_CARDS; }
 
 // 一轮选牌记录（jsonl 全文）→ 结构（选牌记录页、自检、接续都用）
 struct DraftPickRec {
@@ -29,7 +32,7 @@ struct DraftRun {
     FILETIME mtime{};
     int schema = 0;
     std::string start;                   // 本地时间 ISO
-    int total = 40;                      // 卡组张数（不含总部）
+    int total = DRAFT_DECK_CARDS;       // 卡组张数（不含总部）
     std::map<std::string, int> prior;    // 开始记录前已选的牌
     std::vector<DraftPickRec> picks;
     std::map<std::string, int> deck;     // 已选的牌（prior + picks；有 deck 行时以它为准）
@@ -59,7 +62,8 @@ static DraftRun draft_parse(const std::string& content) {
         const std::string t = str(o, "type");
         if (t == "draft_header") {
             r.schema = (int)num(o, "schema", 1); r.start = str(o, "start");
-            r.total = std::max(1, (int)num(o, "total", 40));
+            r.total = std::max(1, (int)num(o, "total", DRAFT_DECK_CARDS));
+            if (r.total > DRAFT_DECK_CARDS) r.total = draft_deck_total(r.total);   // V2.23 起的旧记录把含总部的 40 写了进来
         } else if (t == "prior") {
             cards(o, r.prior);
             for (const auto& [c, k] : r.prior) acc[c] += k;
@@ -141,7 +145,7 @@ struct DraftRecorder {
     }
     void begin(const DraftState& d) {
         active = true; finished = false; picks_.clear(); rounds_ = 0; path_.clear(); last_opts_.clear();
-        total_ = d.total > 0 ? d.total : 40;
+        total_ = draft_deck_total(d.total);
         if (try_resume(d.picked)) return;
         start_ms_ = unix_ms();
         char stamp[32], iso[32]; local_stamp(stamp, iso);
@@ -166,7 +170,7 @@ struct DraftRecorder {
         }
         mismatch_ = 0;
         if (!active) begin(d);
-        if (d.total > 0) total_ = d.total;
+        if (d.total > 0) total_ = draft_deck_total(d.total);
         // 新选到的牌（按张数差）：每张写一行；候选取上一帧的（选中那一帧候选可能已换成下一轮），找不到再看本帧
         for (const auto& [c, k] : d.picked) {
             const int had = picks_.count(c) ? picks_[c] : 0;

@@ -72,10 +72,13 @@ enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BT
                 BTN_DR_EXPORT, BTN_DR_COPY,
                 // 统计页（B-069）：模式行 BTN_ST_MODE0（0 = 全部，k = g_st_modes[k - 1]）/ 对阵分组 / 排行榜页签 BTN_ST_BOARD0 + 序号
                 BTN_ST_MODE0 = 3100, BTN_ST_VS_MAIN = 3200, BTN_ST_VS_PAIR, BTN_ST_OPEN_DIR, BTN_ST_BOARD0 = 3210,
+                // 对手卡组页（B-089）：名称 / 卡组代码输入框、添加、设为当前对手 / 取消、复制代码、删除；列表行 BTN_OD_ROW0 + 序号
+                BTN_OD_NAME = 3300, BTN_OD_CODE, BTN_OD_ADD, BTN_OD_USE_ADD /* 添加并设为当前对手 */, BTN_OD_USE, BTN_OD_COPY, BTN_OD_DEL,
+                BTN_OD_ROW0 = 50000,
                 BTN_DR_ROW0 = 30000, BTN_DR_RD0 = 40000 };
 // 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）/ 竞技场（卡池评分）/ 选牌记录（竞技场逐轮回看）/
-// 对局记录（历史对局）/ 统计（胜率、对阵、排行榜）
-enum AppPage { PAGE_LIVE = 0, PAGE_OVERLAY, PAGE_ARENA, PAGE_DRAFT, PAGE_HISTORY, PAGE_STATS, PAGE_COUNT };
+// 对局记录（历史对局）/ 对手卡组（赛前导入对手的卡组代码，B-089）/ 统计（胜率、对阵、排行榜）
+enum AppPage { PAGE_LIVE = 0, PAGE_OVERLAY, PAGE_ARENA, PAGE_DRAFT, PAGE_HISTORY, PAGE_OPPDECK, PAGE_STATS, PAGE_COUNT };
 static int g_page = PAGE_LIVE;
 // 悬浮窗设置页（定义在悬浮窗代码之后）：总开关一栏 + 各窗一栏
 static void draw_overlay_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMaster, Gdiplus::RectF rWins);
@@ -85,6 +88,8 @@ static void draw_arena_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplu
 static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplus::RectF rDeck, Gdiplus::RectF rLog);
 // 选牌记录页（B-077，定义在对局记录页之后）：记录列表 / 逐轮回看 / 卡组与每轮选择
 static void draw_draft_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplus::RectF rRound, Gdiplus::RectF rDeck);
+// 对手卡组页（B-089，定义在对局记录页之后）：卡组列表 / 导入 / 选中卡组的牌
+static void draw_oppdeck_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdiplus::RectF rAdd, Gdiplus::RectF rDeck);
 // 统计页（B-069，定义在选牌记录页之后）：各模式 / 套牌 / 对阵 / 排行榜
 static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplus::RectF rDeck, Gdiplus::RectF rVs, Gdiplus::RectF rBoard);
 struct UiButton { Gdiplus::RectF rc; int id; };
@@ -367,6 +372,7 @@ static void add_button(Gdiplus::Graphics& g, Gdiplus::RectF r, const std::wstrin
 // 每个面板的内容区都可滚动：滚轮（悬停在面板上）或拖动右侧滚动条。逻辑坐标；仅 UI 线程读写。
 enum PanelId { PNL_MY_DECK = 0, PNL_OPP_DECK, PNL_HINTS, PNL_PLAYED, PNL_DETAIL, PNL_ARENA, PNL_ARENA_EDIT, PNL_OVERLAY,
                PNL_HIST, PNL_HIST_DECK, PNL_HIST_LOG, PNL_DRAFT, PNL_DRAFT_DECK, PNL_DRAFT_ROUNDS,
+               PNL_OD_LIST, PNL_OD_DECK,
                PNL_ST_MODE, PNL_ST_DECK, PNL_ST_VS, PNL_ST_BOARD, PNL_COUNT };
 // 点击卡牌 → 详情层。g_clicks 每帧重建（逻辑坐标）；详情层打开时只登记详情层内的点击
 struct ClickInfo { Gdiplus::RectF rc; std::string card; };
