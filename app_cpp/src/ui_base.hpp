@@ -82,9 +82,12 @@ enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BT
                 BTN_DR_EXPORT, BTN_DR_COPY,
                 // 统计页（B-069）：模式行 BTN_ST_MODE0（0 = 全部，k = g_st_modes[k - 1]）/ 对阵分组 / 排行榜页签 BTN_ST_BOARD0 + 序号
                 BTN_ST_MODE0 = 3100, BTN_ST_VS_MAIN = 3200, BTN_ST_VS_PAIR, BTN_ST_OPEN_DIR, BTN_ST_BOARD0 = 3210,
-                // 对手卡组页（B-089）：名称 / 卡组代码输入框、添加、设为当前对手 / 取消、复制代码、删除；列表行 BTN_OD_ROW0 + 序号
-                BTN_OD_NAME = 3300, BTN_OD_CODE, BTN_OD_ADD, BTN_OD_USE_ADD /* 添加并设为当前对手 */, BTN_OD_USE, BTN_OD_COPY, BTN_OD_DEL,
-                BTN_OD_ROW0 = 50000,
+                // 对手卡组页（B-089 / B-090）：名称 / 卡组代码输入框、添加、添加并加入备选、添加为变种、加入 / 移出备选、复制代码、删除、
+                // 保留备选开关、清空备选、删除当前变种；变种标签 BTN_OD_VAR0 + 下标；列表行 BTN_OD_ROW0 + id，行内备选切换 BTN_OD_TOGGLE0 + id
+                BTN_OD_NAME = 3300, BTN_OD_CODE, BTN_OD_ADD, BTN_OD_USE_ADD /* 添加并加入备选 */, BTN_OD_ADD_VAR /* 添加为当前卡组变种 */,
+                BTN_OD_USE, BTN_OD_COPY, BTN_OD_DEL, BTN_OD_KEEP /* 对局后保留备选 */, BTN_OD_CLEAR /* 清空备选 */, BTN_OD_VAR_DEL /* 删除变种 */,
+                BTN_OD_VAR0 = 3320,
+                BTN_OD_ROW0 = 50000, BTN_OD_TOGGLE0 = 160000,
                 BTN_DR_ROW0 = 30000, BTN_DR_RD0 = 40000 };
 // 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）/ 竞技场（卡池评分）/ 选牌记录（竞技场逐轮回看）/
 // 对局记录（历史对局）/ 对手卡组（赛前导入对手的卡组代码，B-089）/ 统计（胜率、对阵、排行榜）
@@ -634,4 +637,29 @@ static std::wstring stats_text(int atk, int def) {
     return atk >= 0 && def > 0 ? L"身材 " + std::to_wstring(atk) + L"/" + std::to_wstring(def) : L"";
 }
 static std::wstring join_sub(const std::wstring& a, const std::wstring& b) { return a.empty() ? b : b.empty() ? a : a + L" · " + b; }
+// 明牌的卡面数值与卡面（详情数据）不同时注明（B-095）：“花费 2（卡面 4）”“攻 5 / 防 3（卡面 4 / 2）”，用 · 连接；
+// 相同、或数值未知（-1）时对应部分为空
+static std::wstring face_note(const std::string& name, int cost, int atk, int def) {
+    const CardDetail* d = detail_of(name);
+    if (!d) return L"";
+    std::wstring s;
+    if (cost >= 0 && d->cost >= 0 && cost != d->cost)
+        s += L"花费 " + std::to_wstring(cost) + L"（卡面 " + std::to_wstring(d->cost) + L"）";
+    if (atk >= 0 && def > 0 && d->atk >= 0 && d->def >= 0 && (atk != d->atk || def != d->def))
+        s = join_sub(s, L"攻 " + std::to_wstring(atk) + L" / 防 " + std::to_wstring(def)
+                         + L"（卡面 " + std::to_wstring(d->atk) + L" / " + std::to_wstring(d->def) + L"）");
+    return s;
+}
+// 牌库 / 衍生提示的花费与身材说明：身材变化时用 face_note 对比卡面，未变化但仍带出（如 1/1 流星）时用 stats_text，不重复拼接
+static std::wstring deck_vals_text(const std::string& name, int cost, int atk, int def) {
+    const std::wstring fn_st = face_note(name, -1, atk, def);
+    return join_sub(face_note(name, cost, -1, -1), !fn_st.empty() ? fn_st : stats_text(atk, def));
+}
+// 可能改了这张明牌的费用、但不确定的来源：“可能被 X、Y 改费”；没有时为空
+static std::wstring maybe_cost_text(const std::vector<std::string>& srcs) {
+    if (srcs.empty()) return L"";
+    std::wstring by;
+    for (const auto& b : srcs) by += (by.empty() ? L"" : L"、") + card_label(b, 0);
+    return L"可能被 " + by + L" 改费";
+}
 

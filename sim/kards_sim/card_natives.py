@@ -548,18 +548,7 @@ def _dt_row(vm, o, p):
 
 
 # ---------------------------------------------------------------- 枚举名（GetEnumeratorUserFriendlyName；子动作里的 "side": "left" 就靠它）
-# 值来自 --diag-enums（docs/MAINTENANCE.md 第 3 节）。TODO：改成由 --dump-sim-data 导出全部枚举
-ENUM_NAMES = {
-    "ESideEnum": ["NotAvailable", "left", "right"],
-    "ECardLocationEnum": ["NotAvailable", "Deck_Left", "Deck_Right", "Hand_Left", "Hand_Right", "Board_HQLeft", "Board_HQRight",
-                          "Board_Frontline", "Discard", "Deck"],
-    "ETypeEnum": ["NotAvailable", "location", "order", "tank", "fighter", "bomber", "infantry", "artillery", "antiair", "antitank",
-                  "tankdestroyer", "gotcha", "wildcard"],
-    "EFactionEnum": ["NotAvailable", "Germany", "Britain", "Japan", "Soviet", "USA", "France", "Italy", "Poland", "Finland", "Anzac",
-                     "Allies", "Neutral"],
-}
-
-
+# 全部枚举由 --dump-sim-data 导出到 sim_data.json["enums"]（Program.enums）
 def _enum_of(e):
     s = getattr(e, "sym", None) or ""
     return s.rsplit(".", 1)[-1]
@@ -568,12 +557,13 @@ def _enum_of(e):
 @N.reg("KismetNodeHelperLibrary.GetEnumeratorUserFriendlyName", "KismetNodeHelperLibrary.GetEnumeratorName")
 def _enum_name(vm, o, p):
     a = _args(p)
-    names = vm.prog.enums.get(_enum_of(a[0])) or dict(enumerate(ENUM_NAMES.get(_enum_of(a[0]), [])))
+    enum_name = _enum_of(a[0])
+    names = vm.prog.enums.get(enum_name)
     i = a[1] if len(a) > 1 else 0
-    v = names.get(i, "") if names else ""
-    if v == "" and names is None:
-        vm.missing["enum:" + _enum_of(a[0])] = vm.missing.get("enum:" + _enum_of(a[0]), 0) + 1
-    return _ret(p, v)
+    if names is None:
+        vm.missing["enum:" + enum_name] = vm.missing.get("enum:" + enum_name, 0) + 1
+        return _ret(p, "")
+    return _ret(p, names.get(i, ""))
 
 
 @N.reg("KismetMathLibrary.BooleanNOR")

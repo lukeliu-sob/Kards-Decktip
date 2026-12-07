@@ -72,6 +72,14 @@ class VMTest(unittest.TestCase):
         self.assertEqual((c.props["Name"], c.props["attack"], c.props["defense"], c.props["kredits"]),
                          ("card_unit_routed_troops", 1, 1, 1))
 
+    def test_enum_names_from_sim_data(self):
+        from kards_sim.card_natives import _enum_name
+        from kards_sim.vm import ObjRef
+        self.assertEqual(_enum_name(self.vm, None, {"Enum": ObjRef("/Script/Kards.ESideEnum"), "EnumeratorValue": 1, "ReturnValue": ""}), "left")
+        self.assertEqual(_enum_name(self.vm, None, {"Enum": ObjRef("/Script/Kards.EFactionEnum"), "EnumeratorValue": 4, "ReturnValue": ""}), "Soviet")
+        self.assertEqual(_enum_name(self.vm, None, {"Enum": ObjRef("/Script/Kards.ENoSuchEnum"), "EnumeratorValue": 0, "ReturnValue": ""}), "")
+        self.assertEqual(self.vm.missing.get("enum:ENoSuchEnum"), 1)
+
 
     def test_card_natives(self):
         vm = self.vm

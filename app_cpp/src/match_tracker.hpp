@@ -37,8 +37,10 @@ struct PlayedGroup {
 enum KnownSection { KNOWN_OPP_DECK = 0, KNOWN_OPP_HAND = 1, KNOWN_MY_DECK = 2 };
 enum KnownWhy { WHY_REVEALED = 0, WHY_SEEN = 1, WHY_PLACED = 2, WHY_SHUFFLED = 3 };
 static const char* WHY_NAMES[4] = {"revealed", "seen_before", "placed_on_top", "shuffled_in"};
+// cost：明牌的当前花费（按改费记录修正；-1 = 未知），maybe_cost：可能改了它花费、但不确定的来源（不确定时才非空）
 struct KnownRow { int section; int pos; int32_t id; std::string name; int why; std::string src = "";
-                  int atk = -1, def = -1; int how = -1; bool exact = false; };   // how / exact：src 的归因方式（GenHow；-1 = 无）   // atk/def：牌库里的身材（只有 TrackerView.deck_stats 里的牌）   // name 为空 = 未知卡牌；src = 衍生来源卡
+                  int atk = -1, def = -1; int how = -1; bool exact = false; int cost = -1;
+                  std::vector<std::string> maybe_cost; bool cost_exact = false; };   // how / exact：src 的归因方式（GenHow；-1 = 无）；cost_exact：buffsFromCards 精确花费
 // 对方衍生牌：src 为来源卡（空 = 未能归因）；name 为玩家能确定的卡名（明牌 / 曾公开 / 卡面唯一指定），否则为空
 // exact：来源已确定（how：1 按本回合出牌顺序对齐 id 序号 / 2 生成者字段 / 3 开发选择时机 / 4 转换配对）；否则为时间窗口推断
 // GenHow 的定义在 DeckEntry 之前（DeckEntry 也记来源的归因方式）
@@ -393,7 +395,7 @@ struct MatchTracker {
         ops_prev.clear(); ops.clear(); ops_unsure.clear();
         cmod.clear(); cost_pending.clear(); cost_notes.clear(); cost_log_done.clear();
         cost_dead_seen[0].clear(); cost_dead_seen[1].clear(); cost_prev_hand.clear(); cost_prev_out.clear();
-        opp_hand_mods.clear(); opp_deck_mods.clear(); ohm_log_done.clear(); ohm_dead_seen[0].clear(); ohm_dead_seen[1].clear();
+        opp_hand_mods.clear(); opp_deck_mods.clear(); ohm_log_done.clear(); ohm_dead_seen[0].clear(); ohm_dead_seen[1].clear(); ohm_prev_hand.clear();
         gv_prev.clear(); gv_grave.clear(); gv_missing.clear(); gv_gone.clear();
         intel_obs.clear(); intel.clear();
         cm_turn = -1; cm_reset_turn();
@@ -412,7 +414,8 @@ struct MatchTracker {
     std::map<std::string, CmExcl> cm_excl;       // 反制卡名（kCmRules 的 id）→ 未触发时最高的剩余指挥点
     std::set<std::string> cm_fired;              // 本回合已触发的反制卡名
     std::vector<int> cm_fire_frames;
-    std::map<int32_t, std::pair<int, int>> cm_mine_prev;   // 我方牌 id → {区, attack_count}
+    struct CmMinePrev { int loc = -1, atk = -1, eff_cost = -1; };
+    std::map<int32_t, CmMinePrev> cm_mine_prev;            // 我方牌 id → {区, attack_count, 手牌实际花费}
     std::set<int32_t> cm_opp_hand_prev, cm_opp_dead_prev;
     void cm_reset_turn() {
         cm_ui_prev = -1; cm_orders = 0; cm_front_prev = -1; cm_hq_prev = -1; cm_started = false;
@@ -450,14 +453,14 @@ struct MatchTracker {
         // 我方的牌：出牌（手牌 → 场上 / 弃牌区）、移至前线、攻击
         int front_now = 0;
         for (int sd = 0; sd < 2; ++sd) front_now += (int)s.zones[sd][LOC_FRONT].size();
-        std::map<int32_t, std::pair<int, int>> mine;
+        std::map<int32_t, CmMinePrev> mine;
         for (int l : {LOC_HAND, LOC_HQ, LOC_FRONT, LOC_GRAVE})
             for (const auto& c : s.zones[v.mine][l]) {
                 if (is_hq_card(c.name)) continue;
-                mine[c.id] = {l, c.attack_count};
+                mine[c.id] = {l, c.attack_count, c.eff_cost};
                 auto pv = cm_mine_prev.find(c.id);
                 if (pv == cm_mine_prev.end()) continue;
-                const int from = pv->second.first;
+                const int from = pv->second.loc;
                 const CardDetail* d = detail_of(c.name);
                 const bool unit = is_unit_detail(d), order = d && !strcmp(d->type, "指令");
                 if (from == LOC_HAND && (l == LOC_HQ || l == LOC_FRONT) && unit) {
@@ -470,7 +473,7 @@ struct MatchTracker {
                     ev(CMT_DEPLOY, c.name, cond);
                 } else if (from == LOC_HAND && l == LOC_GRAVE && order && !log_lists(s, "discard", c.id)) {
                     ++cm_orders;
-                    int cost = my_cost_fix(c.id);
+                    int cost = pv->second.eff_cost >= 0 ? pv->second.eff_cost : my_cost_fix(c.id);
                     if (cost < 0) cost = d->cost;
                     unsigned cond = tgt_cond(c.target) & (CMC_TGT_UNIT | CMC_TGT_ANY);
                     if (cost >= 4) cond |= CMC_ORDER_GE4;
@@ -480,7 +483,7 @@ struct MatchTracker {
                     ev(CMT_MOVE_FRONT, c.name, 0);
                     if (cm_front_prev == 0) ev(CMT_OCCUPY, c.name, 0);
                 }
-                const int a0 = pv->second.second;
+                const int a0 = pv->second.atk;
                 if ((l == LOC_HQ || l == LOC_FRONT) && from == l && a0 >= 0 && c.attack_count > a0)
                     ev(CMT_ATTACK, c.name, tgt_cond(c.target) & (CMC_ATK_HQ | CMC_ATK_UNIT));
             }
@@ -694,6 +697,65 @@ struct MatchTracker {
         if (cm != cmod.end()) return cm->second.cost;
         return src_cost(id);
     }
+    // 对方衍生来源改费（7075 铝 / 皇国二号兵器 / 警察辅助信使队 / 异乡之翼 / 供应链 / 航母战 / 先发制人）
+    int opp_src_cost(int32_t id, const std::string& name, std::string* src_out = nullptr) const {
+        if (!id_generated(id)) return -1;
+        auto it = gen_rec.find(id);
+        if (it == gen_rec.end() || it->second.src.empty()) return -1;
+        const CostSrcRule* r = cost_src_rule(it->second.src);
+        if (!r) return -1;
+        if (src_out) *src_out = it->second.src;
+        if (r->set) return r->val;
+        const CardDetail* d = detail_of(name);
+        return d && d->cost >= 0 ? std::max(0, d->cost + r->val) : -1;
+    }
+    // 对方一张牌的当前花费（读取层未反射到 buffsFromCards 时的规则回退，以及未知手牌反制提示的区间推算）：
+    // 按衍生来源规则 + 改费记录（opp_deck_mods 先、opp_hand_mods 后）从基础花费推。
+    //  · sure_only = true（已知牌显示）：不确定的记录只进 maybe，不改数值；
+    //  · sure_only = false, want_max = false（反制触发下限）：不确定记录只算减费；
+    //  · sure_only = false, want_max = true（反制排除上限）：不确定记录只算加费。
+    int opp_cost_fix(int32_t id, const std::string& name, int shown, std::vector<std::string>* by = nullptr,
+                     std::vector<std::string>* maybe = nullptr, bool sure_only = true, bool want_max = false) const {
+        const CardDetail* d = detail_of(name);
+        std::string ssrc;
+        const int sc = opp_src_cost(id, name, &ssrc);
+        // 打捞（Salvage）生成的单位在创建时把花费 > 3 的牌基础花费压到 3（kredits = 3）
+        const bool salvaged = sc < 0 && id_generated(id) && shown == 3 && d && d->cost > 3;
+        const int base = sc >= 0 ? sc : salvaged ? 3 : (d && d->cost >= 0 ? d->cost : shown);
+        if (base < 0) return -1;
+        int c = base;
+        if (sc >= 0 && d && d->cost >= 0 && sc != d->cost && by && !ssrc.empty())
+            by->push_back(ssrc);
+        bool sure = sc >= 0 || salvaged, unsure = false;
+        auto apply = [&](const CostRule* r, const std::string& src, bool unknown) {
+            if (!r || !cost_filter_ok(r->filter, name, c)) return;
+            int nc = r->set ? r->val : c + r->val;
+            if (r->val < 0 && !r->set && nc < r->floor) nc = std::min(c, r->floor);   // “花费至少为 1”
+            nc = std::max(0, nc);
+            if (unknown) {
+                if (sure_only) {
+                    if (nc != c) {
+                        unsure = true;
+                        if (maybe && std::find(maybe->begin(), maybe->end(), src) == maybe->end()) maybe->push_back(src);
+                    }
+                } else if (!want_max && nc < c) {   // 可触发下限：不确定记录只算减费
+                    if (by && std::find(by->begin(), by->end(), src) == by->end()) by->push_back(src);
+                    c = nc;
+                } else if (want_max && nc > c) {    // 排除反制上限：不确定记录只算加费
+                    if (by && std::find(by->begin(), by->end(), src) == by->end()) by->push_back(src);
+                    c = nc;
+                }
+                return;
+            }
+            sure = true;
+            if (nc != c && by && std::find(by->begin(), by->end(), src) == by->end()) by->push_back(src);
+            c = nc;
+        };
+        for (const auto& m : opp_deck_mods) if (m.ids.count(id)) apply(m.rule, m.src, m.pre);
+        for (const auto& m : opp_hand_mods) if (m.ids.count(id)) apply(m.rule, m.src, m.random || m.pre);
+        if (!sure && !unsure && sure_only) return shown >= 0 ? shown : base;
+        return c;
+    }
     int src_cost(int32_t id) const {
         if (!id_generated(id)) return -1;
         auto it = my_src.find(id);
@@ -904,12 +966,14 @@ struct MatchTracker {
     std::vector<OppDeckMod> opp_deck_mods;
     std::set<int32_t> ohm_log_done;
     std::set<int32_t> ohm_dead_seen[2];
+    std::set<int32_t> ohm_prev_hand;
     void track_opp_hand_costs(const TrackerView& v, const std::vector<std::pair<int, ZoneCard>>& fresh) {
         const Snapshot& s = v.s;
         std::set<int32_t> hand(v.opp_hand_ids.begin(), v.opp_hand_ids.end());
         const bool pre = frame <= 1;
         // 作用于对方手牌：卡牌归属方是对方且改的是友方牌，或归属方是我方且改的是对手的牌
         auto hits = [&](int owner, const CostRule& r) { return owner >= 0 && (owner == v.opp) != r.enemy && (r.scope & CS_HAND); };
+        auto hits_any = [&](int owner, const CostRule& r) { return owner >= 0 && (owner == v.opp) != r.enemy; };
         auto add = [&](const std::string& src, const CostRule& r, std::set<int32_t> ids, bool upto) {
             if (ids.empty()) return;
             opp_hand_mods.push_back({src, pre ? -1 : s.turn, r.what, std::move(ids), upto || r.filter != CF_ANY, r.trig == CT_RANDOM,
@@ -924,12 +988,24 @@ struct MatchTracker {
             if (!ids.empty()) opp_deck_mods.push_back({src, &r, std::move(ids), pre});
         };
         auto in_hand = [&](const std::vector<int32_t>& a) { std::set<int32_t> o; for (int32_t x : a) if (hand.count(x)) o.insert(x); return o; };
+        auto in_deck = [&](const std::vector<int32_t>& a) { std::set<int32_t> o; for (int32_t x : a) if (deck.count(x)) o.insert(x); return o; };
         // 打出 / 触发：本帧首次公开（接入那一帧：已在场 / 弃牌区的，当时手里有谁不知道）
-        auto hits_deck = [&](int owner, const CostRule& r) { return owner >= 0 && (owner == v.opp) != r.enemy; };
         auto on_play = [&](int side, const std::string& nm) {
             for (const CostRule* r : cost_rules_of(nm)) {
-                if ((r->trig == CT_PLAY || r->trig == CT_RANDOM) && hits(side, *r)) add(nm, *r, hand, pre);
-                if (r->trig == CT_PLAY && hits_deck(side, *r)) add_deck(nm, *r);
+                if ((r->trig == CT_PLAY || r->trig == CT_RANDOM) && hits(side, *r)) {
+                    // ORP 鹰号只从对方当前手牌明牌里选 1 张：无明牌不生效；仅 1 张明牌时确定命中该张
+                    if (!pre && strip_variant(nm) == "card_event_orp_orzel") {
+                        std::set<int32_t> rev_ids;
+                        for (const auto& kc : v.opp_hand_revealed) if (hand.count(kc.id)) rev_ids.insert(kc.id);
+                        if (rev_ids.size() == 1)
+                            opp_hand_mods.push_back({nm, s.turn, r->what, std::move(rev_ids), false, false, r, false});
+                        else if (rev_ids.size() > 1)
+                            add(nm, *r, std::move(rev_ids), false);
+                    } else {
+                        add(nm, *r, hand, pre);
+                    }
+                }
+                if (r->trig == CT_PLAY && hits_any(side, *r)) add_deck(nm, *r);
             }
         };
         if (pre) {
@@ -937,6 +1013,14 @@ struct MatchTracker {
                 for (int l : {LOC_HQ, LOC_FRONT, LOC_GRAVE}) for (const auto& c : s.zones[side][l]) on_play(side, c.name);
         } else {
             for (const auto& [side, c] : fresh) on_play(side, c.name);
+            // 对方在场光环（第 27 燧发枪兵团）：新进入对方手牌的牌可能满足条件（按“最多”计入）
+            std::set<int32_t> new_hand;
+            for (int32_t id : hand) if (!ohm_prev_hand.count(id)) new_hand.insert(id);
+            if (!new_hand.empty())
+                for (int l : {LOC_HQ, LOC_FRONT})
+                    for (const auto& c : s.zones[v.opp][l])
+                        for (const CostRule* r : cost_rules_of(c.name))
+                            if (r->trig == CT_AURA_HAND && hits(v.opp, *r)) add(c.name, *r, new_hand, false);
         }
         for (int k = 0; k < 2; ++k)
             for (int32_t id : s.destroyed[k]) {
@@ -945,10 +1029,10 @@ struct MatchTracker {
                 if (nm == seen_names.end()) continue;
                 for (const CostRule* r : cost_rules_of(nm->second)) {
                     if (r->trig == CT_DEATH && hits(k, *r)) add(nm->second, *r, hand, pre);
-                    if (r->trig == CT_DEATH && hits_deck(k, *r)) add_deck(nm->second, *r);
+                    if (r->trig == CT_DEATH && hits_any(k, *r)) add_deck(nm->second, *r);
                 }
             }
-        // 战斗日志：选中 1 张（choosecard）/ 亡计抽出（drawcard）/ 打中对方总部（attack / damage）
+        // 战斗日志：选中 1 张（choosecard：戈登高地人团选完会移到牌库顶，扩大优势从牌库选抽到手牌）/ 亡计抽出（drawcard）/ 打中对方总部
         std::set<int32_t> opp_hq;
         for (const auto& c : s.zones[v.opp][LOC_HQ]) if (is_hq_card(c.name)) opp_hq.insert(c.id);
         for (const auto& e : s.battle_log) {
@@ -957,20 +1041,37 @@ struct MatchTracker {
             if (nm == seen_names.end()) continue;
             const int owner = e.owner == 1 ? v.mine : e.owner == 0 ? v.opp : -1;
             for (const CostRule* r : cost_rules_of(nm->second)) {
-                if (!hits(owner, *r)) continue;
+                if (!hits_any(owner, *r)) continue;
                 if ((r->trig == CT_CHOSEN && e.type == "choosecard") || (r->trig == CT_DRAWN && e.type == "drawcard")) {
                     if (e.affected.empty()) continue;            // 结果可能晚几帧写入
-                    add(nm->second, *r, in_hand(e.affected), false);
+                    const bool ep = e.turn < 0;
+                    auto hs = in_hand(e.affected), ds = in_deck(e.affected);
+                    if ((r->scope & CS_HAND) && !hs.empty())
+                        opp_hand_mods.push_back({nm->second, ep ? -1 : s.turn, r->what, std::move(hs), ep, false, r, ep});
+                    if ((r->scope & CS_DECK) && !ds.empty())
+                        opp_deck_mods.push_back({nm->second, r, std::move(ds), ep});
                     ohm_log_done.insert(e.idx);
-                } else if (r->trig == CT_HQ_HIT && (e.type == "attack" || e.type == "damage")) {
+                } else if (r->trig == CT_HQ_HIT && hits(owner, *r) && (e.type == "attack" || e.type == "damage")) {
                     for (int32_t a : e.affected) if (opp_hq.count(a)) { add(nm->second, *r, hand, e.turn < 0); break; }
                     ohm_log_done.insert(e.idx);
                 }
             }
         }
-        // 离开手牌的牌：打出 / 弃掉后再回来已重置
+        ohm_prev_hand = hand;
+        // 离开手牌的牌：打出 / 弃掉后再回来已重置。例外：选中后直接放回卡组的（戈登高地人团），战斗日志可能早于
+        // 牌的移动被读到（当时还在手牌里、记成了手牌改费），移进卡组时转成卡组改费，改动保留
+        std::vector<OppDeckMod> moved;
         for (auto& m : opp_hand_mods)
-            for (auto it = m.ids.begin(); it != m.ids.end();) it = hand.count(*it) ? std::next(it) : m.ids.erase(it);
+            for (auto it = m.ids.begin(); it != m.ids.end();) {
+                if (hand.count(*it)) { ++it; continue; }
+                if (m.rule && m.rule->trig == CT_CHOSEN && (m.rule->scope & CS_DECK) && deck.count(*it)) {
+                    auto mv = std::find_if(moved.begin(), moved.end(), [&](const OppDeckMod& x) { return x.rule == m.rule && x.src == m.src; });
+                    if (mv == moved.end()) moved.push_back({m.src, m.rule, {*it}, m.pre});
+                    else mv->ids.insert(*it);
+                }
+                it = m.ids.erase(it);
+            }
+        for (auto& x : moved) opp_deck_mods.push_back(std::move(x));
         opp_hand_mods.erase(std::remove_if(opp_hand_mods.begin(), opp_hand_mods.end(),
                                            [](const OppHandMod& m) { return m.ids.empty(); }), opp_hand_mods.end());
         for (auto& m : opp_deck_mods)
@@ -1664,6 +1765,12 @@ struct MatchTracker {
         // 已知的隐藏区牌：明牌（isRevealed）> 效果置顶 > 洗入 > 记忆（曾公开后回到手牌 / 牌库）。
         // 只有明牌与置顶给出距顶位置（玩家确实知道顺序）；洗入 / 曾公开回库的牌只知道“在牌库里”。
         known.clear();
+        // 明牌的卡面数值：读取层已由 buffsFromCards 算出精确花费（cost_exact）时直接采用；否则按改费记录回退推算
+        auto face = [&](KnownRow& k, const KnownCard& kc) {
+            k.atk = kc.atk; k.def = kc.def; k.cost_exact = kc.cost_exact;
+            if (kc.cost_exact) k.cost = kc.cost;
+            else k.cost = opp_cost_fix(k.id, kc.name, kc.cost, nullptr, &k.maybe_cost);
+        };
         std::map<int32_t, const KnownCard*> rev, plc;
         for (const auto& kc : v.opp_deck_revealed) rev[kc.id] = &kc;
         for (const auto& kc : v.opp_deck_placed) plc[kc.id] = &kc;
@@ -1676,7 +1783,7 @@ struct MatchTracker {
             auto p = plc.find(id);
             auto kn = known_name.find(id);
             std::string nm = kn != known_name.end() ? kn->second : "";
-            if (r != rev.end()) known.push_back({KNOWN_OPP_DECK, pos, id, r->second->name, WHY_REVEALED});
+            if (r != rev.end()) { known.push_back({KNOWN_OPP_DECK, pos, id, r->second->name, WHY_REVEALED}); face(known.back(), *r->second); }
             else if (p != plc.end())
                 known.push_back({KNOWN_OPP_DECK, pos, id,
                                  uncertain(id) ? "" : p->second->name.empty() ? nm : p->second->name, WHY_PLACED});
@@ -1684,7 +1791,7 @@ struct MatchTracker {
             listed[id] = true;
         }
         for (const auto& kc : v.opp_deck_revealed)
-            if (!listed.count(kc.id)) { known.push_back({KNOWN_OPP_DECK, kc.pos, kc.id, kc.name, WHY_REVEALED}); listed[kc.id] = true; }
+            if (!listed.count(kc.id)) { known.push_back({KNOWN_OPP_DECK, kc.pos, kc.id, kc.name, WHY_REVEALED}); face(known.back(), kc); listed[kc.id] = true; }
         for (const auto& kc : v.opp_deck_shuffled)
             if (!listed.count(kc.id) && !uncertain(kc.id)) {   // 不确定的开发牌放到“衍生牌”提示里
                 auto gr = gen_rec.find(kc.id);
@@ -1699,7 +1806,7 @@ struct MatchTracker {
         std::map<int32_t, bool> hand_rev;
         for (const auto& kc : v.opp_hand_revealed) {
             hand_rev[kc.id] = true;
-            known.push_back({KNOWN_OPP_HAND, -1, kc.id, kc.name, WHY_REVEALED});
+            known.push_back({KNOWN_OPP_HAND, -1, kc.id, kc.name, WHY_REVEALED}); face(known.back(), kc);
         }
         for (int32_t id : v.opp_hand_ids) {
             auto kn = known_name.find(id);
@@ -1718,11 +1825,53 @@ struct MatchTracker {
             if (ms != my_src.end() && !ms->second.src.empty()) { k.src = ms->second.src; k.how = ms->second.how; k.exact = ms->second.exact; }
         };
         for (const auto& kc : v.my_deck_revealed)
-            if (!my_listed.count(kc.id)) { known.push_back({KNOWN_MY_DECK, kc.pos, kc.id, kc.name, WHY_REVEALED}); my_listed[kc.id] = true; }
+            if (!my_listed.count(kc.id)) {
+                known.push_back({KNOWN_MY_DECK, kc.pos, kc.id, kc.name, WHY_REVEALED}); my_listed[kc.id] = true;
+                KnownRow& k = known.back();
+                k.atk = kc.atk; k.def = kc.def; k.cost_exact = kc.cost_exact;
+                if (kc.cost_exact) k.cost = kc.cost;
+                else {
+                    const int fix = my_cost_fix(kc.id);
+                    k.cost = fix >= 0 ? fix : kc.cost;
+                }
+            }
         for (const auto& kc : v.my_deck_shuffled)
             if (!my_listed.count(kc.id)) known.push_back({KNOWN_MY_DECK, -1, kc.id, kc.name, WHY_SHUFFLED});
+
+        // 我方牌库实例费用（优先 buffsFromCards 精确值 eff_cost，否则按 my_cost_fix / kredits 回退）
+        const Zone& ids = (v.mine == 0) ? s.deck_ids_left : s.deck_ids_right;
+        const Zone& deck = ids.empty() ? s.zones[v.mine][LOC_DECK] : ids;
+        std::map<int32_t, int> cost_of, eff_of;
+        for (const auto& c : s.zones[v.mine][LOC_DECK]) {
+            if (c.cost >= 0) cost_of[c.id] = c.cost;
+            if (c.eff_cost >= 0) eff_of[c.id] = c.eff_cost;
+        }
+        for (const auto& c : ids) {
+            if (c.cost >= 0) cost_of.emplace(c.id, c.cost);
+            if (c.eff_cost >= 0) eff_of.emplace(c.id, c.eff_cost);
+        }
+        auto my_deck_cost = [&](int32_t id) {
+            auto ef = eff_of.find(id);
+            if (ef != eff_of.end()) return ef->second;
+            const int fix = my_cost_fix(id);
+            if (fix >= 0) return fix;
+            auto it = cost_of.find(id); return it != cost_of.end() ? it->second : -1;
+        };
+
         for (auto& k : known) {
-            if (k.section == KNOWN_MY_DECK) my_src_of(k);
+            if (k.section == KNOWN_MY_DECK) {
+                my_src_of(k);
+                if (k.why != WHY_REVEALED && !k.name.empty()) {
+                    const int mc = my_deck_cost(k.id);
+                    const CardDetail* d = detail_of(k.name);
+                    if (mc >= 0 && d && d->cost >= 0 && mc != d->cost) k.cost = mc;
+                }
+            } else if (k.why != WHY_REVEALED && !k.name.empty()) {
+                // 对方非揭示但已知卡名的牌（置顶 / 洗入 / 曾公开回手）：由公开来源规则与改费记录推算已知改动
+                const int fc = opp_cost_fix(k.id, k.name, -1, nullptr, &k.maybe_cost);
+                const CardDetail* d = detail_of(k.name);
+                if (fc >= 0 && d && d->cost >= 0 && fc != d->cost) k.cost = fc;
+            }
             auto st = k.section != KNOWN_OPP_HAND && !k.name.empty() ? v.deck_stats.find(k.id) : v.deck_stats.end();
             if (st != v.deck_stats.end()) { k.atk = st->second.first; k.def = st->second.second; }
         }
@@ -1763,20 +1912,11 @@ struct MatchTracker {
         }
 
         // 我方牌库汇总（优先权威 DeckCardIDs）
-        const Zone& ids = (v.mine == 0) ? s.deck_ids_left : s.deck_ids_right;
-        const Zone& deck = ids.empty() ? s.zones[v.mine][LOC_DECK] : ids;
-        // 身材公开的牌（流星）按身材分开计数
+        // 身材公开的牌（流星等）按身材分开计数
         // 费用被效果改过的（警察辅助信使队开发的牌费用为 0）与同名原价牌分开计数
         using Key = std::tuple<std::string, std::pair<int, int>, int, std::string>;
         auto stats = [&](int32_t id) { auto it = v.deck_stats.find(id); return it != v.deck_stats.end() ? it->second : std::make_pair(-1, -1); };
-        std::map<int32_t, int> cost_of;              // 实例的当前费用（我方牌，本来可见）
-        for (const auto& c : s.zones[v.mine][LOC_DECK]) if (c.cost >= 0) cost_of[c.id] = c.cost;
-        for (const auto& c : ids) if (c.cost >= 0) cost_of.emplace(c.id, c.cost);   // 还没映射到牌库区的新牌
-        auto cost = [&](int32_t id) {
-            const int fix = my_cost_fix(id);         // 信使队开发的牌：读到的是卡面花费，实际为 0
-            if (fix >= 0) return fix;
-            auto it = cost_of.find(id); return it != cost_of.end() ? it->second : -1;
-        };
+        auto cost = my_deck_cost;
         // 来源键：开局套牌为空；局内生成的为 "g|how|exact|来源"（同名牌按来源分行）
         auto src_key = [&](int32_t id) -> std::string {
             if (!id_generated(id)) return "";

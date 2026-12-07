@@ -27,8 +27,9 @@ static const char* LOC_NAMES[5] = {"hand","deck","hq","discard","frontline"};
 enum DeckTop { TOP_UNKNOWN = 0, TOP_FRONT = 1, TOP_BACK = 2 };
 static const char* DECK_TOP_NAMES[3] = {"unknown", "front", "back"};
 
-// end：插入到原始数组的哪一端（TOP_*）；name_ok：玩家知道是哪张（name 可能晚几帧才读到，由 DeckWatch 补上）
-struct PlacedRec { int32_t id; std::string name; int end; int turn; bool name_ok = false; };
+// end：插入到原始数组的哪一端（TOP_*）；name_ok：玩家知道是哪张（name 可能晚几帧才读到，由 DeckWatch 补上）；
+// from_pub：从公开区或对方手牌已揭示明牌放回牌库（入库前身材已对玩家公开）
+struct PlacedRec { int32_t id; std::string name; int end; int turn; bool name_ok = false, from_pub = false; int atk = -1, def = -1; };
 
 // 换局判定（DeckWatch / MatchTracker 共用）。新一局的 GameState 可能复用上一局的对象地址（match_key 不变），
 // 而卡牌实例 id 每局从小号重新编，残留的置顶 / 洗入记录会按 id 套到新一局的牌上。所以除 match_key 外还看：
@@ -54,6 +55,12 @@ struct MatchEdge {
 // 隐蔽（Covert）单位在揭示前背面朝上：对方看不到是哪张、也看不到身材。游戏蓝图用 IsUnrevealedCovertCard 判定，
 // 这里按 hasCovert 且未 isRevealed 认；本回合攻击过的（攻击会揭示）也算已揭示。只用于对方场上（总部区 / 前线）的牌
 static bool covert_hidden(const ZoneCard& c) { return c.covert == 1 && !c.revealed && c.attack_count <= 0; }
+// 对方手牌里玩家看得到卡面的明牌。情报（Intel）揭示的手牌明牌，游戏置的是 cardSeen 而不是 isRevealed
+// （实测：对方手牌 cardSeen 计数与界面明牌张数一致，isRevealed 始终为 0）；两者任一为真即视为明牌。
+static bool opp_hand_shown(const ZoneCard& c) { return c.revealed || c.seen; }
+// 在牌库里的身材玩家能由公开信息推出的牌：流星——攻击结算之后，按结算后的身材（已计入反击伤害，如攻击单位后
+// 剩 3-1）移除本单位，把身材翻倍的复制（6-2）加入友方卡组。翻倍所依据的结算后身材在战场上是公开的
+static bool deck_stats_public(const std::string& name) { return strip_variant(name) == "card_unit_meteor"; }
 
 struct DeckWatch {
     int top = TOP_UNKNOWN;
@@ -61,7 +68,8 @@ struct DeckWatch {
     uint64_t key = 0;
     bool primed = false;
     std::vector<int32_t> prev[2];
-    std::set<int32_t> ever, pub_prev;               // 本局出现过的 id / 上一帧公开区的 id
+    std::set<int32_t> ever, pub_prev, seen_hand_prev;   // 本局出现过的 id / 上一帧公开区或对方已揭示手牌的 id
+    bool top_stat_buff[2] = {false, false};             // 本局出现过按牌库顶顺序增益单位身材的效果（避免由身材暴露未知牌序）
     // 新生成的牌可能比 DeckCardIDs 早一两帧出现在卡牌表的牌库区（两者不是同一时刻读的）：
     // 只在牌库区出现过、且是最近几帧才出现的 id 仍算“新牌”（卡名可见）
     int frame = 0;
@@ -83,7 +91,8 @@ struct DeckWatch {
     void observe(const Snapshot& raw) {
         if (edge.step(raw) || raw.match_key != key) {
             key = raw.match_key; primed = false;
-            prev[0].clear(); prev[1].clear(); ever.clear(); pub_prev.clear();
+            prev[0].clear(); prev[1].clear(); ever.clear(); pub_prev.clear(); seen_hand_prev.clear();
+            top_stat_buff[0] = top_stat_buff[1] = false;
             first_seen.clear(); off_deck.clear();
             placed[0].clear(); placed[1].clear(); shuffled[0].clear(); shuffled[1].clear();
             original.clear(); original_set = false;
@@ -119,11 +128,14 @@ struct DeckWatch {
                 while (j < cur.size() && !pset.count(cur[cur.size() - 1 - j])) ++j;     // 后端新增段
                 if (i < cur.size()) {                                                    // 整库全新 = 异常帧，忽略
                     bool own = (k == raw.local_side);
-                    auto initial = [&](int32_t id) { return (!id_generated(id) || original.count(id)) && !pub_prev.count(id); };
+                    auto initial = [&](int32_t id) {
+                        return (!id_generated(id) || original.count(id)) && !pub_prev.count(id) && !seen_hand_prev.count(id);
+                    };
                     auto rec_of = [&](int32_t id, int end) {
                         const ZoneCard* c = by_id[id];
-                        bool name_known = own || fresh(id) || pub_prev.count(id);
-                        return PlacedRec{id, name_known && c ? c->name : "", end, raw.turn, name_known};
+                        const bool fp = pub_prev.count(id) || seen_hand_prev.count(id);
+                        const bool name_known = own || fresh(id) || fp;
+                        return PlacedRec{id, name_known && c ? c->name : "", end, raw.turn, name_known, fp};
                     };
                     // 中段新增 = 洗入。同一帧里有洗入时，落在端部的新牌也视为洗入
                     // （随机洗入恰好落到顶/底，玩家并不知道位置）
@@ -149,24 +161,46 @@ struct DeckWatch {
                     placed[k].clear();
                 }
             }
-            // 卡名晚到（DeckCardIDs 里有、卡牌表这一帧还没有）：玩家知道是哪张的记录补上卡名
+            // 卡名晚到（DeckCardIDs 里有、卡牌表这一帧还没有）：玩家知道是哪张的记录补上卡名；
+            // 洗入记录在入库时定格已知身材（流星复制 / 公开区洗回的增益单位），之后被暗抽进手牌也不会因身材消失而泄露已被抽走
+            auto zone_card_of = [&](int32_t id) -> const ZoneCard* {
+                auto c = by_id.find(id);
+                if (c != by_id.end() && c->second) return c->second;
+                for (const auto& zc : raw.zones[k][ZONE_DECK]) if (zc.id == id) return &zc;
+                return nullptr;
+            };
             for (auto* m : {&placed[k], &shuffled[k]})
                 for (auto& [id, pr] : *m)
-                    if (pr.name_ok && pr.name.empty()) {
-                        auto c = by_id.find(id);
-                        if (c != by_id.end() && c->second && !c->second->name.empty()) pr.name = c->second->name;
+                    if (pr.name_ok && pr.name.empty())
+                        if (const ZoneCard* zc = zone_card_of(id); zc && !zc->name.empty()) pr.name = zc->name;
+            for (auto& [id, pr] : shuffled[k])
+                if (pr.atk < 0 && !pr.name.empty() && (deck_stats_public(pr.name) || pr.from_pub))
+                    if (const ZoneCard* zc = zone_card_of(id); zc && zc->max_attack >= 0 && zc->max_defense > 0) {
+                        if (deck_stats_public(pr.name)) { pr.atk = zc->max_attack; pr.def = zc->max_defense; }
+                        else if (const CardDetail* d = detail_of(pr.name);
+                                 d && d->atk >= 0 && d->def > 0 && (zc->max_attack != d->atk || zc->max_defense != d->def)) {
+                            pr.atk = zc->max_attack; pr.def = zc->max_defense;
+                        }
                     }
             prev[k] = std::move(cur);
         }
         pub_prev.clear();
+        seen_hand_prev.clear();
         for (int side = 0; side < 2; ++side)
             for (int l = 0; l <= ZONE_FRONT; ++l)
                 for (const auto& c : raw.zones[side][l]) {
                     ever.insert(c.id);
                     first_seen.emplace(c.id, frame);
                     if (l != ZONE_DECK) off_deck.insert(c.id);
+                    if (side != raw.local_side && l == ZONE_HAND && opp_hand_shown(c)) seen_hand_prev.insert(c.id);
                     const bool opp_covert = side != raw.local_side && (l == ZONE_HQ || l == ZONE_FRONT) && covert_hidden(c);
-                    if ((l == ZONE_HQ || l == ZONE_FRONT || l == ZONE_GRAVE) && !opp_covert) pub_prev.insert(c.id);
+                    if ((l == ZONE_HQ || l == ZONE_FRONT || l == ZONE_GRAVE) && !opp_covert) {
+                        pub_prev.insert(c.id);
+                        const std::string sn = strip_variant(c.name);
+                        if (sn == "card_unit_magnificent_seven" || sn == "card_event_victory_garden" || sn == "card_event_uss_sullivans"
+                            || sn == "card_event_surging_power" || sn == "card_unit_p_38_lightning_home")
+                            top_stat_buff[side] = true;
+                    }
                 }
         for (auto* d : decks) for (const auto& c : *d) { ever.insert(c.id); first_seen.emplace(c.id, frame); }
         // 洗入的牌公开打出后才从“已知在库”里扣除
@@ -183,7 +217,12 @@ struct DeckWatch {
 };
 using DeckOrientation = DeckWatch;
 
-struct KnownCard { int32_t id; std::string name; int pos; };   // pos：距牌库顶第几张（1=顶），-1=未知
+// KnownCard 的 cost / atk / def：只有游戏明牌（isRevealed / cardSeen）的牌才带出——明牌的卡面玩家本来就看得到
+// （当前费用、卡面攻防）；cost_exact 为真表示读取层已由 buffsFromCards 算出精确花费；未明牌的隐藏区牌一律 -1
+struct KnownCard { int32_t id; std::string name; int pos; int cost = -1, atk = -1, def = -1; bool cost_exact = false; };   // pos：距牌库顶第几张（1=顶），-1=未知
+static KnownCard known_face(const ZoneCard& c, int pos) {
+    return {c.id, c.name, pos, c.eff_cost >= 0 ? c.eff_cost : c.cost, c.max_attack, c.max_defense, c.eff_cost >= 0};
+}
 // 过滤后的一条动作（动作流 Snapshot.actions → make_tracker_view → TrackerView.actions，见 MAINTENANCE.md“对局动作流”）。
 // args 只含按类型解释过的参数（卡牌 id / 位置 / 选项……，值为原文字），动作里的卡牌代码一律不带出；
 // subs 是服务器结算的子动作（只有自己的操作有），其中看不到的牌的卡名文字已清空
@@ -249,19 +288,12 @@ static std::vector<KnownCard> deck_revealed(const Zone& ids, const Zone& zone_de
         listed[order[i]->id] = true;
         if (ordered_ids) ordered_ids->push_back(order[i]->id);
         if (order[i]->revealed)
-            out.push_back({order[i]->id, order[i]->name, top == TOP_UNKNOWN ? -1 : (int)i + 1});
+            out.push_back(known_face(*order[i], top == TOP_UNKNOWN ? -1 : (int)i + 1));
     }
     for (const auto& c : zone_deck)   // 在牌库区但不在 DeckCardIDs 里的明牌（无位置）
-        if (c.revealed && !listed.count(c.id)) out.push_back({c.id, c.name, -1});
+        if (c.revealed && !listed.count(c.id)) out.push_back(known_face(c, -1));
     return out;
 }
-
-// 对方手牌里玩家看得到卡面的明牌。情报（Intel）揭示的手牌明牌，游戏置的是 cardSeen 而不是 isRevealed
-// （实测：对方手牌 cardSeen 计数与界面明牌张数一致，isRevealed 始终为 0）；两者任一为真即视为明牌。
-static bool opp_hand_shown(const ZoneCard& c) { return c.revealed || c.seen; }
-// 在牌库里的身材玩家能由公开信息推出的牌：流星——攻击结算之后，按结算后的身材（已计入反击伤害，如攻击单位后
-// 剩 3-1）移除本单位，把身材翻倍的复制（6-2）加入友方卡组。翻倍所依据的结算后身材在战场上是公开的
-static bool deck_stats_public(const std::string& name) { return strip_variant(name) == "card_unit_meteor"; }
 
 // 动作流的过滤（make_tracker_view 调用）。visible：玩家看得到卡名的牌（我方全部、双方公开区、对方明牌）。
 //  · 类型缩写（对方的操作）展开成完整名；行动方按玩家 id：本地发出的动作（action_id < 0）的玩家是我方，
@@ -340,7 +372,7 @@ static TrackerView make_tracker_view(const Snapshot& raw_in, int deck_top = TOP_
             for (int l : {LOC_HQ, LOC_FRONT})
                 for (auto& c : masked.zones[opp_lr][l])
                     if (covert_hidden(c)) {
-                        c.name.clear(); c.max_attack = c.max_defense = -1; c.cost = c.cost_buff = -1;
+                        c.name.clear(); c.max_attack = c.max_defense = -1; c.cost = c.cost_buff = c.eff_cost = -1;
                         c.spawn_sig = 0; c.op_count = -1; c.spawner = -1;
                     }
             rp = &masked;
@@ -385,7 +417,7 @@ static TrackerView make_tracker_view(const Snapshot& raw_in, int deck_top = TOP_
     }
     for (const auto& c : raw.zones[v.opp][LOC_HAND]) {
         v.opp_hand_ids.push_back(c.id);
-        if (opp_hand_shown(c)) v.opp_hand_revealed.push_back({c.id, c.name, -1});
+        if (opp_hand_shown(c)) v.opp_hand_revealed.push_back(known_face(c, -1));
         if (c.spawner > 0) v.opp_spawner[c.id] = c.spawner;
         if (int wx = weather_cat(c.name)) v.opp_weather[c.id] = wx;
     }
@@ -415,6 +447,32 @@ static TrackerView make_tracker_view(const Snapshot& raw_in, int deck_top = TOP_
         placed_for(v.opp, v.opp_deck_ids_top_first, v.opp_deck_placed);
         placed_for(v.mine, my_top_first, v.my_deck_placed);
     }
+    // 牌库里身材可由公开信息推出的牌：先查权威 DeckCardIDs，再查牌库区。
+    //  · 流星复制（deck_stats_public）：始终保留卡面攻防
+    //  · 我方牌库：未发生“牌库顶部分增益”（top_stat_buff）时，整库统一增益（国民服役 / 专家步兵团 / M3 李等）与回库单位的身材不涉及隐藏牌序；
+    //    已知置顶位置（my_deck_placed）的牌位置已知，也保留变化后的身材
+    //  · 对方牌库：只限已知卡名的明牌 / 置顶牌（仍在牌库中且位置确定），以及洗入时已定格身材的记录（shuffled.atk/def）
+    auto stats_of = [&](int side, int32_t id, bool only_changed) {
+        auto take = [&](const ZoneCard& c) {
+            if (c.id != id || c.max_attack < 0 || c.max_defense <= 0) return false;
+            if (only_changed) {
+                const CardDetail* d = detail_of(c.name);
+                if (!d || d->atk < 0 || d->def <= 0 || (c.max_attack == d->atk && c.max_defense == d->def)) return true;
+            }
+            v.deck_stats[id] = {c.max_attack, c.max_defense};
+            return true;
+        };
+        for (const auto& c : (side == v.mine ? my_ids : opp_ids)) if (take(c)) return;
+        for (const auto& c : raw.zones[side][LOC_DECK]) if (take(c)) return;
+    };
+    const bool my_uniform_ok = !watch || !watch->top_stat_buff[v.mine];
+    for (const auto& c : my_ids)
+        if (deck_stats_public(c.name)) stats_of(v.mine, c.id, false);
+        else if (my_uniform_ok) stats_of(v.mine, c.id, true);
+    for (const auto& c : raw.zones[v.mine][LOC_DECK])
+        if (deck_stats_public(c.name)) stats_of(v.mine, c.id, false);
+        else if (my_uniform_ok) stats_of(v.mine, c.id, true);
+    for (const auto& kc : v.opp_deck_revealed) stats_of(v.opp, kc.id, !deck_stats_public(kc.name));
     if (watch) {
         // 有名字、但不在“牌库顶按顺序”里的已知牌库牌：
         //  · 洗入：玩家看不到它何时被抽走，所以不按 id 是否仍在牌库过滤（DeckWatch 在它公开打出后才移除）；
@@ -435,23 +493,17 @@ static TrackerView make_tracker_view(const Snapshot& raw_in, int deck_top = TOP_
         };
         shuffled_for(v.opp, v.opp_deck_ids_top_first, v.opp_deck_placed, v.opp_deck_shuffled);
         shuffled_for(v.mine, my_top_first, v.my_deck_placed, v.my_deck_shuffled);
-        // 流星的复制：游戏在攻击结算之后（OnAfterAttack）取 getTotalAttack / getTotalDefense（结算后的身材，
-        // 已计入反击伤害）×2 写到新复制上
-        // （字节码实测），这里直接读复制的身材，不自己推算。翻倍前的身材是公开的，所以不算泄露
-        // 先查权威 DeckCardIDs（元素带卡牌表里的身材）：刚生成的复制可能还没映射到牌库区；再查牌库区
-        auto stats_of = [&](int side, int32_t id) {
-            auto take = [&](const ZoneCard& c) {
-                if (c.id != id || c.max_attack < 0 || c.max_defense <= 0) return false;
-                v.deck_stats[id] = {c.max_attack, c.max_defense};
-                return true;
-            };
-            for (const auto& c : (side == v.mine ? my_ids : opp_ids)) if (take(c)) return;
-            for (const auto& c : raw.zones[side][LOC_DECK]) if (take(c)) return;
-        };
-        for (const auto& c : my_ids) if (deck_stats_public(c.name)) stats_of(v.mine, c.id);
-        for (const auto& c : raw.zones[v.mine][LOC_DECK]) if (deck_stats_public(c.name)) stats_of(v.mine, c.id);
-        for (const auto* lst : {&v.opp_deck_shuffled, &v.opp_deck_placed, &v.opp_deck_revealed})
-            for (const auto& kc : *lst) if (deck_stats_public(kc.name)) stats_of(v.opp, kc.id);
+        for (const auto& kc : v.my_deck_placed) if (!kc.name.empty()) stats_of(v.mine, kc.id, !deck_stats_public(kc.name));
+        for (const auto& kc : v.opp_deck_placed) if (!kc.name.empty()) stats_of(v.opp, kc.id, !deck_stats_public(kc.name));
+        for (const auto& kc : v.opp_deck_shuffled) {
+            auto it = watch->shuffled[v.opp].find(kc.id);
+            if (it != watch->shuffled[v.opp].end() && it->second.atk >= 0 && it->second.def > 0)
+                v.deck_stats[kc.id] = {it->second.atk, it->second.def};
+            else if (deck_stats_public(kc.name))
+                stats_of(v.opp, kc.id, false);
+            else if (watch->placed[v.opp].count(kc.id))
+                stats_of(v.opp, kc.id, true);
+        }
         // 只有位置确定的置顶牌被抽走后才认得（洗入的牌被抽走玩家无从得知）
         for (const auto& [id, pr] : watch->placed[v.opp])
             if (!pr.name.empty()) v.opp_placed_named.push_back({id, pr.name, -1});

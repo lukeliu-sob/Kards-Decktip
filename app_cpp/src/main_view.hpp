@@ -22,7 +22,8 @@ static const wchar_t* INTEL_TIP =
 
 // 对方牌库：牌库顶（明牌 / 置顶，按顺序）+ 已知在库（洗入 / 曾公开放回，按卡名·原因·来源汇总）+ 未知张数
 struct OppDeckSummary {
-    struct InDeck { std::string name; int why; std::string src; int n; int atk = -1, def = -1; };
+    struct InDeck { std::string name; int why; std::string src; int n; int atk = -1, def = -1; int cost = -1;
+                    std::vector<std::string> maybe_cost; };
     std::vector<const KnownRow*> tops;
     std::vector<InDeck> inside;                  // 按首次出现
     int named = 0, total = 0, unknown = 0, inside_n = 0;
@@ -34,8 +35,14 @@ static OppDeckSummary opp_deck_summary(const TrackerView& v, const MatchTracker&
         if (k.why == WHY_REVEALED || k.why == WHY_PLACED) { o.tops.push_back(&k); o.named += !k.name.empty(); continue; }
         ++o.named;
         auto it = std::find_if(o.inside.begin(), o.inside.end(), [&](const OppDeckSummary::InDeck& p) {
-            return p.name == k.name && p.why == k.why && p.src == k.src && p.atk == k.atk && p.def == k.def; });
-        if (it == o.inside.end()) o.inside.push_back({k.name, k.why, k.src, 1, k.atk, k.def}); else ++it->n;
+            return p.name == k.name && p.why == k.why && p.src == k.src && p.atk == k.atk && p.def == k.def && p.cost == k.cost; });
+        if (it == o.inside.end()) o.inside.push_back({k.name, k.why, k.src, 1, k.atk, k.def, k.cost, k.maybe_cost});
+        else {
+            ++it->n;
+            for (const auto& m : k.maybe_cost)
+                if (std::find(it->maybe_cost.begin(), it->maybe_cost.end(), m) == it->maybe_cost.end())
+                    it->maybe_cost.push_back(m);
+        }
     }
     for (const auto& p : o.inside) o.inside_n += p.n;
     o.total = v.in_match ? std::max(0, v.opp_deck_count) : 0;
@@ -54,6 +61,9 @@ struct HandSlot {
     bool conv = false;           // src 是执行转换的卡（转换来的牌）
     int turn = -1;               // 衍生回合
     int wx = WX_NONE;            // 天气牌系别
+    int cost = -1, atk = -1, def = -1;   // 明牌的当前花费 / 卡面攻防（KnownRow；非明牌为 -1）
+    std::vector<std::string> maybe_cost;  // 可能改了它花费、但不确定的来源
+    bool cost_exact = false;              // 读取层已由 buffsFromCards 算出精确花费
 };
 static std::vector<HandSlot> opp_hand_slots(const TrackerView& v, const MatchTracker& tr) {
     std::vector<HandSlot> out;
@@ -61,7 +71,11 @@ static std::vector<HandSlot> opp_hand_slots(const TrackerView& v, const MatchTra
     for (int32_t id : v.opp_hand_ids) {
         HandSlot h; h.id = id;
         for (const auto& k : tr.known)
-            if (k.section == KNOWN_OPP_HAND && k.id == id) { h.name = k.name; h.why = k.why; break; }
+            if (k.section == KNOWN_OPP_HAND && k.id == id) {
+                h.name = k.name; h.why = k.why; h.cost = k.cost; h.atk = k.atk; h.def = k.def;
+                h.maybe_cost = k.maybe_cost; h.cost_exact = k.cost_exact;
+                break;
+            }
         for (const auto& gh : tr.gen_hints)
             if (gh.id == id && gh.where == LOC_HAND) {
                 h.gen = true; h.src = gh.src; h.turn = gh.turn; h.wx = gh.wx; h.conv = gh.how == HOW_CONVERT;
@@ -69,6 +83,11 @@ static std::vector<HandSlot> opp_hand_slots(const TrackerView& v, const MatchTra
                 break;
             }
         if (!h.gen && id_generated(id)) h.gen = true;
+        if (!h.name.empty() && h.cost < 0) {
+            const int fc = tr.opp_cost_fix(id, h.name, -1, nullptr, &h.maybe_cost);
+            const CardDetail* d = detail_of(h.name);
+            if (fc >= 0 && d && d->cost >= 0 && fc != d->cost) h.cost = fc;
+        }
         out.push_back(h);
     }
     return out;
@@ -88,6 +107,8 @@ struct HandGroup {
     bool conv = false;           // src 是执行转换的卡
     int turn = -1;               // 最近一张的生成回合
     int wx = WX_NONE;            // HG_DERIVED：天气牌系别（同来源不同系别分开）
+    int cost = -1, atk = -1, def = -1;   // HG_NAMED：明牌的当前花费 / 卡面攻防（数值不同的分开成组）
+    std::vector<std::string> maybe_cost;  // HG_NAMED：可能改费的不确定来源（任一张的）
 };
 // 对方手牌受到的改费：“手牌中有 X 张牌受到 A 影响（改了什么）”，同一张来源合并（取并集）。最近的在前
 static std::vector<std::wstring> opp_hand_cost_notes(const MatchTracker& tr) {
@@ -117,12 +138,17 @@ static std::vector<HandGroup> group_hand(const std::vector<HandSlot>& slots) {
     for (const auto& h : slots) {
         if (!h.name.empty()) {
             auto it = std::find_if(named.begin(), named.end(), [&](const HandGroup& x) {
-                return x.name == h.name && x.gen == h.gen && x.src == h.src && x.conv == h.conv; });
+                return x.name == h.name && x.gen == h.gen && x.src == h.src && x.conv == h.conv
+                    && x.cost == h.cost && x.atk == h.atk && x.def == h.def; });
             if (it == named.end()) {
                 HandGroup x; x.kind = HG_NAMED; x.name = h.name; x.src = h.src; x.why = h.why; x.gen = h.gen; x.turn = h.turn;
-                x.conv = h.conv;
+                x.conv = h.conv; x.cost = h.cost; x.atk = h.atk; x.def = h.def; x.maybe_cost = h.maybe_cost;
                 named.push_back(x);
                 it = named.end() - 1;
+            } else {
+                for (const auto& m : h.maybe_cost)
+                    if (std::find(it->maybe_cost.begin(), it->maybe_cost.end(), m) == it->maybe_cost.end())
+                        it->maybe_cost.push_back(m);
             }
             ++it->n;
             it->turn = std::max(it->turn, h.turn);
@@ -371,7 +397,7 @@ static void draw(HDC hdc, RECT& rc) {
             : g_page == PAGE_ARENA ? L"给竞技场卡池的卡打分，选牌时在候选卡上方显示；可保存多套评分方案"
             : g_page == PAGE_HISTORY ? L"查看以前的对局：胜负、双方卡组和每回合的记录，点卡牌看详情"
             : g_page == PAGE_DRAFT ? L"逐轮回看竞技场选牌：每轮的候选和你的选择，可导入 / 导出记录、复制构筑"
-            : g_page == PAGE_OPPDECK ? L"赛前存下对手的卡组代码并指定当前对手：对局里提示那套卡组还有哪些牌没出现"
+            : g_page == PAGE_OPPDECK ? L"导入对手卡组（可多套备选与多变种）：对局中确定唯一候选后提示还没出现的牌"
             : g_page == PAGE_STATS ? L"各模式与套牌的胜率、卡组对阵，以及游戏里打开过的排行榜"
                                    : L"只显示游戏里本来就能看到、或本局公开过的信息",
          Gdiplus::RectF(cx0 + 2, 74, std::max(300.f, W - 222 - 420), 22), 12, ui::SUB);
@@ -469,6 +495,24 @@ static void draw(HDC hdc, RECT& rc) {
             std::wstring sub = h.wx && h.name.empty() ? preview + (from.empty() ? L"" : L" · " + from)   // 天气：选项最要紧，放前面
                              : h.src.empty() ? L"来源未能判断"
                              : from + (preview.empty() ? L"" : L" · " + preview);
+            std::wstring hvals;
+            if (!h.name.empty()) {
+                int hc = -1, ha = -1, hd = -1;
+                std::vector<std::string> hmb;
+                for (const auto& k : tr.known)
+                    if (k.id == h.id && ((h.where == LOC_HAND && k.section == KNOWN_OPP_HAND) ||
+                                         (h.where == LOC_DECK && k.section == KNOWN_OPP_DECK))) {
+                        hc = k.cost; ha = k.atk; hd = k.def; hmb = k.maybe_cost;
+                        break;
+                    }
+                if (hc < 0 && hmb.empty()) {
+                    const int fc = tr.opp_cost_fix(h.id, h.name, -1, nullptr, &hmb);
+                    const CardDetail* d = detail_of(h.name);
+                    if (fc >= 0 && d && d->cost >= 0 && fc != d->cost) hc = fc;
+                }
+                hvals = join_sub(deck_vals_text(h.name, hc, ha, hd), maybe_cost_text(hmb));
+                sub = join_sub(sub, hvals);
+            }
             list_row(gfx, r, L"T" + std::to_wstring(turn_round(h.turn)), ui::NUM, h.name.empty() ? h.src : h.name, title, sub, 58,
                      sc.hot(r) ? 1 : 0);
             bool hand = h.where == LOC_HAND;
@@ -479,6 +523,7 @@ static void draw(HDC hdc, RECT& rc) {
                        + L"（对方选的哪一张不公开）";
             else if (gn) extra += L"\n" + widen(gn->label);
             if (!h.name.empty()) extra += L"\n已确定：" + card_label(h.name, h.id);
+            if (!hvals.empty()) extra += L"\n" + hvals;
             if (!h.src.empty())
                 extra += h.how == HOW_ORDER ? L"\n来源：按本回合出牌顺序判断"
                        : h.how == HOW_FIELD ? L"\n来源：确定"
@@ -499,7 +544,8 @@ static void draw(HDC hdc, RECT& rc) {
         sc.y += RH + 5;
         if (!sc.visible(r)) return;
         std::wstring badge = k.pos == 1 ? L"顶" : k.pos > 0 ? (L"顶" + std::to_wstring(k.pos)) : L"库";
-        std::wstring sub = join_sub(join_sub(src_text(k.src, k.how, k.exact), stats_text(k.atk, k.def)),
+        std::wstring vals = join_sub(deck_vals_text(k.name, k.cost, k.atk, k.def), maybe_cost_text(k.maybe_cost));
+        std::wstring sub = join_sub(join_sub(src_text(k.src, k.how, k.exact), vals),
                                     k.pos > 0 ? (L"距牌库顶第 " + std::to_wstring(k.pos) + L" 张") : L"位置未知");
         std::wstring nm = k.name.empty() ? L"未知卡牌" : card_label(k.name, k.id);
         list_row(gfx, r, badge, k.pos == 1 ? ui::ACCENT_TXT : ui::NUM, k.name, nm, sub, 58, sc.hot(r) ? 1 : 0);
@@ -507,6 +553,7 @@ static void draw(HDC hdc, RECT& rc) {
         std::wstring extra = std::wstring(sec) + L" · " + WHY_TIP[k.why];
         if (k.name.empty()) extra += L"\n不知道是哪张牌";
         extra += k.pos > 0 ? (L"\n距牌库顶第 " + std::to_wstring(k.pos) + L" 张") : L"\n位置暂时未知";
+        if (!vals.empty()) extra += L"\n" + vals;
         sc.hover(r, card_tip(k.name, k.id, extra));
         sc.click(r, k.name);
     };
@@ -531,13 +578,14 @@ static void draw(HDC hdc, RECT& rc) {
             Gdiplus::RectF r(sc.x(), sc.y, sc.w(), RH);
             sc.y += RH + GAP;
             if (!sc.visible(r)) continue;
-            std::wstring sub = join_sub(join_sub(join_sub(deck_src_note(e), deck_cost_note(e)), stats_text(e.atk, e.def)),
+            std::wstring sub = join_sub(join_sub(join_sub(deck_src_note(e), deck_cost_note(e)), deck_vals_text(e.name, -1, e.atk, e.def)),
                                         e.shuffled ? (L"含局内洗入 " + std::to_wstring(e.shuffled) + L" 张") : L"");
             list_row(gfx, r, L"", ui::NUM, e.name, card_label(e.name, 0), sub, 64, sc.hot(r) ? 1 : 0);
             count_chip(gfx, e.count, r.X + r.Width - 10, r.Y + RH / 2);
             std::wstring extra = L"牌库剩余 " + std::to_wstring(e.count) + L" 张";
             if (e.shuffled) extra += L"（其中局内洗入 " + std::to_wstring(e.shuffled) + L" 张）";
             if (!deck_cost_note(e).empty()) extra += L"\n当前" + deck_cost_note(e);
+            if (const std::wstring dv = deck_vals_text(e.name, -1, e.atk, e.def); !dv.empty()) extra += L"\n" + dv;
             if (e.gen) {
                 extra += L"\n局内衍生：" + (e.src.empty() ? std::wstring(L"来源未能判断") : src_text(e.src, e.how, e.exact));
                 if (!e.src.empty())
@@ -588,11 +636,14 @@ static void draw(HDC hdc, RECT& rc) {
             if (!sc.visible(r)) continue;
             const std::string& nm = row.name;
             int why = row.why, n = row.n;
-            std::wstring sub = join_sub(stats_text(row.atk, row.def), why == WHY_SHUFFLED ? L"局内洗入" : L"曾公开后回库");
+            std::wstring vals = join_sub(deck_vals_text(nm, row.cost, row.atk, row.def), maybe_cost_text(row.maybe_cost));
+            std::wstring sub = join_sub(vals, why == WHY_SHUFFLED ? L"局内洗入" : L"曾公开后回库");
             if (!row.src.empty()) sub += L" · 来自 " + card_label(row.src, 0);
             list_row(gfx, r, L"×" + std::to_wstring(n), ui::ACCENT_TXT, nm, card_label(nm, 0), sub, 58, sc.hot(r) ? 1 : 0);
             tag(gfx, WHY_LBL[why], r.X + r.Width - 10, r.Y + RH / 2, why == WHY_SHUFFLED);
-            sc.hover(r, card_tip(nm, 0, L"对方牌库 · 已知 " + std::to_wstring(n) + L" 张\n" + WHY_TIP[why]));
+            std::wstring extra = L"对方牌库 · 已知 " + std::to_wstring(n) + L" 张\n" + WHY_TIP[why];
+            if (!vals.empty()) extra += L"\n" + vals;
+            sc.hover(r, card_tip(nm, 0, extra));
             sc.click(r, nm);
         }
         if (!tr.intel.empty()) {                     // 复制 / 开发对方卡组时看到的牌

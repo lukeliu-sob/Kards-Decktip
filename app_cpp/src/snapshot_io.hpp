@@ -126,7 +126,10 @@ static void write_snapshot() {
             const auto& k = tr.known[i];
             out << (i ? "," : "") << "{\"where\":" << json_quoted(SECTION_NAMES[k.section]) << ",\"id\":" << k.id
                 << ",\"name\":" << json_quoted(k.name) << ",\"pos_from_top\":" << k.pos
-                << ",\"why\":" << json_quoted(WHY_NAMES[k.why]) << "}";
+                << ",\"why\":" << json_quoted(WHY_NAMES[k.why]);
+            if (k.cost >= 0) out << ",\"cost\":" << k.cost;
+            if (k.atk >= 0 && k.def > 0) out << ",\"attack\":" << k.atk << ",\"defense\":" << k.def;
+            out << "}";
         }
         out << "],\"opponent_played\":[";
         for (size_t i = 0; i < tr.opp_groups.size(); ++i) {

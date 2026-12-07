@@ -121,12 +121,11 @@ BaseCardObject:
 `W_BattleKredit_C.KreditsValue / maxKreditsValue`（每方一个控件）；原生结构体 `MatchState.kredits_left/right、
 max_kredits_left/right`（只见于结构体定义，未找到持有它的对象）。`BaseCardObject.kredits` 是手牌里的当前费用，
 进场后实测为 0，所以出牌费用要取上一帧手牌里的值。`GS.OperationKreditsSpentThisTurn` 是行动方本回合单位行动费用。
-**卡牌效果改过的费用读不到**：`BP_CardFunctions_C.ChangeKreditCost` 经 `ChangeBuffsFromCards`，再用原生的
-`setAndEncryptKredit` / `setAndEncryptKreditBuff` 写入，密钥来自 `provideKeysAndFrameCount`；游戏用 `getAndDecryptKredit` /
-`getTotalKreditCost` 读。实测警察辅助信使队开发进卡组的牌，`kredits` 读出来仍是卡面花费、`kreditsBuff` 为 0
-（对局记录里这些牌打出时记的都是卡面花费）。`cipher` 字段不是费用的密钥（`cipher` 非 0 的实例 `kredits` 仍是明文）；
-`isKreditsBuff` 表示“这张牌会给指挥点”（战争债券、山姆大叔……），与费用改动无关。现在按规则修正：`MatchTracker::my_cost_fix`
-（牌库汇总与对局记录的出牌费用都用它），规则见下。
+**卡牌效果改过的费用**：`BP_CardFunctions_C.ChangeKreditCost` 一方面用原生的
+`setAndEncryptKredit` / `setAndEncryptKreditBuff` 写入加密字段（`kredits` 只保留创建/重置或打捞压到 3 时的基础值），另一方面实时把改动同步进明文反射映射
+`BaseCardObject.buffsFromCards`（`TMap<int32, CardBuffData>`，内层 `BuffMap` 为 `TMap<FString, int32>`，键为 `kredit_SetValue` / `kredit_permBuff` / `kredit_tempBuffGive`）。
+读取层（`Reader::read_eff_cost`）仅对我方牌及对方已揭示明牌（`isRevealed || cardSeen`）由 `kredits + buffsFromCards` 还原与 `getTotalKreditCost()` 一致的精确花费 `eff_cost`（`num == 0` 时直接复用卡对象缓冲，零额外系统调用；未揭示的对方牌不读取 `buffsFromCards`）。
+当未反射到 `buffsFromCards`（或推算对方未知手牌反制的费用区间）时，回退使用规则修正：`MatchTracker::my_cost_fix` / `MatchTracker::opp_cost_fix`，规则见下。
 
 **改费规则**（`kCostRules` / `kCostSrcRules`，`MatchTracker::track_costs`）。`ChangeKreditCost(牌, CardID, 数值, 模式, …)` 的模式：
 0 = 临时增益（`ApplyTheBuff`）、4 = 清除增益（`RemoveTheBuff`）、1 = 加减基础花费、2 = 设为数值。只建模 1 / 2 作用于手牌 / 卡组的：

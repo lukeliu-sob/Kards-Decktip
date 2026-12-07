@@ -2495,6 +2495,30 @@ static int run_filter_selftest() {
         };
         const AuraRow* sa = sonar_aura();
         check(sa && sa->left == 2, "grave active effects: sonar listed with the 2 opp hand cards still affected");
+        // ---- 对方明牌的卡面数值（B-095）：明牌带出当前花费与卡面攻防；费用按改费记录修正；未明牌的不带 ----
+        for (auto& c : q.zones[1][LOC_HAND]) if (c.id == 202) { c.revealed = true; c.cost = 3; c.max_attack = 8; c.max_defense = 6; }
+        {
+            TrackerView fv = make_tracker_view(q, TOP_FRONT);
+            const KnownCard* kc = nullptr;
+            for (const auto& x : fv.opp_hand_revealed) if (x.id == 202) kc = &x;
+            check(kc && kc->cost == 3 && kc->atk == 8 && kc->def == 6 && fv.opp_hand_revealed.size() == 1,
+                  "opp face: revealed hand card carries cost / atk / def, hidden ones stay out");
+            ht.update(fv);
+            std::vector<HandSlot> hs = opp_hand_slots(fv, ht);
+            const HandSlot* h22 = nullptr; int hid = 0;
+            for (const auto& h : hs) { if (h.id == 202) h22 = &h; else hid |= h.cost >= 0 || h.atk >= 0; }
+            const CardDetail* pd = detail_of("card_unit_panther_a_zimm");
+            // 我方主动声呐（对手手牌 +3）确定作用到 202：实例上的花费读不到改动，按记录从卡面推出 3 + 3；雷暴是随机 1 张，只进“可能”
+            check(h22 && h22->cost == pd->cost + 3 && h22->atk == 8 && h22->def == 6 && !hid && !h22->maybe_cost.empty(),
+                  "opp face: known hand row = printed cost + recorded changes, instance stats; random change only 'maybe'; hidden rows none");
+            HandGroup g22;                              // 明牌组（衍生组排在后面）
+            for (const auto& g : group_hand(hs)) if (g.kind == HG_NAMED) g22 = g;
+            check(g22.name == "card_unit_panther_a_zimm" && g22.cost == pd->cost + 3 && g22.atk == 8 && g22.def == 6,
+                  "opp face: hand group carries the face values");
+            check(!face_note("card_unit_panther_a_zimm", -1, 8, 6).empty() && face_note("card_unit_panther_a_zimm", pd->cost, pd->atk, pd->def).empty(),
+                  "opp face: note only when values differ from the printed card");
+        }
+        for (auto& c : q.zones[1][LOC_HAND]) if (c.id == 202) c.revealed = false;
         for (const auto& c : q.zones[1][LOC_HAND]) q.zones[1][LOC_GRAVE].push_back({c.id, c.name, 9, true});   // 对方打完手牌
         q.zones[1][LOC_HAND].clear();
         hstep();
@@ -3006,7 +3030,7 @@ static int run_filter_selftest() {
         check(oppdeck_parse(code, mk, ak, cards, unk, err) && unk == 0, "opp deck: demo code parses with every card recognised");
         int total = 0; for (const auto& [c, n] : cards) total += n;
         check(total == 39, "opp deck: demo code has 39 cards");
-        { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.decks.clear(); g_opp.active = 0; g_opp.next_id = 1; g_opp.live = false; g_opp.away = 0; g_opp.loaded = true; }
+        { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.decks.clear(); g_opp.actives.clear(); g_opp.keep_after_match = false; g_opp.next_id = 1; g_opp.live = false; g_opp.away = 0; g_opp.loaded = true; }
         const int id = oppdeck_add("  决赛 · 对手 X  ", code, err);
         check(id == 1 && oppdeck_add("", code, err) == 1 && oppdeck_active_id() == 0, "opp deck: adding the same code twice keeps one entry; not active unless set");
         TrackerView ov; ov.in_match = true; ov.mine = 0; ov.opp = 1; ov.opp_hand_count = 3;
@@ -3069,6 +3093,130 @@ static int run_filter_selftest() {
         oppdeck_remove(id);
         oppdeck_remove(99);
         check(oppdeck_all().empty(), "opp deck: removing an entry");
+        // ---- B-090：多套备选、变种筛选与信息隔离 ----
+        {
+            // 找一张苏联卡和一张日本卡用于验证盟国公开判定（绝不读 Snapshot.ally_faction）
+            std::string soviet_card, japan_card;
+            for (size_t k = 0; k < kCardDetailsCount && (soviet_card.empty() || japan_card.empty()); ++k) {
+                const CardDetail& cd = kCardDetails[k];
+                if (is_hq_card(cd.id)) continue;
+                if (soviet_card.empty() && strcmp(cd.nation, "苏联") == 0) soviet_card = cd.id;
+                if (japan_card.empty() && strcmp(cd.nation, "日本") == 0) japan_card = cd.id;
+            }
+            check(!soviet_card.empty() && !japan_card.empty(), "opp deck B-090: sample nation cards exist");
+            { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.decks.clear(); g_opp.actives.clear(); g_opp.keep_after_match = false; g_opp.next_id = 1; g_opp.live = false; g_opp.away = 0; g_opp.loaded = true; }
+            const std::string c_gs1 = oppdeck_demo_code("%%14|", 39, 0);
+            const std::string c_gs2 = oppdeck_demo_code("%%14|", 39, 5);
+            const std::string c_bu  = oppdeck_demo_code("%%25|", 39, 10);
+            const int d_gs = oppdeck_add("德苏快攻", c_gs1, err);
+            const int d_bu = oppdeck_add("英美控制", c_bu, err);
+            check(d_gs > 0 && d_bu > 0, "opp deck B-090: add two candidate decks");
+            // 国家不符不能添加为变种；相同牌表不重复添加
+            check(oppdeck_add_variant(d_gs, "错误国家", c_bu, err) == -1 && !err.empty(),
+                  "opp deck B-090: rejects variant with mismatched nations");
+            check(oppdeck_add_variant(d_gs, "重复", c_gs1, err) == 0,
+                  "opp deck B-090: adding duplicate variant returns existing index");
+            const int v2 = oppdeck_add_variant(d_gs, "带虎式", c_gs2, err);
+            check(v2 == 1, "opp deck B-090: adds second variant to deck");
+            // 找一张德国牌并确保它（按去掉变体后缀）只在变种 2 里出现
+            std::string only_v2;
+            {
+                std::lock_guard<std::mutex> lk(g_opp.mtx);
+                auto& m1 = g_opp.decks[d_gs].variants[0].cards;
+                auto& m2 = g_opp.decks[d_gs].variants[1].cards;
+                std::set<std::string> m1_stems;
+                for (const auto& [nm, cnt] : m1) m1_stems.insert(strip_variant(nm));
+                for (size_t k = 0; k < kCardDetailsCount && only_v2.empty(); ++k) {
+                    const CardDetail& cd = kCardDetails[k];
+                    if (is_hq_card(cd.id) || strcmp(cd.nation, "德国") != 0) continue;
+                    if (!m1_stems.count(strip_variant(cd.id))) only_v2 = cd.id;
+                }
+                if (!only_v2.empty()) m2[only_v2] += 1;
+            }
+            check(!only_v2.empty(), "opp deck B-090: variants differ by at least one card");
+
+            // 多套备选（德苏 + 英美）：对方主国德国，隐藏字段 ally_faction 故意设为苏联，但未出苏联牌 -> 不得激活
+            oppdeck_add_active(d_gs);
+            oppdeck_add_active(d_bu);
+            check(oppdeck_active_ids().size() == 2, "opp deck B-090: multiple actives stored");
+            auto ids = [](int from, int n) { Zone z; for (int k = 0; k < n; ++k) z.push_back({from + k, "", k, false}); return z; };
+            MatchTracker mt;
+            Snapshot s1; s1.local_side = 1; s1.match_key = 0x90; s1.turn = 1;
+            s1.main_faction[0] = 1; s1.ally_faction[0] = 4;                 // 对方主国德国；ally_faction=苏联是隐藏信息
+            s1.deck_ids_left = ids(100, 12);
+            TrackerView tv = make_tracker_view(s1, TOP_FRONT);
+            mt.update(tv);
+            const OppImportInfo wait_ally = opp_import_info(tv, mt);
+            check(!wait_ally.active && wait_ally.matched_count == 0,
+                  "opp deck B-090: does not use hidden Snapshot.ally_faction before an ally card is revealed");
+
+            // 对方打出日本牌（盟国 = 日本）-> 仍不匹配德苏 / 英美
+            s1.turn = 2; s1.deck_ids_left = ids(101, 11); s1.zones[0][LOC_GRAVE] = {{100, japan_card, 0, true}};
+            tv = make_tracker_view(s1, TOP_FRONT);
+            mt.update(tv);
+            check(!opp_import_info(tv, mt).active, "opp deck B-090: mismatched public ally stays inactive");
+
+            // 新局：对方主国德国，打出苏联牌（先确保这张苏联牌也在变种里，以便验证变种排除）
+            {
+                std::lock_guard<std::mutex> lk(g_opp.mtx);
+                g_opp.decks[d_gs].variants[0].cards[soviet_card] += 1;
+                g_opp.decks[d_gs].variants[1].cards[soviet_card] += 1;
+            }
+            MatchTracker mt2;
+            Snapshot s2; s2.local_side = 1; s2.match_key = 0x91; s2.turn = 1;
+            s2.main_faction[0] = 1;
+            s2.deck_ids_left = ids(100, 12);
+            TrackerView tv2 = make_tracker_view(s2, TOP_FRONT);
+            mt2.update(tv2);
+            s2.turn = 2; s2.deck_ids_left = ids(101, 11);
+            s2.zones[0][LOC_GRAVE] = {{100, soviet_card, 0, true}};
+            tv2 = make_tracker_view(s2, TOP_FRONT);
+            mt2.update(tv2);
+            // 此时主国+盟国都匹配德苏，但德苏有 2 个变种都兼容 -> 尚不唯一，不激活
+            const OppImportInfo two_vars = opp_import_info(tv2, mt2);
+            check(!two_vars.active && two_vars.matched_count == 2,
+                  "opp deck B-090: two compatible variants stay inactive until narrowed to one");
+
+            // 对方打出只有变种 2 才有的牌 -> 排除变种 1，锁定变种 2
+            s2.turn = 3; s2.deck_ids_left = ids(102, 10);
+            s2.zones[0][LOC_GRAVE].push_back({101, only_v2, 1, true});
+            tv2 = make_tracker_view(s2, TOP_FRONT);
+            mt2.update(tv2);
+            const OppImportInfo locked = opp_import_info(tv2, mt2);
+            check(locked.active && locked.matched_count == 1 && locked.deck_id == d_gs && locked.variant_idx == 1
+                  && locked.deck_name.find(L"带虎式") != std::wstring::npos,
+                  "opp deck B-090: public card eliminates other variant and locks unique match");
+
+            // 删除变种后至少保留 1 个；开启对局后保留备选后，对局结束不清空备选
+            check(oppdeck_remove_variant(d_gs, 1) && !oppdeck_remove_variant(d_gs, 0),
+                  "opp deck B-090: removes extra variant but keeps the last one");
+            oppdeck_set_keep(true);
+            TrackerView fin2 = tv2; fin2.s.finished = true;
+            oppdeck_poll(tv2); oppdeck_poll(fin2);
+            check(oppdeck_active_ids().size() == 2, "opp deck B-090: keep_after_match preserves actives after match end");
+            oppdeck_set_keep(false);
+            oppdeck_poll(tv2); oppdeck_poll(fin2);
+            check(oppdeck_active_ids().empty(), "opp deck B-090: disabling keep clears actives after match end");
+            // 单套单变种：已公开的主国与卡组不符时不提示（保留备选跨局使用时不会对所有对手弹出）
+            {
+                oppdeck_remove(d_gs); oppdeck_remove(d_bu);
+                const int d1 = oppdeck_add("单套", oppdeck_demo_code("%%14|", 39, 0), err);
+                oppdeck_set_active(d1);
+                MatchTracker m3;
+                Snapshot s3; s3.local_side = 1; s3.match_key = 0x92; s3.turn = 1;
+                s3.main_faction[0] = 2;                                         // 对方主国英国，卡组是德国
+                s3.deck_ids_left = ids(100, 12);
+                TrackerView sv3 = make_tracker_view(s3, TOP_FRONT);
+                m3.update(sv3);
+                const bool off = !opp_import_info(sv3, m3).active;
+                s3.main_faction[0] = 1;                                         // 对方主国德国
+                sv3 = make_tracker_view(s3, TOP_FRONT);
+                m3.update(sv3);
+                check(off && opp_import_info(sv3, m3).active,
+                      "opp deck B-090: single deck stays hidden when the public main nation mismatches");
+                oppdeck_remove(d1);
+            }
+        }
         g_oppdeck_persist = persist;
     }
     // ---- 排行榜（B-076）：视图保留（公开信息）；内容变化才写一行；记录行可读回 ----
@@ -3266,6 +3414,187 @@ static int run_filter_selftest() {
         hb = ha;
         check(ha.data() != hb.data() && stats_cache_key(ha) == stats_cache_key(hb),
               "stats cache key: independent of vector buffer address");
+    }
+    // ---- 明牌与牌库数值可靠性审查修复（B-095） ----
+    {
+        // 1) eff_cost（buffsFromCards 精确花费）隔离：只对明牌和我方生效，未揭示对方牌与隐蔽单位绝不泄露；精确花费不再挂 maybe_cost
+        Snapshot q; q.local_side = 0; q.match_key = 0xA1; q.turn = 4; q.local_turn = 1;
+        q.deck_ids_left = deck_of(1, 5); q.deck_ids_right = deck_of(100, 5);
+        q.deck_ids_right[0].eff_cost = 0;                                   // 未揭示对方牌库牌：不得带出
+        ZoneCard rev_h{201, "card_unit_panther_a_zimm", 0, true};           // cardSeen = true 明牌
+        rev_h.cost = 5; rev_h.eff_cost = 2; rev_h.max_attack = 4; rev_h.max_defense = 5;
+        ZoneCard hid_h{202, "card_unit_panzer_iii_f", 1, false};            // 未揭示手牌
+        hid_h.cost = 3; hid_h.eff_cost = 0; hid_h.max_attack = 9; hid_h.max_defense = 9;
+        ZoneCard cov_b{203, "card_unit_174th_independent", 0, true};        // 对方未揭示隐蔽单位
+        cov_b.covert = 1; cov_b.revealed = false; cov_b.attack_count = 0; cov_b.eff_cost = 1; cov_b.max_attack = 5; cov_b.max_defense = 5;
+        q.zones[1][LOC_HAND] = {rev_h, hid_h};
+        q.zones[1][LOC_HQ] = {{99, "card_location_berlin", 0, true}, cov_b};
+        q.zones[0][LOC_HQ] = {{98, "card_location_london", 0, true}};
+        MatchTracker mt;
+        mt.update(make_tracker_view(q, TOP_FRONT));
+        q.zones[0][LOC_GRAVE] = {{30, "card_event_storm2_thunderstorm2", 0, true}};   // 我方雷暴：随机 +1
+        TrackerView tv = make_tracker_view(q, TOP_FRONT);
+        mt.update(tv);
+        bool cov_clean = true;
+        for (const auto& c : tv.s.zones[1][LOC_HQ]) if (c.id == 203) cov_clean = c.name.empty() && c.eff_cost < 0 && c.max_attack < 0;
+        const auto hs = opp_hand_slots(tv, mt);
+        check(cov_clean && tv.opp_hand_revealed.size() == 1 && tv.opp_hand_revealed[0].cost == 2 && tv.opp_hand_revealed[0].cost_exact
+              && hs.size() == 2 && hs[0].cost == 2 && hs[0].cost_exact && hs[0].maybe_cost.empty()
+              && hs[1].name.empty() && hs[1].cost < 0 && hs[1].atk < 0,
+              "B-095 eff_cost: revealed hand uses exact cost with empty maybe_cost; hidden hand/deck/covert stripped");
+
+        // 2) 打捞单位（kredits=3, 1/1）回退计算 + 衍生来源改费（7075 铝 -> 零战 0 费）+ ORP 鹰号仅命中当前明牌
+        ZoneCard salv{4001, "card_unit_panther_a_zimm", 0, true};           // 打捞生成的 5 费单位基础压为 3 费、1/1（eff_cost 未反射回退）
+        salv.cost = 3; salv.max_attack = 1; salv.max_defense = 1;
+        q.zones[1][LOC_HAND] = {salv, hid_h};
+        q.zones[0][LOC_GRAVE].push_back({31, "card_event_active_sonar", 1, true});     // 对手手牌 +3
+        q.zones[0][LOC_GRAVE].push_back({32, "card_event_orp_orzel", 2, true});        // 仅 1 张明牌 -> 确定命中 4001 (+2)
+        tv = make_tracker_view(q, TOP_FRONT);
+        mt.update(tv);
+        const auto hs2 = opp_hand_slots(tv, mt);
+        check(hs2.size() == 2 && hs2[0].id == 4001 && hs2[0].cost == 3 + 3 + 2 && hs2[0].atk == 1 && hs2[0].def == 1,
+              "B-095 salvage & Orp Orzel: salvaged >3-cost unit starts at 3, single revealed card gets deterministic +2");
+
+        // 7075 铝：衍生进对方手牌的 A6M2 零战即使未明牌，花费也已知为 0
+        q.turn = 5;
+        q.zones[1][LOC_GRAVE].push_back({130, "card_event_7075_aluminium", 0, true});
+        ZoneCard zero{5001, "card_unit_zero", 2, false};
+        zero.spawner = 130;
+        q.zones[1][LOC_HAND].push_back(zero);
+        tv = make_tracker_view(q, TOP_FRONT);
+        mt.update(tv);
+        const auto hs3 = opp_hand_slots(tv, mt);
+        const HandSlot* hz = nullptr;
+        for (const auto& h : hs3) if (h.id == 5001) hz = &h;
+        check(hz && hz->name == "card_unit_zero" && hz->cost == 0,
+              "B-095 opp_src_cost: 7075 Aluminium derived Zero in opp hand resolves to cost 0");
+
+        // 3) 戈登高地人团（CT_CHOSEN 移回牌库顶并置 0 费）+ seen_hand_prev 记忆已揭示手牌
+        DeckWatch dw;
+        MatchTracker gt;
+        Snapshot g; g.local_side = 0; g.match_key = 0xA2; g.turn = 3; g.local_turn = 0;
+        g.main_faction[0] = 1; g.main_faction[1] = 2; g.battle_log_supported = true;
+        g.deck_ids_left = deck_of(1, 8); g.deck_ids_right = deck_of(100, 8);
+        g.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}};
+        g.zones[1][LOC_HQ] = {{99, "card_location_london", 0, true}};
+        g.zones[1][LOC_HAND] = {{205, "card_event_hms_spectre", 0, true}, {206, "card_event_interception", 1, false}};
+        auto gstep = [&] { dw.observe(g); TrackerView w = make_tracker_view(g, TOP_FRONT, &dw); gt.update(w); return w; };
+        gstep(); gstep();
+        // 对方打出戈登高地人团：把已明牌的 205（HMS 幽灵号，原 2 费）放回牌库顶并设为 0 费
+        g.turn = 4;
+        g.zones[1][LOC_HQ].push_back({140, "card_unit_gordon_highlanders", 1, true});
+        g.zones[1][LOC_HAND].erase(g.zones[1][LOC_HAND].begin());
+        g.deck_ids_right.insert(g.deck_ids_right.begin(), ZoneCard{205, "card_event_hms_spectre", 0, true});
+        g.battle_log.push_back({1, "choosecard", 140, 0, 4, {205}});
+        TrackerView gv = gstep();
+        bool top_zero = false;
+        for (const auto& k : gt.known)
+            if (k.section == KNOWN_OPP_DECK && k.id == 205 && k.pos == 1 && k.name == "card_event_hms_spectre" && k.cost == 0)
+                top_zero = true;
+        check(top_zero, "B-095 Gordon Highlanders: previously seen hand card placed on deck top keeps name and 0 cost");
+        // 下回合对方抽回 205（手牌中未再揭示），轮到我方且对方剩 0 费时仍能提示 0 费 HMS 幽灵号
+        g.turn = 5; g.local_turn = 1; g.ui_kredits_enemy = 0;
+        g.deck_ids_right.erase(g.deck_ids_right.begin());
+        g.zones[1][LOC_HAND].push_back({205, "card_event_hms_spectre", 1, false});
+        gv = gstep();
+        const CounterInfo gci = counter_info(gv, gt);
+        bool cm_zero = false;
+        for (const auto& op : gci.opts) if (op.name == "card_event_hms_spectre" && op.cost == 0) cm_zero = true;
+        check(cm_zero, "B-095 Gordon Highlanders: 0-cost countermeasure drawn back from deck warns at 0 enemy kredits");
+
+        // 3b) 戈登高地人团：战斗日志先于牌的移动读到（被选的牌这一帧还在手牌里），下一帧才回到卡组顶，0 费仍保留
+        {
+            DeckWatch dw2;
+            MatchTracker gt2;
+            Snapshot g2; g2.local_side = 0; g2.match_key = 0xA5; g2.turn = 3; g2.local_turn = 0;
+            g2.main_faction[0] = 1; g2.main_faction[1] = 2; g2.battle_log_supported = true;
+            g2.deck_ids_left = deck_of(1, 8); g2.deck_ids_right = deck_of(100, 8);
+            g2.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}};
+            g2.zones[1][LOC_HQ] = {{99, "card_location_london", 0, true}};
+            g2.zones[1][LOC_HAND] = {{205, "card_event_hms_spectre", 0, true}, {206, "card_event_interception", 1, false}};
+            auto g2step = [&] { dw2.observe(g2); TrackerView w = make_tracker_view(g2, TOP_FRONT, &dw2); gt2.update(w); return w; };
+            g2step(); g2step();
+            g2.turn = 4;
+            g2.zones[1][LOC_HQ].push_back({140, "card_unit_gordon_highlanders", 1, true});
+            g2.battle_log.push_back({1, "choosecard", 140, 0, 4, {205}});
+            g2step();                                                       // 205 仍在手牌
+            g2.zones[1][LOC_HAND].erase(g2.zones[1][LOC_HAND].begin());
+            g2.deck_ids_right.insert(g2.deck_ids_right.begin(), ZoneCard{205, "card_event_hms_spectre", 0, true});
+            g2step();
+            bool late_zero = false;
+            for (const auto& k : gt2.known)
+                if (k.section == KNOWN_OPP_DECK && k.id == 205 && k.pos == 1 && k.cost == 0) late_zero = true;
+            check(late_zero, "B-095 Gordon Highlanders: log read before the card moves still keeps 0 cost on deck top");
+        }
+
+        // 4) 反制排除上限（want_max）与场上加费光环（A6M3 零战三二型）：随机加费或光环在场时不误排除
+        MatchTracker ct;
+        Snapshot cq; cq.local_side = 0; cq.match_key = 0xA3; cq.turn = 5; cq.local_turn = 1;
+        cq.main_faction[0] = 1; cq.main_faction[1] = 2; cq.ui_kredits_enemy = 2;
+        cq.deck_ids_left = deck_of(1, 6); cq.deck_ids_right = deck_of(100, 6);
+        cq.zones[0][LOC_HQ] = {{98, "card_location_berlin", 0, true}, {50, "card_unit_a6m3_zeke", 1, true}}; // 敌方反制 +2
+        cq.zones[1][LOC_HQ] = {{99, "card_location_london", 0, true}};
+        cq.zones[0][LOC_HAND] = {{10, "card_event_blitzkrieg", 0, true}};
+        cq.zones[1][LOC_HAND] = {{300, "card_unit_panzer_iii_f", 0, false}};
+        auto cstep = [&] { TrackerView w = make_tracker_view(cq, TOP_FRONT); ct.update(w); return w; };
+        cstep();
+        // 我方雷暴随机给对手 1 张手牌 +1，对方雷暴随机给友方牌 -1 -> HMS 幽灵号（2费）下限=1，上限=2+1+2(零战)=5
+        cq.zones[0][LOC_GRAVE] = {{30, "card_event_storm2_thunderstorm2", 0, true}};
+        cq.zones[1][LOC_GRAVE] = {{130, "card_event_storm2_thunderstorm2", 0, true}};
+        cstep();
+        // 我方使用指令时对方剩 2 费未触发反制，等待结算帧
+        cq.zones[0][LOC_HAND].clear();
+        cq.zones[0][LOC_GRAVE].push_back({10, "card_event_blitzkrieg", 1, true});
+        for (int i = 0; i < MatchTracker::CM_SETTLE + 2; ++i) cstep();
+        const CounterInfo cinfo = counter_info(make_tracker_view(cq, TOP_FRONT), ct);
+        const CounterOpt* sp = nullptr;
+        bool sp_excl = false;
+        for (const auto& op : cinfo.opts) if (op.name == "card_event_hms_spectre") sp = &op;
+        for (const auto& op : cinfo.excluded) if (op.name == "card_event_hms_spectre") sp_excl = true;
+        check(sp && sp->cost == 1 && sp->max_cost == 5 && !sp_excl,
+              "B-095 counter want_max & Zeke aura: min cost=1 warns, max cost=5 prevents false exclusion at 2 kredits");
+
+        // 5) 洗入流星被暗抽后身材不消失（不泄露抽牌时机）+ deck_vals_text 无重复 + group_hand 合并 maybe_cost + 我方牌库顶部分增益隔离
+        DeckWatch mdw;
+        MatchTracker mtr;
+        Snapshot mq; mq.local_side = 0; mq.match_key = 0xA4; mq.turn = 2;
+        ZoneCard my_brit{11, "card_unit_5th_brigade", 0, false};             // 我方英国单位（若有详情则测试统一增益）
+        const CardDetail* bd = detail_of("card_unit_gloster_gladiator");
+        my_brit = ZoneCard{11, "card_unit_gloster_gladiator", 0, false};
+        if (bd) { my_brit.max_attack = bd->atk; my_brit.max_defense = bd->def + 2; } // 国民服役 +2 防御
+        mq.deck_ids_left = {my_brit, {12, "card_event_blitzkrieg", 1, false}, {13, "card_event_blitzkrieg", 2, false}};
+        mq.deck_ids_right = deck_of(100, 6);
+        mdw.observe(mq);
+        mq.turn = 4;
+        ZoneCard m62{4002, "card_unit_meteor", 0, false}; m62.max_attack = 6; m62.max_defense = 2;
+        mq.deck_ids_right.insert(mq.deck_ids_right.begin() + 2, m62);        // 洗入中段
+        mdw.observe(mq);
+        // 下一回合对方暗抽走 4002 进入手牌：洗入列表仍保留 4002，且 6/2 身材不得消失
+        mq.turn = 5;
+        mq.deck_ids_right.erase(mq.deck_ids_right.begin() + 2);
+        mq.zones[1][LOC_HAND].push_back({4002, "card_unit_meteor", 0, false});
+        mdw.observe(mq);
+        TrackerView mtv = make_tracker_view(mq, TOP_FRONT, &mdw);
+        mtr.update(mtv);
+        bool shuf_kept = false, my_buffed = !bd;
+        for (const auto& k : mtr.known)
+            if (k.section == KNOWN_OPP_DECK && k.id == 4002 && k.atk == 6 && k.def == 2) shuf_kept = true;
+        for (const auto& e : mtr.my_deck)
+            if (bd && e.name == "card_unit_gloster_gladiator" && e.atk == bd->atk && e.def == bd->def + 2) my_buffed = true;
+        // 若我方出现 P-38H 闪电（牌库顶部分增益），未知位置的牌库单位不再暴露身材
+        mq.zones[0][LOC_GRAVE].push_back({25, "card_unit_p_38_lightning_home", 0, true});
+        mdw.observe(mq);
+        TrackerView mtv2 = make_tracker_view(mq, TOP_FRONT, &mdw);
+        const std::wstring dv62 = deck_vals_text("card_unit_meteor", -1, 6, 2);
+        const std::wstring dv11 = deck_vals_text("card_unit_meteor", -1, 1, 1);
+        HandSlot s_a, s_b;
+        s_a.id = 1; s_a.name = "card_unit_zero"; s_a.cost = 2; s_a.atk = 2; s_a.def = 1; s_a.maybe_cost = {"card_a"};
+        s_b = s_a; s_b.id = 2; s_b.maybe_cost = {"card_a", "card_b"};
+        const auto mgs = group_hand({s_a, s_b});
+        check(shuf_kept && my_buffed && !mtv2.deck_stats.count(11)
+              && dv62.find(L"攻 6 / 防 2") != std::wstring::npos && dv62.find(L"身材") == std::wstring::npos && dv11 == L"身材 1/1"
+              && mgs.size() == 1 && mgs[0].maybe_cost.size() == 2,
+              "B-095 deck stats & UI helpers: shuffled meteor keeps stats on secret draw, top-buff hides order, no duplicate stats text");
     }
     return fails ? 1 : 0;
 }

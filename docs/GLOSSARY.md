@@ -50,7 +50,7 @@
 | 开发 / 多选一 | `develop` `choice` `spawnCardChosen` | 结果不泄露卡名 |
 | 预报 / 天气 | `forecast_source` `weather` `WeatherCat` | |
 | 转换 / 变成另一张 | `conv_of` `conv_into` `track_converts` `converted` | |
-| 改费 / 费用 / 减费 | `kCostRules` `kCostSrcRules` `track_costs` `track_opp_hand_costs` `my_cost_fix` `OppHandMod` `OppDeckMod` | |
+| 改费 / 费用 / 减费 | `kCostRules` `kCostSrcRules` `track_costs` `track_opp_hand_costs` `my_cost_fix` `OppHandMod` `OppDeckMod` `opp_cost_fix`（对方明牌 / 反制的当前花费） `face_note`（明牌数值与卡面不同的注记） | |
 | 指挥点 | `kredits` `kredit_lines` | |
 | 预备模式 / 预备牌 | `g_reserve_mode` `is_reserved_card` `gen_reserve_extra` | |
 | 起手 / 换牌 / 调度 | `mulligan` `mulligan_tick` | |

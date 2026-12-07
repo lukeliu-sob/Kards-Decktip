@@ -893,9 +893,13 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 if (!wcsncmp(q, L"-demo", 5)) {
                     q += 5;
                     g_oppdeck_persist = false;
+                    { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.decks.clear(); g_opp.actives.clear(); g_opp.next_id = 1; g_opp.loaded = true; }
                     std::wstring err;
-                    const int a = oppdeck_add(narrow(L"八强赛 · 对手 A"), oppdeck_demo_code("%%43|", 39), err);
-                    oppdeck_add("", oppdeck_demo_code("%%45|", 40), err);
+                    const int a = oppdeck_add(narrow(L"德苏快攻"), oppdeck_demo_code("%%14|", 39, 0), err);
+                    oppdeck_add_variant(a, narrow(L"带虎式"), oppdeck_demo_code("%%14|", 39, 3), err);
+                    const int b = oppdeck_add(narrow(L"苏美控制"), oppdeck_demo_code("%%45|", 39, 6), err);
+                    oppdeck_add_active(a);
+                    oppdeck_add_active(b);
                     g_od_sel = a ? a : g_od_sel;
                 }
                 if (*q == L':') {
@@ -986,8 +990,11 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 const int odid = oppdeck_add("", oppdeck_demo_code("%%43|", 36), e);
                 std::lock_guard<std::mutex> lk(g_app.mtx);
                 std::lock_guard<std::mutex> lk2(g_opp.mtx);
-                for (const auto& g : g_app.tracker.opp_groups) if (!is_hq_card(g.name) && !g.name.empty()) g_opp.decks[odid].cards[g.name] += 1;
-                g_opp.active = odid;
+                if (!g_opp.decks[odid].variants.empty())
+                    for (const auto& g : g_app.tracker.opp_groups)
+                        if (!is_hq_card(g.name) && !g.name.empty()) g_opp.decks[odid].variants[0].cards[g.name] += 1;
+                g_opp.actives.clear();
+                g_opp.actives.insert(odid);
             }
             if (state == L"custom") {
                 g_ov[OVP_MY].fh = 0.30f;                                            // 我方牌库调矮（出现滚动条）

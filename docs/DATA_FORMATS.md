@@ -401,16 +401,17 @@ next_match 结束、且记录里首次输出的 `action` 与新动作流同序�
 一轮的识别：已选的牌只增不减；连续 `NEW_RUN_FRAMES` 帧（约 1 秒）读到的已选牌不包含已记下的才另起一个文件。
 
 
-## 对手卡组 `live/opp_decks.json`（B-089）
+## 对手卡组 `live/opp_decks.json`（B-089 / B-090）
 
-“对手卡组”页存下的对手卡组（`OppDeckBook` / `g_opp`），有变化时整份重写（先写 `.tmp` 再替换）：
+“对手卡组”页存下的对手卡组（`OppDeckBook` / `g_opp`），有变化时整份重写（先写 `.tmp` 再替换）；读取时向后兼容 schema 1（单 `active`、单 `code`）：
 
 ```json
-{"schema": 1, "active": 2, "decks": [{"id": 1, "name": "八强赛 · 对手 A", "code": "%%43|…", "added": "1796181816648"}]}
+{"schema": 2, "keep": false, "actives": [1, 2], "decks": [{"id": 1, "name": "德苏快攻", "added": "1796181816648", "variants": [{"label": "", "code": "%%14|…"}, {"label": "带虎式", "code": "%%14|…"}]}]}
 ```
 
-- `decks[]`：`id`（递增）、`name`（可空，界面按国家和张数显示）、`code`（游戏卡组代码，`deck_code_cards` 只取主卡组；牌在读取时由 `import_ids.json` 还原，认不出的不计）、`added`（添加时刻，unix 毫秒，写成字符串）。
-- `active`：当前对手的 `id`（0 = 没有）。轮询线程启动后第一帧读这个文件；本局读到结束（`Snapshot.finished`）时清掉并重写文件，没读到结束就离开对局的，连续 `OPPDECK_AWAY_FRAMES` 帧不在对局才清（偶发读不到对局不算）。结果画面里新指定的当前对手保留到下一局。
+- `decks[]`：`id`（递增）、`name`（可空，界面按国家和张数显示）、`added`（添加时刻，unix 毫秒，写成字符串）、`variants[]`（至少 1 个变种，国家须一致；每项含 `label` 变种名和 `code` 游戏卡组代码，`deck_code_cards` 只取主卡组，牌在读取时由 `import_ids.json` 还原，认不出的不计）。
+- `actives`：当前勾选的备选卡组 `id` 列表（空数组 = 未选）。`keep`：是否在对局结束后保留备选（默认 `false`）。
+- 轮询线程启动后第一帧读这个文件；`keep` 为 `false` 时，本局读到结束（`Snapshot.finished`）或连续 `OPPDECK_AWAY_FRAMES` 帧不在对局时清掉 `actives` 并重写文件（偶发读不到对局不算）。结果画面里新指定的备选保留到下一局。
 
 ## 卡组本 `live/decks.json`（B-078）
 

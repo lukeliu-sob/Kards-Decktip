@@ -259,6 +259,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `Reader::read_history` 成员函数
   - `Reader::history_sources` 成员函数
   - `Reader::read_card_map` 成员函数 — 读 TMap<int32, UObject*>（TSparseArray + TBitArray<inline 4>）→ 卡牌列表
+  - `Reader::resolve_buffs` 成员函数
+  - `Reader::read_eff_cost` 成员函数
   - `Reader::read_card` 成员函数
   - `Reader::same_cards` 成员函数
   - `Reader::read_match` 成员函数
@@ -326,16 +328,17 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `MatchEdge` 结构体 — 换局判定（DeckWatch / MatchTracker 共用）
   - `MatchEdge::step` 成员函数
 - `covert_hidden` 函数 — 隐蔽（Covert）单位在揭示前背面朝上：对方看不到是哪张、也看不到身材
+- `opp_hand_shown` 函数 — 对方手牌里玩家看得到卡面的明牌
+- `deck_stats_public` 函数 — 在牌库里的身材玩家能由公开信息推出的牌：流星——攻击结算之后，按结算后的身材（已计入反击伤害，如攻击单位后
 - `DeckWatch` 结构体
   - `DeckWatch::observe` 成员函数
 - `DeckOrientation` 类型别名
 - `KnownCard` 结构体 — pos：距牌库顶第几张（1=顶），-1=未知
+- `known_face` 函数
 - `ViewAction` 结构体 — 过滤后的一条动作（动作流 Snapshot.actions → make_tracker_view → TrackerView.actio…
 - `TrackerView` 结构体
 - `hide_order` 函数
 - `deck_revealed` 函数 — 牌库（权威 DeckCardIDs 顺序）里的明牌及其距顶位置
-- `opp_hand_shown` 函数 — 对方手牌里玩家看得到卡面的明牌
-- `deck_stats_public` 函数 — 在牌库里的身材玩家能由公开信息推出的牌：流星——攻击结算之后，按结算后的身材（已计入反击伤害，如攻击单位后
 - `filter_actions` 函数 — 动作流的过滤（make_tracker_view 调用）
 - `make_tracker_view` 函数
 - `log_lists` 函数 — 战斗日志里有没有一条 type 类型、受影响的牌包含 id 的条目（inst 非空时要求发起者为 *inst，-1 = 不限）
@@ -353,7 +356,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `KnownSection` 枚举
 - `KnownWhy` 枚举
 - 全局：`WHY_NAMES`
-- `KnownRow` 结构体
+- `KnownRow` 结构体 — cost：明牌的当前花费（按改费记录修正
 - `GenHint` 结构体 — 对方衍生牌：src 为来源卡（空 = 未能归因）
 - `is_hq_card` 函数
 
@@ -410,6 +413,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `MatchTracker::reset` 成员函数
 - `MatchTracker::CmEvent` 结构体 — cond：这次时机满足的 CmCond
 - `MatchTracker::CmExcl` 结构体 — card：触发时机的我方牌（对局诊断用
+- `MatchTracker::CmMinePrev` 结构体
   - `MatchTracker::cm_reset_turn` 成员函数
   - `MatchTracker::track_counter_turn` 成员函数
   - `MatchTracker::cm_excluded` 成员函数 — 反制 cm 本回合是否已排除：某次时机发生时对方剩余指挥点 ≥ max_cost（对方手里这张最高可能的花费）却没触发
@@ -417,6 +421,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `MatchTracker::track_intel` 成员函数 — 对方牌库情报
   - `MatchTracker::track_grave` 成员函数 — 坟场：每个稳定帧比较全部 id 的位置
   - `MatchTracker::my_cost_fix` 成员函数 — 我方实例费用的规则修正
+  - `MatchTracker::opp_src_cost` 成员函数 — 对方衍生来源改费（7075 铝 / 皇国二号兵器 / 警察辅助信使队 / 异乡之翼 / 供应链 / 航母战 / 先发制人）
+  - `MatchTracker::opp_cost_fix` 成员函数 — 对方一张牌的当前花费（读取层未反射到 buffsFromCards 时的规则回退，以及未知手牌反制提示的区间推算）：
   - `MatchTracker::src_cost` 成员函数
 - `MatchTracker::CostMod` 结构体 — by：最近一次
 - `MatchTracker::CostPending` 结构体
@@ -659,14 +665,16 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- opp deck book`**
 
+- `OppVariant` 结构体
 - `OppDeck` 结构体
 - `OppDeckBook` 结构体
 - `OPPDECK_AWAY_FRAMES` 全局 — 对局进行中连续这么多帧（250ms 一帧）读不到对局才当作已离开（没读到结束就退出的对局）
 - `trim` 函数
+- `oppdeck_variant_total` 函数
 - `g_oppdeck_persist` 全局 — false：演示 / 自检，不读写 opp_decks.json
 - `g_opp` 全局 — 界面线程写卡组
 - `oppdeck_parse` 函数 — 游戏卡组代码 → 国家与牌
-- `oppdeck_demo_code` 函数 — 演示 / 自检用的一副卡组代码（B-089 的界面预览）：从卡组代码标识表里顺次取 n 张非总部卡，每 5 张有一张是 2 张（总数按 n…
+- `oppdeck_demo_code` 函数 — 演示 / 自检用的一副卡组代码（B-089 / B-090）：从卡组代码标识表里从 skip 起顺次取 n 张非总部卡，
 
 **`// ---- persistence`**
 
@@ -676,11 +684,20 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- 编辑（界面线程；默认名称 oppdeck_default_name 在 page_oppdeck.hpp）`**
 
-- `oppdeck_add` 函数 — 添加卡组：同一份代码已经存过时不重复添加，直接返回那一套的 id
+- `oppdeck_add` 函数 — 添加卡组：同一份代码（牌表与国家完全一致）已经存过时不重复添加，直接返回那一套的 id
+- `oppdeck_add_variant` 函数 — 给已有卡组添加一个变种：主国与盟国必须与该卡组一致
+- `oppdeck_remove_variant` 函数 — 删除指定变种（至少保留 1 个变种）
 - `oppdeck_remove` 函数
-- `oppdeck_set_active` 函数
+- `oppdeck_set_active` 函数 — 设为唯一备选（id == 0 清空
+- `oppdeck_add_active` 函数
+- `oppdeck_toggle_active` 函数
+- `oppdeck_clear_actives` 函数
+- `oppdeck_set_keep` 函数
+- `oppdeck_keep` 函数
 - `oppdeck_all` 函数 — id 升序（拷贝，界面线程用）
+- `oppdeck_active_ids` 函数
 - `oppdeck_active_id` 函数
+- `oppdeck_ver` 函数
 - `oppdeck_poll` 函数 — 轮询线程（持 g_app.mtx）：第一次调用时读卡组文件
 
 ## app_cpp/src/board_log.hpp
@@ -796,6 +813,9 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `open_detail` 函数
 - `stats_text` 函数 — 牌库里的身材（流星等）：“身材 4/4”
 - `join_sub` 函数
+- `face_note` 函数 — 明牌的卡面数值与卡面（详情数据）不同时注明（B-095）：“花费 2（卡面 4）”“攻 5 / 防 3（卡面 4 / 2）”，用 · 连接
+- `deck_vals_text` 函数 — 牌库 / 衍生提示的花费与身材说明：身材变化时用 face_note 对比卡面，未变化但仍带出（如 1/1 流星）时用 stats_tex…
+- `maybe_cost_text` 函数 — 可能改了这张明牌的费用、但不确定的来源：“可能被 X、Y 改费”
 
 ## app_cpp/src/main_view.hpp
 
@@ -846,7 +866,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `is_counter_card` 函数
 - `faction_of_zh` 函数 — 卡名对应的 EFactionEnum（faction_zh 的反查）
 - `counter_pool` 函数 — 卡池里某国的反制（按卡名）
-- `counter_cost` 函数 — 一张对方手牌如果是反制 cm（卡面 base），它当前最低（want_max：最高）可能的花费
+- `counter_cost` 函数 — 一张对方手牌如果是反制 cm（卡面 base），它当前可能的花费：
 - `counter_info` 函数
 - `UprisingInfo` 结构体 — 起义：“对所有单位造成等同于本局对战此前被消灭的波兰单位数的伤害”——双方被消灭的波兰单位都算
 - `uprising_info` 函数
@@ -884,9 +904,11 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `GraveInfo` 结构体
 - `grave_info` 函数
 
-**`// ---- 对手卡组（B-089）：赛前导入的对手卡组里，本局还没用过的牌。只看玩家自己提供的卡组和 MatchTracker 记下的`**
+**`// ---- 对手卡组（B-089）：导入的对手备选卡组（B-090：可多套、每套可含多变种）里，本局还没用过的牌。`**
 
-- `OppImportRow` 结构体 — “对方公开过、来自开局套牌”的张数（PlayedGroup.from_deck，按实例 id 判定来源，是确定的），不从隐藏区读任何牌：
+- `nation_key_zh` 函数 — 只看玩家自己提供的卡组与公开信息：对方主国（总部）、对方盟国（opp_ally_info，绝不读 Snapshot.ally_factio…
+- `opp_variant_compatible` 函数
+- `OppImportRow` 结构体
 - `OppImportInfo` 结构体
 - `opp_import_info` 函数
 
@@ -1251,22 +1273,26 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 主窗口“对手卡组”页（B-089）`**
 
 - `g_od_sel` 全局 — 选中的卡组 id
+- `g_od_var` 全局 — 当前查看的变种下标（0 起）
 - `g_od_edit` 全局 — 正在输入的框：0 无 / BTN_OD_NAME / BTN_OD_CODE
 - `g_od_code` 全局 — 两个输入框的内容（点进框时带进 ArEdit 风格的编辑状态）
 - `g_od_err` 全局 — 添加失败的原因（成功后清空）
 - `g_od_msg_btn` 全局 — 刚点过的按钮：按钮上显示结果 2 秒
 - 全局：`g_od_msg_ok` `g_od_msg_at`
-- `g_od_del_at` 全局 — 第一次点“删除”的时刻（3 秒内再点才删）
+- `g_od_del_at` 全局 — 第一次点“删除卡组”的时刻（3 秒内再点才删）
+- `g_od_vdel_at` 全局 — 第一次点“删变种”的时刻（3 秒内再点才删）
 - `oppdeck_default_name` 函数
 - `oppdeck_title` 函数
+- `oppdeck_variant_label` 函数
 - `oppdeck_cards` 函数 — 按费用、卡名
 - `oppdeck_find` 函数
 - `oppdeck_page_open` 函数 — 进入这一页：读卡组文件（演示 / 自检只标记为已读）
 - `oppdeck_end_edit` 函数
 - `oppdeck_char` 函数 — 输入：可打印字符进输入框，Ctrl+V 粘贴（只取第一行）
-- `oppdeck_add_from_fields` 函数 — 添加
+- `oppdeck_add_from_fields` 函数 — 添加新卡组
+- `oppdeck_add_variant_from_fields` 函数 — 添加为当前选中卡组的新变种
 - `oppdeck_page_button` 函数 — 按钮
-- `oppdeck_key` 函数 — 按键：Enter = 添加并设为当前对手，Esc = 放弃输入
+- `oppdeck_key` 函数 — 按键：Enter = 添加并加入备选，Esc = 放弃输入
 - `od_field` 函数 — 输入框
 - `draw_oppdeck_page` 函数
 
@@ -1434,6 +1460,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- 对方手牌受到的改费：手牌条“手牌中有 X 张牌受到 A 影响”；离开手牌去掉；有筛选条件 / 随机的只给上限 ----`**
 
+**`// ---- 对方明牌的卡面数值（B-095）：明牌带出当前花费与卡面攻防；费用按改费记录修正；未明牌的不带 ----`**
+
 **`// ---- 反制提示：我方回合、对方国家卡池里剩余指挥点够触发的反制；卡组减费扩大范围；对方手牌真名不影响结果 ----`**
 
 **`// ---- 反制排除：我方回合内的操作（部署 / 指令）时对方费用够却没触发 → 排除；触发了 → 这次不用，触发的那张排除；换回合清空 ----`**
@@ -1454,6 +1482,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- 对手卡组（B-089）：卡组代码解析、还没用过的牌、对局结束后清除当前对手（不读写磁盘）----`**
 
+**`// ---- B-090：多套备选、变种筛选与信息隔离 ----`**
+
 **`// ---- 排行榜（B-076）：视图保留（公开信息）；内容变化才写一行；记录行可读回 ----`**
 
 **`// ---- 结算段位（B-076）：footer 之后 EndDetails 变成新值时补一行 rank_result；记录页 / 战报读出 ----`**
@@ -1469,6 +1499,8 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 **`// ---- 快照输出（B-091）：中文路径、JSON 转义、内容未变不重复写盘 ----`**
 
 **`// ---- 悬浮窗内容签名（B-093）：按窗精准检测变化 ----`**
+
+**`// ---- 明牌与牌库数值可靠性审查修复（B-095） ----`**
 
 ## app_cpp/src/cli.hpp
 

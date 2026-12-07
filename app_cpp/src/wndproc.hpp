@@ -226,8 +226,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (wp == 1) {                       // 数据刷新：按需重绘主窗口 + 叠加层按内容变化重画
             if (!IsIconic(hwnd)) {
-                static uint64_t last_rev = UINT64_MAX;
-                static int last_kind = -1, last_turn = -2, last_od_act = -1;
+                static uint64_t last_rev = UINT64_MAX, last_od_ver = UINT64_MAX;
+                static int last_kind = -1, last_turn = -2;
                 static bool last_in_match = false, last_unstable = false;
                 static std::wstring last_status;
                 static std::string last_client;
@@ -256,9 +256,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 const ULONGLONG now = GetTickCount64();
                 if (!need_paint && g_page == PAGE_OPPDECK) {
-                    int od_act = 0;
-                    { std::lock_guard<std::mutex> lk(g_opp.mtx); od_act = g_opp.active; }
-                    if (od_act != last_od_act) { last_od_act = od_act; need_paint = true; }
+                    const uint64_t od_ver = oppdeck_ver();
+                    if (od_ver != last_od_ver) { last_od_ver = od_ver; need_paint = true; }
                 }
                 if (!need_paint) {
                     if ((g_page == PAGE_HISTORY || g_page == PAGE_STATS) && g_hist_scan_on && (!g_hist_scanned || now - g_hist_scanned >= 3000))
@@ -271,7 +270,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         need_paint = true;
                     else if (g_page == PAGE_DRAFT && g_draft_msg_at && now - g_draft_msg_at < 2500)
                         need_paint = true;
-                    else if (g_page == PAGE_OPPDECK && ((g_od_msg_at && now - g_od_msg_at < 2500) || (g_od_del_at && now - g_od_del_at < 3500)))
+                    else if (g_page == PAGE_OPPDECK && ((g_od_msg_at && now - g_od_msg_at < 2500) || (g_od_del_at && now - g_od_del_at < 3500) || (g_od_vdel_at && now - g_od_vdel_at < 3500)))
                         need_paint = true;
                 }
                 if (need_paint) InvalidateRect(hwnd, nullptr, FALSE);

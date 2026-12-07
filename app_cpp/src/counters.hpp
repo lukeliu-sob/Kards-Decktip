@@ -135,21 +135,36 @@ static std::vector<std::string> counter_pool(int faction, bool reserve) {
     }
     return out;
 }
-// 一张对方手牌如果是反制 cm（卡面 base），它当前最低（want_max：最高）可能的花费；by 收集改过花费的来源
+// 一张对方手牌如果是反制 cm（卡面 base），它当前可能的花费：
+//  · want_max = false（可触发下限）：不确定的改费只算减费，场上压制状态未知的光环只算可能降费的；
+//  · want_max = true（反制排除上限）：不确定的改费只算加费，场上可能生效的加费光环一并计入，避免误排除。
 static int counter_cost(const MatchTracker& tr, int32_t id, const std::string& cm, int base, std::vector<std::string>& by,
-                        bool want_max = false) {
-    int c = base;
-    auto apply = [&](const CostRule* r, const std::string& src, bool unsure) {
-        if (!r || c < 0 || !cost_filter_ok(r->filter, cm, c)) return;
-        int nc = r->set ? r->val : c + r->val;
-        if (r->val < 0 && !r->set && nc < r->floor) nc = std::min(c, r->floor);   // “花费至少为 1”
-        nc = std::max(0, nc);
-        if (unsure && (want_max ? nc < c : nc > c)) return;   // 不一定作用到这张：求最低时加费不算，求最高时减费不算
-        if (nc != c && std::find(by.begin(), by.end(), src) == by.end()) by.push_back(src);
-        c = nc;
+                        bool want_max = false, const TrackerView* v = nullptr) {
+    (void)base;
+    int c = tr.opp_cost_fix(id, cm, -1, &by, nullptr, false, want_max);
+    if (!v || c < 0) return c;
+    const CardDetail* d = detail_of(cm);
+    const bool non_brit = d && strcmp(d->nation, "英国") != 0;
+    auto push_by = [&](const std::string& s) {
+        if (std::find(by.begin(), by.end(), s) == by.end()) by.push_back(s);
     };
-    for (const auto& m : tr.opp_deck_mods) if (m.ids.count(id)) apply(m.rule, m.src, m.pre);   // 在卡组里时受到的先发生
-    for (const auto& m : tr.opp_hand_mods) if (m.ids.count(id)) apply(m.rule, m.src, m.random || m.pre);
+    bool opp_big_red = false;
+    int tax = 0;
+    for (int l : {LOC_HQ, LOC_FRONT}) {
+        for (const auto& u : v->s.zones[v->mine][l])
+            if (strip_variant(u.name) == "card_unit_a6m3_zeke") { tax += 2; if (want_max) push_by(u.name); }
+        for (const auto& u : v->s.zones[v->opp][l]) {
+            const std::string sn = strip_variant(u.name);
+            if (sn == "card_unit_big_red_one") opp_big_red = true;
+            else if (non_brit && sn == "card_unit_layforce") { tax += 1; if (want_max) push_by(u.name); }
+            else if (non_brit && sn == "card_unit_raf_mustang") { tax += 2; if (want_max) push_by(u.name); }
+        }
+    }
+    if (opp_big_red) {
+        if (!want_max && c > 4) { c = 4; push_by("card_unit_big_red_one"); }
+        else if (want_max && c < 4) { c = 4; push_by("card_unit_big_red_one"); }
+    }
+    if (want_max && tax > 0) c += tax;
     return c;
 }
 static CounterInfo counter_info(const TrackerView& v, const MatchTracker& tr) {
@@ -171,12 +186,13 @@ static CounterInfo counter_info(const TrackerView& v, const MatchTracker& tr) {
     }
     ci.kredits = v.s.ui_kredits_enemy;
     std::map<std::string, CounterOpt> best;
-    auto consider = [&](int32_t id, const std::string& cm, bool known, const std::string& gsrc) {
+    auto consider = [&](const HandSlot& h, const std::string& cm, bool known, const std::string& gsrc) {
         const CardDetail* d = detail_of(cm);
         if (!d || d->cost < 0) return;
         std::vector<std::string> by, by_max;
-        const int c = counter_cost(tr, id, cm, d->cost, by);
-        const int cmax = counter_cost(tr, id, cm, d->cost, by_max, true);
+        int c = counter_cost(tr, h.id, cm, d->cost, by, false, &v);
+        int cmax = counter_cost(tr, h.id, cm, d->cost, by_max, true, &v);
+        if (known && h.cost_exact && h.cost >= 0) c = cmax = h.cost;
         auto it = best.find(cm);
         if (it == best.end()) {
             CounterOpt o; o.name = cm; o.base = d->cost; o.cost = c; o.max_cost = cmax; o.by = by; o.known = known; o.gen_src = gsrc;
@@ -204,7 +220,7 @@ static CounterInfo counter_info(const TrackerView& v, const MatchTracker& tr) {
         if (any) cands = pool;
         if (cands.empty()) continue;
         ++ci.hand_n;
-        for (const auto& c : cands) consider(h.id, c, known, any ? std::string() : gsrc);
+        for (const auto& c : cands) consider(h, c, known, any ? std::string() : gsrc);
     }
     // 本回合按我方操作排除（实验性，g_cm_exclude）：已触发过的；某次时机发生时对方剩余指挥点够它最高可能的花费、却没触发的
     const bool excl = g_cm_exclude.load();
@@ -681,12 +697,35 @@ static GraveInfo grave_info(const TrackerView& v, const MatchTracker& tr, int si
     return G;
 }
 
-// ---- 对手卡组（B-089）：赛前导入的对手卡组里，本局还没用过的牌。只看玩家自己提供的卡组和 MatchTracker 记下的
-// “对方公开过、来自开局套牌”的张数（PlayedGroup.from_deck，按实例 id 判定来源，是确定的），不从隐藏区读任何牌：
-// 还没用过 = 导入张数 − 已公开。已公开含进过弃牌区的（从手牌弃掉、从牌库弃掉），公开过一次就一直算
+// ---- 对手卡组（B-089）：导入的对手备选卡组（B-090：可多套、每套可含多变种）里，本局还没用过的牌。
+// 只看玩家自己提供的卡组与公开信息：对方主国（总部）、对方盟国（opp_ally_info，绝不读 Snapshot.ally_faction）
+// 以及对方已公开的开局套牌（PlayedGroup.from_deck，按实例 id 判定来源，含弃牌区）。
+// 单套单变种时直接提示；多套备选时要求对手主国与盟国均一致（纯单国要求尚未公开盟国）且结合已公开牌只剩唯一候选；
+// 单套多变种时按已公开的牌排除不兼容变种，只剩唯一变种时才开始提示。
+static std::string nation_key_zh(const std::string& key) {
+    for (int i = 1; i <= 10; ++i)
+        if (key == kNationKeys[i]) return faction_zh(i);
+    return std::string();
+}
+static bool opp_variant_compatible(const OppVariant& var, const std::map<std::string, int>& seen) {
+    if (seen.empty()) return true;
+    std::map<std::string, int> have;
+    for (const auto& [name, n] : var.cards) have[strip_variant(name)] += n;
+    int excess = 0;
+    for (const auto& [nm, k] : seen) {
+        const auto it = have.find(nm);
+        const int h = it == have.end() ? 0 : it->second;
+        if (k > h) excess += k - h;
+    }
+    return excess <= var.unknown;
+}
 struct OppImportRow { std::string name; int left = 0; };
 struct OppImportInfo {
-    bool active = false;             // 指定了当前对手且在对局中
+    bool active = false;             // 已锁定唯一候选且在对局中
+    int selected_decks = 0;          // 当前勾选的备选卡组数
+    int matched_count = 0;           // 满足当前公开信息的候选变种数
+    int deck_id = 0;                 // 命中的卡组 id（active 时有效）
+    int variant_idx = -1;            // 命中的变种下标（active 时有效）
     std::wstring deck_name;
     int total = 0, seen = 0, left = 0;   // 导入张数 / 其中已公开的 / 还没用过的
     std::vector<OppImportRow> rows;  // 还没用过的牌，按费用、卡名
@@ -694,19 +733,67 @@ struct OppImportInfo {
 static OppImportInfo opp_import_info(const TrackerView& v, const MatchTracker& tr) {
     OppImportInfo o;
     if (!v.in_match) return o;
-    OppDeck d;
+    std::vector<OppDeck> cands;
     {
         std::lock_guard<std::mutex> lk(g_opp.mtx);
-        const auto it = g_opp.decks.find(g_opp.active);
-        if (it == g_opp.decks.end()) return o;
-        d = it->second;
+        for (int id : g_opp.actives) {
+            const auto it = g_opp.decks.find(id);
+            if (it != g_opp.decks.end() && !it->second.variants.empty()) cands.push_back(it->second);
+        }
     }
-    o.active = true;
-    o.deck_name = widen(d.name);
+    o.selected_decks = (int)cands.size();
+    if (cands.empty()) return o;
     std::map<std::string, int> seen;          // 卡名（去掉变体后缀）→ 已公开的开局套牌张数
     for (const auto& g : tr.opp_groups)
         if (g.from_deck > 0 && !g.name.empty()) seen[strip_variant(g.name)] += g.from_deck;
-    for (const auto& [name, n] : d.cards) {
+
+    const bool direct_single = cands.size() == 1 && cands[0].variants.size() == 1;
+    std::vector<std::pair<size_t, size_t>> matched;
+    if (direct_single) {
+        // 单套单变种：不看已出牌，但已公开的主国 / 盟国不符时不提示（开启“对局后保留备选”后不会对任何对手都弹出）
+        const AllyInfo ap = opp_ally_info(v, tr);
+        const std::string dm = nation_key_zh(cands[0].main), da = nation_key_zh(cands[0].ally);
+        if ((ap.main.empty() || ap.main == dm) && (ap.ally.empty() || ap.ally == da)) matched.push_back({0, 0});
+    } else {
+        const AllyInfo ally_pub = opp_ally_info(v, tr);
+        const bool multi_deck = cands.size() >= 2;
+        for (size_t di = 0; di < cands.size(); ++di) {
+            const OppDeck& d = cands[di];
+            const std::string dm = nation_key_zh(d.main), da = nation_key_zh(d.ally);
+            if (multi_deck) {
+                if (ally_pub.main.empty() || ally_pub.main != dm) continue;
+                if (!da.empty()) {
+                    if (ally_pub.ally.empty() || ally_pub.ally != da) continue;
+                } else {
+                    if (!ally_pub.ally.empty()) continue;
+                }
+            } else {
+                if (!ally_pub.main.empty() && ally_pub.main != dm) continue;
+                if (!ally_pub.ally.empty() && ally_pub.ally != da) continue;
+            }
+            for (size_t vi = 0; vi < d.variants.size(); ++vi)
+                if (opp_variant_compatible(d.variants[vi], seen)) matched.push_back({di, vi});
+        }
+    }
+    o.matched_count = (int)matched.size();
+    if (matched.size() != 1) return o;
+
+    const OppDeck& d = cands[matched[0].first];
+    const size_t vi = matched[0].second;
+    const OppVariant& var = d.variants[vi];
+    o.active = true;
+    o.deck_id = d.id;
+    o.variant_idx = (int)vi;
+    if (!d.name.empty()) o.deck_name = widen(d.name);
+    else {
+        const std::string dm = nation_key_zh(d.main), da = nation_key_zh(d.ally);
+        o.deck_name = widen(da.empty() ? dm : dm + " + " + da);
+    }
+    if (d.variants.size() > 1) {
+        const std::wstring vl = var.label.empty() ? L"变种 " + std::to_wstring(vi + 1) : widen(var.label);
+        o.deck_name = o.deck_name.empty() ? vl : o.deck_name + L" · " + vl;
+    }
+    for (const auto& [name, n] : var.cards) {
         const auto it = seen.find(strip_variant(name));
         const int s = it == seen.end() ? 0 : std::min(n, it->second);
         o.total += n; o.seen += s;

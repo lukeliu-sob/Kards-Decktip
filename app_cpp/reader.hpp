@@ -233,6 +233,7 @@ struct Card {
     int32_t     target = -1;        // CurrentTarget → 卡牌 id（我方瞄准 / 攻击时才有；对方攻击时实测为空）
     int32_t     cost = -1, cost_buff = -1;   // kredits / kreditsBuff：手牌里的费用（实测进场后 kredits 变 0）
     int8_t      covert = -1;        // hasCovert（隐蔽）：1 / 0，-1 = 未反射到。隐蔽中 = covert == 1 且未 isRevealed（蓝图 IsUnrevealedCovertCard）
+    int32_t     eff_cost = -1;      // 计入 buffsFromCards 后的实际花费（仅我方与对方已揭示明牌计算；-1 = 未反射 / 未计算）
 };
 
 // spawner：生成这张牌的卡牌实例 id（BaseCardObject 上的生成者字段，反射得到；-1 = 无 / 不支持）
@@ -241,7 +242,8 @@ struct ZoneCard { int32_t id; std::string name; int slot; bool seen; bool reveal
                   uint32_t spawn_sig = 0;
                   int32_t max_attack = -1, max_defense = -1, attack_count = -1, target = -1;
                   int32_t cost = -1, cost_buff = -1; int32_t op_count = -1;
-                  int8_t covert = -1; };                       // hasCovert，见 Card::covert
+                  int8_t covert = -1;                        // hasCovert，见 Card::covert
+                  int32_t eff_cost = -1; };                   // 实际花费，见 Card::eff_cost
 using Zone = std::vector<ZoneCard>;
 
 // 场上卡牌显示对象（BP_BoardCard_C）伤害队列里的一条（damageQueueStruct）：受伤 / 治疗动画排队用，
@@ -585,7 +587,7 @@ public:
             if (!placed_ids.insert(c.card_id).second) continue;
             s.zones[owner][zone].push_back({c.card_id, c.name, c.slot, c.seen, c.revealed, c.spawner, c.spawn_sig,
                                             c.max_attack, c.max_defense, c.attack_count, c.target, c.cost, c.cost_buff, c.op_count,
-                                            c.covert});
+                                            c.covert, c.eff_cost});
             s.total_cards++;
         }
         // 权威牌库：DeckCardIDs_Left/Right（TArray<int32>）
@@ -602,8 +604,9 @@ public:
                         auto it = id2card.find(ids[i]);
                         if (it == id2card.end()) { out.push_back({ids[i], "", i, false}); continue; }
                         const Card& c = *it->second;
-                        out.push_back({ids[i], c.name, i, false, c.revealed, c.spawner, 0,
-                                       c.max_attack, c.max_defense, -1, -1, c.cost, c.cost_buff});
+                        out.push_back({ids[i], c.name, i, c.seen, c.revealed, c.spawner, 0,
+                                       c.max_attack, c.max_defense, -1, -1, c.cost, c.cost_buff, -1,
+                                       c.covert, c.eff_cost});
                     }
                 } catch (...) {}
             };
@@ -3505,6 +3508,8 @@ private:
         int32_t lg_winner = -1, lg_pregame = -1;
         int32_t c_json = -1;                     // BaseCardObject.customJson（BlueprintJsonObject = TSharedPtr<FJsonObject>）
         int32_t c_cost = -1, c_cost_buff = -1, gs_op_spent = -1, gs_slots_lost_l = -1, gs_slots_lost_r = -1;
+        // buffsFromCards（TMap<int32, CardBuffData>）：ChangeKreditCost 实时维护其中的 kredit_SetValue / kredit_permBuff / kredit_tempBuffGive
+        int32_t c_buffs = -1, cb_voff = 8, cb_stride = 112, cb_map_off = 16, bm_voff = 16, bm_stride = 32;
         int32_t gs_map = -1, gs_deck_l = GS_DECK_LEFT, gs_deck_r = GS_DECK_RIGHT,
                 gs_turn = GS_TURN_NUMBER, gs_finished = GS_MATCH_FINISHED;
         uint8_t gs_finished_mask = 0xFF;
@@ -3646,6 +3651,7 @@ private:
         take(L.card_cls, "BaseCardObject", "kredits", L.c_cost, "IntProperty");
         take(L.card_cls, "BaseCardObject", "kreditsBuff", L.c_cost_buff, "IntProperty");
         take(L.card_cls, "BaseCardObject", "customJson", L.c_json, "StructProperty");
+        resolve_buffs(L);
         take(L.gs_cls, "BP_GameState_Battle_C", "OperationKreditsSpentThisTurn", L.gs_op_spent, "IntProperty");
         take(L.gs_cls, "BP_GameState_Battle_C", "KreditSlotsLost_Left", L.gs_slots_lost_l, "IntProperty");
         take(L.gs_cls, "BP_GameState_Battle_C", "KreditSlotsLost_Right", L.gs_slots_lost_r, "IntProperty");
@@ -4135,16 +4141,120 @@ private:
         return true;
     }
 
+    void resolve_buffs(Layout& L) {
+        if (!L.card_cls) return;
+        try {
+            PropInfo p = find_property(L.card_cls, "buffsFromCards");
+            if (p.offset < 0 || p.type != "MapProperty") {
+                L.notes.push_back("BaseCardObject.buffsFromCards not found");
+                return;
+            }
+            auto map_geom = [&](uint64_t mf, int32_t& voff, int32_t& stride, uint64_t& kf, uint64_t& vf) {
+                kf = safe_u64(mf + 0x70); vf = safe_u64(mf + 0x78);
+                if (!kf || !vf) return false;
+                std::string kt = sim_field_type(kf), vt = sim_field_type(vf);
+                if (kt.size() < 8 || kt.compare(kt.size() - 8, 8, "Property") != 0 ||
+                    vt.size() < 8 || vt.compare(vt.size() - 8, 8, "Property") != 0) return false;
+                int32_t ks = i32(kf + 0x34), vs = i32(vf + 0x34);
+                if (ks <= 0 || vs <= 0) return false;
+                int32_t valign = vs >= 8 ? 8 : vs >= 4 ? 4 : 1;
+                voff = (ks + valign - 1) / valign * valign;
+                stride = (voff + vs + 7) / 8 * 8 + 8;
+                return true;
+            };
+            uint64_t kf = 0, vf = 0;
+            if (!map_geom(p.field, L.cb_voff, L.cb_stride, kf, vf) || sim_field_type(vf) != "StructProperty") return;
+            uint64_t st = probe_struct_of(vf);
+            if (!st) return;
+            PropInfo bm;
+            for_each_property(st, [&](const std::string& nm, const PropInfo& q) {
+                if (short_name(nm) == "BuffMap") { bm = q; return true; }
+                return false;
+            });
+            if (bm.offset < 0 || bm.type != "MapProperty") return;
+            L.cb_map_off = bm.offset;
+            uint64_t bkf = 0, bvf = 0;
+            if (!map_geom(bm.field, L.bm_voff, L.bm_stride, bkf, bvf)) return;
+            if (sim_field_type(bkf) != "StrProperty" || sim_field_type(bvf) != "IntProperty") return;
+            if (L.cb_voff + L.cb_map_off + 56 > L.cb_stride || L.bm_voff + 4 > L.bm_stride) return;
+            L.c_buffs = p.offset;
+            L.notes.push_back("BaseCardObject.buffsFromCards = " + std::to_string(L.c_buffs) +
+                              " stride=" + std::to_string(L.cb_stride) + " inner@" + std::to_string(L.cb_voff + L.cb_map_off));
+        } catch (const ReaderError&) {}
+    }
+
+    int32_t read_eff_cost(const uint8_t* hdr, int32_t base_cost) {
+        const Layout& L = layout_;
+        uint64_t data, secondary;
+        int32_t num, max, num_bits, max_bits, num_free;
+        memcpy(&data, hdr, 8); memcpy(&num, hdr + 8, 4); memcpy(&max, hdr + 12, 4);
+        memcpy(&secondary, hdr + 32, 8); memcpy(&num_bits, hdr + 40, 4); memcpy(&max_bits, hdr + 44, 4);
+        memcpy(&num_free, hdr + 52, 4);
+        const int32_t clamp99 = std::max(0, std::min(99, base_cost));
+        if (num == 0 || num == num_free) return clamp99;
+        if (!data || num < 0 || num > max || max > 64 || num_free < 0 || num_free > num ||
+            num_bits < num || max_bits < num_bits || max_bits > 256)
+            return -1;
+        uint32_t bits[8] = {};
+        if (max_bits <= 128) memcpy(bits, hdr + 16, 16);
+        else if (!secondary || !read(secondary, bits, ((size_t)(max_bits + 31) / 32) * 4)) return -1;
+        std::vector<uint8_t> elems((size_t)num * L.cb_stride);
+        if (!read(data, elems.data(), elems.size())) return -1;
+        bool has_set = false;
+        int32_t set_val = 0, temp_sum = 0;
+        std::vector<int32_t> perms;
+        for (int32_t i = 0; i < num; ++i) {
+            if (!((bits[(size_t)i / 32] >> (i % 32)) & 1)) continue;
+            const uint8_t* mh = &elems[(size_t)i * L.cb_stride + L.cb_voff + L.cb_map_off];
+            uint64_t bd, bsec;
+            int32_t bnum, bmax, bnbits, bmbits, bfree;
+            memcpy(&bd, mh, 8); memcpy(&bnum, mh + 8, 4); memcpy(&bmax, mh + 12, 4);
+            memcpy(&bsec, mh + 32, 8); memcpy(&bnbits, mh + 40, 4); memcpy(&bmbits, mh + 44, 4);
+            memcpy(&bfree, mh + 52, 4);
+            if (bnum == 0 || bnum == bfree) continue;
+            if (!bd || bnum < 0 || bnum > bmax || bmax > 64 || bfree < 0 || bfree > bnum ||
+                bnbits < bnum || bmbits < bnbits || bmbits > 256)
+                return -1;
+            uint32_t bbits[8] = {};
+            if (bmbits <= 128) memcpy(bbits, mh + 16, 16);
+            else if (!bsec || !read(bsec, bbits, ((size_t)(bmbits + 31) / 32) * 4)) return -1;
+            std::vector<uint8_t> bel((size_t)bnum * L.bm_stride);
+            if (!read(bd, bel.data(), bel.size())) return -1;
+            for (int32_t k = 0; k < bnum; ++k) {
+                if (!((bbits[(size_t)k / 32] >> (k % 32)) & 1)) continue;
+                const uint8_t* be = &bel[(size_t)k * L.bm_stride];
+                uint64_t sp; int32_t sn, val;
+                memcpy(&sp, be, 8); memcpy(&sn, be + 8, 4);
+                memcpy(&val, be + L.bm_voff, 4);
+                if (!sp || sn <= 1 || sn > 32) continue;
+                wchar_t w[32];
+                if (!read(sp, w, (size_t)sn * 2)) return -1;
+                char key[32];
+                int kl = 0;
+                for (int j = 0; j < sn - 1 && w[j]; ++j) key[kl++] = w[j] < 128 ? (char)w[j] : '?';
+                key[kl] = '\0';
+                if (strcmp(key, "kredit_SetValue") == 0) { has_set = true; set_val = val; }
+                else if (strcmp(key, "kredit_permBuff") == 0) perms.push_back(val);
+                else if (strcmp(key, "kredit_tempBuffGive") == 0) temp_sum += val;
+            }
+        }
+        int32_t cur = has_set ? std::max(0, std::min(99, set_val)) : clamp99;
+        for (int32_t p : perms) cur = std::max(0, std::min(99, cur + p));
+        return std::max(0, std::min(99, cur + temp_sum));
+    }
+
     bool read_card(uint64_t ptr, Card& c) {
         if (!ptr) return false;
         const Layout& L = layout_;
         uint8_t buf[0x400];
         const bool json_in_buf = L.c_json >= 0 && L.c_json + 8 <= (int32_t)sizeof(buf);
+        const bool buffs_in_buf = L.c_buffs >= 0 && L.c_buffs + 56 <= (int32_t)sizeof(buf);
         int32_t hi = std::max({(int32_t)0x28, L.c_name + 8, L.c_id + 4, L.c_side + 1, L.c_loc + 1, L.c_locnum + 4, L.c_seen + 1,
                                L.c_revealed + 1, L.c_covert + 1, L.c_spawner >= 0 ? L.c_spawner + 8 : 0,
                                L.c_spawn_chosen >= 0 ? L.c_spawn_chosen + 16 : 0,
                                L.c_max_atk + 4, L.c_max_def + 4, L.c_atk_count + 4, L.c_target >= 0 ? L.c_target + 8 : 0,
-                               L.c_cost + 4, L.c_cost_buff + 4, json_in_buf ? L.c_json + 8 : 0});
+                               L.c_cost + 4, L.c_cost_buff + 4, json_in_buf ? L.c_json + 8 : 0,
+                               buffs_in_buf ? L.c_buffs + 56 : 0});
         if (hi > (int32_t)sizeof(buf) || !read(ptr, buf, (size_t)hi)) return false;
         uint32_t uflags; uint64_t ucls;
         memcpy(&uflags, buf + 0x08, 4); memcpy(&ucls, buf + 0x10, 8);
@@ -4175,6 +4285,11 @@ private:
         c.attack_count = i32_at(L.c_atk_count);
         c.cost = i32_at(L.c_cost);
         c.cost_buff = i32_at(L.c_cost_buff);
+        c.eff_cost = -1;
+        // 只为我方或对方已揭示明牌计算手牌/牌库实际花费；未揭示的对方牌不读取 buffsFromCards
+        if (buffs_in_buf && c.cost >= 0 && ((c.location >= 1 && c.location <= 4) || c.location == 9) &&
+            (local_side_ == 1 || local_side_ == 2) && (c.side == local_side_ || c.revealed || c.seen))
+            c.eff_cost = read_eff_cost(buf + L.c_buffs, c.cost);
         c.op_count = -1;
         if (L.c_json >= 0 && c.location >= 5 && c.location <= 7) {
             uint64_t jptr = 0;
@@ -4213,7 +4328,7 @@ private:
                 a[i].location != b[i].location || a[i].slot != b[i].slot || a[i].seen != b[i].seen ||
                 a[i].revealed != b[i].revealed || a[i].covert != b[i].covert || a[i].spawner != b[i].spawner || a[i].spawn_sig != b[i].spawn_sig ||
                 a[i].max_attack != b[i].max_attack || a[i].max_defense != b[i].max_defense ||
-                a[i].attack_count != b[i].attack_count)
+                a[i].attack_count != b[i].attack_count || a[i].cost != b[i].cost || a[i].eff_cost != b[i].eff_cost)
                 return false;
         return true;
     }

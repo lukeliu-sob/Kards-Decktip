@@ -57,12 +57,12 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 `slot`（`locationNumber`）、`seen`（`cardSeen`）、`revealed`（`isRevealed`）、`spawner`（生成者 id，-1 = 无 / 不支持；
 当前客户端没有生成者字段，由战斗日志 `history_sources` 给局内生成的牌补上，见 MAINTENANCE.md“战斗日志”）、
 `spawn_sig`（`spawnCardChosen` 的哈希，只用来检测时机，不保留文字）、战斗数值 `max_attack` / `max_defense` / `attack_count` / `target`、
-费用 `cost` / `cost_buff`、`op_count`（`customJson` 里的 `operationCount`，豹式防磁的本局行动次数；没有这个键为 -1，`ZoneCard` 同名字段）、
+费用 `cost` / `cost_buff`、`eff_cost`（由 `buffsFromCards` 的 `kredit_SetValue` / `kredit_permBuff` / `kredit_tempBuffGive` 还原的手牌/牌库实际花费，仅对我方与对方已揭示明牌计算；未反射到或未揭示对方牌为 -1）、`op_count`（`customJson` 里的 `operationCount`，豹式防磁的本局行动次数；没有这个键为 -1，`ZoneCard` 同名字段）、
 `covert`（`hasCovert`：1 / 0，-1 = 未反射到；隐蔽中 = `covert == 1` 且未 `revealed`，见 `covert_hidden`）。所有“仅反射”的字段默认 -1。
 
 ### `ZoneCard` / `Zone`
 
-`Card` 的精简拷贝，放进 `Snapshot`：`{id, name, slot, seen, revealed, spawner, spawn_sig, max_attack, max_defense, attack_count, target, cost, cost_buff, op_count, covert}`。
+`Card` 的精简拷贝，放进 `Snapshot`：`{id, name, slot, seen, revealed, spawner, spawn_sig, max_attack, max_defense, attack_count, target, cost, cost_buff, op_count, covert, eff_cost}`。
 **聚合初始化按位置**：`{id, name, slot, seen}` 是常见的简写（自检、`fill_demo` 里大量使用），加字段时只能往后加并给默认值。
 `Zone = std::vector<ZoneCard>`。
 
@@ -119,18 +119,20 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 吃原始 `Snapshot`，跨帧保存双方牌库 id 序列。对外只暴露：
 
 - `top`：`TOP_UNKNOWN` / `TOP_FRONT` / `TOP_BACK`，`DeckCardIDs` 哪一端是牌库顶。观察到两次“恰好少一张、其余顺序不变”后确定，跨局保留（引擎常量）。
-- `placed[左右下标]`：`id → PlacedRec{id, name, end, turn, name_ok}`，效果放到牌库端部的牌。`name` 只在玩家本来就知道时非空；
-  `name_ok` = 玩家知道是哪张（那一帧卡牌表里还没有卡名时，之后几帧补上）。
-- `shuffled[左右下标]`：洗入（新出现在中段）或洗牌后失去位置的置顶牌。
+- `placed[左右下标]`：`id → PlacedRec{id, name, end, turn, name_ok, from_pub, atk, def}`，效果放到牌库端部的牌。`name` 只在玩家本来就知道时非空；
+  `name_ok` = 玩家知道是哪张（那一帧卡牌表里还没有卡名时，之后几帧补上）；`from_pub` = 从公开区或对方手牌明牌放回牌库。
+- `shuffled[左右下标]`：洗入（新出现在中段）或洗牌后失去位置的置顶牌；入库时若身材已知（流星复制 / 公开区增益单位洗回）会定格在 `atk / def`，被暗抽进手牌也不会因身材消失而泄露抽牌时机。
 - `start_names[左右下标]`：开局套牌（id < 1000，不含总部）id → 首次读到的卡名，逐帧累积（被转换掉的原卡之后读不到也留着）。
   含隐藏信息，只给 `make_tracker_view` 在对局结束后汇总 `opp_decklist`。
-- 内部：`prev[]`（上一帧序列）、`ever`、`pub_prev`（上一帧公开区 id）、`original`（开局已存在的 id，起手换牌不算洗入）、
+- 内部：`prev[]`（上一帧序列）、`ever`、`pub_prev` / `seen_hand_prev`（上一帧公开区 / 对方手牌明牌 id）、`top_stat_buff[]`（是否发生过按牌库顶顺序增益身材的效果）、`original`（开局已存在的 id，起手换牌不算洗入）、
   `first_seen` / `off_deck`（id 首次出现的帧 / 在牌库以外出现过）：新生成的牌可能比 `DeckCardIDs` 早一两帧出现在卡牌表的牌库区，
   只在牌库区出现过、3 帧内才出现的 id 仍算新牌（卡名可见）。
 
 ### `KnownCard`
 
-`{id, name, pos}`，`pos` = 距牌库顶第几张（1 = 顶），-1 = 位置未知。
+`{id, name, pos, cost, atk, def, cost_exact}`，`pos` = 距牌库顶第几张（1 = 顶），-1 = 位置未知。
+`cost` / `atk` / `def`（当前费用、卡面攻防）只有游戏明牌的牌才带出（`isRevealed` / `cardSeen`；B-095）：`cost_exact` 为真表示读取层已由 `buffsFromCards` 算出精确花费；
+置顶 / 洗入 / 曾公开记忆的牌不是明牌，一律 -1，即使读取层读到了数值。
 
 ### `TrackerView`（`make_tracker_view` 的输出，下游唯一入口）
 
@@ -176,9 +178,9 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 | `opp_copies` / `index` | 对方每张公开过的实体牌 `PlayedCopy{id, name, first_turn, loc_now, origin, seq}`；`loc_now = WHERE_GONE(-1)` 表示已移出 |
 | `opp_groups` | 按卡名汇总的 `PlayedGroup`（最近出现的在前），界面“对方本局已出牌”与 `snapshot.json.opponent_played` 的来源 |
 | `known_name`, `known_why` | 对方曾公开 / 明牌 / 置顶的 id → 卡名 / `KnownWhy`。回到隐藏区后仍认得 |
-| `known` | 当前帧的已知牌行 `KnownRow{section, pos, id, name, why, src}`：`section` = `KNOWN_OPP_DECK` / `KNOWN_OPP_HAND` / `KNOWN_MY_DECK`；`why` = `WHY_REVEALED` / `WHY_SEEN` / `WHY_PLACED` / `WHY_SHUFFLED`；`name` 空 = 未知卡牌 |
+| `known` | 当前帧的已知牌行 `KnownRow{section, pos, id, name, why, src, atk, def, how, exact, cost, maybe_cost, cost_exact}`：`section` = `KNOWN_OPP_DECK` / `KNOWN_OPP_HAND` / `KNOWN_MY_DECK`；`why` = `WHY_REVEALED` / `WHY_SEEN` / `WHY_PLACED` / `WHY_SHUFFLED`；`name` 空 = 未知卡牌。明牌行优先用 `buffsFromCards` 算出的精确花费（`cost_exact`），未反射到时按改费记录回退推算（`opp_cost_fix` / `my_cost_fix`）；已知卡名的置顶 / 洗入 / 回手牌也按公开衍生来源规则与改费记录标出已知花费变动；`maybe_cost` 是可能改了花费但不确定的来源 |
 | `baseline`, `baseline_set`, `baseline_exact` | 首帧对方全部 id（已排序）。现在来源主要按 id 规则判定，基线是兜底 |
-| `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled, atk, def, cost, gen, src, how, exact}`，按费用升序（同费按卡名，开局套牌在衍生牌前）。同名牌按 费用 / 身材 / 来源 分行；`gen` = 局内生成，`src` 来自 `my_src`。`cost` 是实例当前费用（`ZoneCard.cost` = `BaseCardObject.kredits`，-1 = 未读到；效果改过的费用加密存放、读不到，由 `my_cost_fix` 按规则修正：效果改费记录 `cmod`，其次衍生来源规则，见 MAINTENANCE.md“改费规则”）；费用被效果改过的与同名原价牌分开计数，界面注明“花费 0（卡面 3）” |
+| `my_deck`, `my_deck_total` | 我方牌库按卡名汇总 `DeckEntry{name, count, shuffled, atk, def, cost, gen, src, how, exact}`，按费用升序（同费按卡名，开局套牌在衍生牌前）。同名牌按 费用 / 身材 / 来源 分行；`gen` = 局内生成，`src` 来自 `my_src`。`cost` 优先取读取层由 `buffsFromCards` 还原的 `ZoneCard.eff_cost`，不支持时回退到 `my_cost_fix` + `ZoneCard.cost`；费用被效果改过的与同名原价牌分开计数，界面注明“花费 0（卡面 3）” |
 | `my_src`, `my_gen_first` | 我方衍生牌的来源 `MySrc{src, how, exact}`（`resolve_my_sources`）：转换配对 > 生成者（战斗日志，`HOW_FIELD`，来源卡须见过）> 出牌顺序对齐（`order_src`）> 同回合时间窗口推测（来源卡候选须包含该牌，我方出牌优先；推测结果确定后不再改）。也写进 `KnownRow.src / how / exact`（我方牌库顶行） |
 | `conv`, `converted_from`, `conv_leave`, `conv_born`, `loc_prev`, `ever_seen`, `conv_log_done` | 转换配对（`track_converts`；战斗日志里转换牌的 `multipletargets` 条目优先）：新 id → 执行转换的卡；被转换掉的原卡 id（从 `plays` / `recent_pub` 里去掉，不算出牌）。接入前的转换按日志回放（`conv_log_done` 记已回放的条目；原卡取不在任何区的受影响牌，可能为 -1） |
 | `gen_rec` / `gen_hints` | 对方局内生成、在隐藏区的牌的归因 `GenHint`（`gen_hints` 是当前仍在对方手牌 / 牌库的，最新在前） |
@@ -242,7 +244,7 @@ LOC_NAMES = {"hand","deck","hq","discard","frontline"}
 
 全部只读 `TrackerView` / `MatchTracker`：
 
-- `OppDeckSummary`（`opp_deck_summary`）：`tops`（明牌 / 置顶的 `KnownRow*`，按顺序）、`inside`（`InDeck{name, why, src, n}`，洗入 / 曾公开放回按卡名合并）、
+- `OppDeckSummary`（`opp_deck_summary`）：`tops`（明牌 / 置顶的 `KnownRow*`，按顺序）、`inside`（`InDeck{name, why, src, n, atk, def, cost}`，洗入 / 曾公开放回按卡名合并）、
   `named` / `total` / `unknown` / `inside_n`。
 - `HandSlot`（`opp_hand_slots`，按对方手牌顺序）：`{id, name, why, gen, src, turn, wx}`；`name` 空 = 未知。
 - `HandGroup`（`group_hand`）：`kind` = `HG_UNKNOWN` 未知卡牌 ×N · `HG_NAMED` 明置的卡牌（同名合并）· `HG_DERIVED` 由来源卡 A 衍生（按来源 + 天气系别合并）。

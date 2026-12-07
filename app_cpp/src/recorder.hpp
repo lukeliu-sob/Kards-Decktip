@@ -200,7 +200,7 @@ struct MatchRecorder {
             for (const auto& c : s.zones[v.mine][l]) {
                 const int fix = tr.my_cost_fix(c.id);    // 信使队开发的牌：打出时实际花费 0
                 m[c.id] = {0, l, c.name, l == LOC_HQ || l == LOC_FRONT ? c.slot : -1, c.max_attack, c.max_defense,
-                           c.attack_count, c.target, fix >= 0 ? fix : c.cost};
+                           c.attack_count, c.target, c.eff_cost >= 0 ? c.eff_cost : fix >= 0 ? fix : c.cost};
             }
         for (const auto& c : (v.mine == 0 ? s.deck_ids_left : s.deck_ids_right))
             if (!m.count(c.id)) m[c.id] = {0, LOC_DECK, c.name, -1};

@@ -87,7 +87,9 @@ static OvRow ov_top_row(const KnownRow& k) {
     r.badge_c = k.pos == 1 ? ui::ACCENT_TXT : ui::NUM;
     r.card = k.name;
     r.name = k.name.empty() ? L"未知卡牌" : card_label(k.name, k.id);
-    r.sub = join_sub(src_text(k.src, k.how, k.exact), stats_text(k.atk, k.def));
+    r.cost = k.cost;                     // 明牌或已知改费牌的当前费用（≥0 时费用角标优先于卡面，被改过显示为绿色）
+    r.sub = join_sub(src_text(k.src, k.how, k.exact),
+                     join_sub(deck_vals_text(k.name, -1, k.atk, k.def), maybe_cost_text(k.maybe_cost)));
     r.right = WHY_LBL[k.why];
     r.strong = k.why != WHY_SEEN;
     return r;
@@ -233,7 +235,7 @@ static OvData ov_collect() {
             OvRow r;
             r.card = e.name;
             r.name = card_label(e.name, 0);
-            r.sub = join_sub(join_sub(join_sub(deck_src_note(e), deck_cost_note(e)), stats_text(e.atk, e.def)),
+            r.sub = join_sub(join_sub(join_sub(deck_src_note(e), deck_cost_note(e)), deck_vals_text(e.name, -1, e.atk, e.def)),
                              e.shuffled ? L"含局内洗入 " + std::to_wstring(e.shuffled) + L" 张" : L"");
             r.count = e.count;
             r.cost = e.cost;
@@ -258,7 +260,9 @@ static OvData ov_collect() {
                 r.badge_c = ui::ACCENT_TXT;
                 r.card = p.name;
                 r.name = card_label(p.name, 0);
-                r.sub = join_sub(stats_text(p.atk, p.def), p.why == WHY_SHUFFLED ? L"局内洗入" : L"曾公开后回库");
+                r.cost = p.cost;
+                r.sub = join_sub(join_sub(deck_vals_text(p.name, -1, p.atk, p.def), maybe_cost_text(p.maybe_cost)),
+                                 p.why == WHY_SHUFFLED ? L"局内洗入" : L"曾公开后回库");
                 if (!p.src.empty()) r.sub += L" · 来自 " + card_label(p.src, 0);
                 r.right = WHY_LBL[p.why];
                 r.strong = p.why == WHY_SHUFFLED;
@@ -700,24 +704,38 @@ static void ov_paint_hand(Gdiplus::Graphics& g, OvWin& p, float W, float H, cons
         }
         stroke_round(g, s, 9, named ? with_alpha(ui::ACCENT, 0xA0) : derived ? with_alpha(ui::ACCENT, 0x55) : SLOT_EDGE);
         if (named) fill_round_grad(g, Gdiplus::RectF(s.X + 3, s.Y + 14, 3, s.Height - 28), 1.5f, ui::ACCENT2, ui::ACCENT);
-        // 右上：明置卡的费用
+        // 右上：明置卡的费用（当前花费；被效果改过时为绿色）
         float cost_w = 0;
-        if (const CardDetail* cd = named ? detail_of(hg.name) : nullptr)
-            if (cd->cost >= 0) {
-                Gdiplus::RectF cc(s.X + s.Width - 25, s.Y + 7, 19, 18);
-                fill_round(g, cc, 5, ui::ACCENT);
-                text(g, std::to_wstring(cd->cost), cc, 10.5f, ui::WHITE, true, 1);
-                cost_w = 24;
-            }
+        const CardDetail* cd = named ? detail_of(hg.name) : nullptr;
+        if (named && ((cd && cd->cost >= 0) || hg.cost >= 0)) {
+            const int cost = hg.cost >= 0 ? hg.cost : cd->cost;
+            Gdiplus::RectF cc(s.X + s.Width - 25, s.Y + 7, 19, 18);
+            fill_round(g, cc, 5, hg.cost >= 0 && cd && cd->cost >= 0 && hg.cost != cd->cost ? ui::OK : ui::ACCENT);
+            text(g, std::to_wstring(cost), cc, 10.5f, ui::WHITE, true, 1);
+            cost_w = 24;
+        }
         // 标题
         if (hg.kind == HG_UNKNOWN) {
             text(g, L"未知卡牌", Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17, 22), 13, ui::LIGHT_TXT, true);
             text(g, L"×" + std::to_wstring(hg.n), Gdiplus::RectF(s.X + 11, s.Y + 26, s.Width - 40, 30), 22, ui::TITLE, true);
         } else if (named) {
             text(g, card_label(hg.name, 0), Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17 - cost_w, 22), 13, ui::TITLE, true);
-            if (hg.gen && !hg.src.empty())
-                text(g, L"由 " + card_label(hg.src, 0) + (hg.conv ? L" 转换" : L" 衍生"), Gdiplus::RectF(s.X + 11, s.Y + 29, s.Width - 17, 18),
-                     10, ui::BODY);
+            // 明牌单位优先显示卡面攻防（被打捞压为 1/1 或受增益变化时为绿色）；第三行显示可能改费或衍生来源
+            std::wstring st;
+            bool st_changed = false;
+            if (hg.atk >= 0 && hg.def > 0) {
+                st = L"攻 " + std::to_wstring(hg.atk) + L" / 防 " + std::to_wstring(hg.def);
+                st_changed = cd && cd->atk >= 0 && cd->def >= 0 && (hg.atk != cd->atk || hg.def != cd->def);
+            }
+            const std::wstring gen_by = hg.gen && !hg.src.empty()
+                                      ? L"由 " + card_label(hg.src, 0) + (hg.conv ? L" 转换" : L" 衍生") : L"";
+            if (!st.empty())
+                text(g, st, Gdiplus::RectF(s.X + 11, s.Y + 29, s.Width - 17, 18), 10, st_changed ? ui::OK : ui::BODY);
+            else if (!gen_by.empty())
+                text(g, gen_by, Gdiplus::RectF(s.X + 11, s.Y + 29, s.Width - 17, 18), 10, ui::BODY);
+            const std::wstring line3 = !hg.maybe_cost.empty() ? maybe_cost_text(hg.maybe_cost) : (!st.empty() ? gen_by : L"");
+            if (!line3.empty())
+                text(g, line3, Gdiplus::RectF(s.X + 11, s.Y + 45, s.Width - 17, 14), 9, ui::SMALL, false, 0, true);
         } else if (hg.wx) {                     // 天气牌：系别公开，给出该系三种可能
             text(g, std::wstring(WX_NAMES[hg.wx]) + L"天气牌", Gdiplus::RectF(s.X + 11, s.Y + 6, s.Width - 17, 20), 12.5f,
                  ui::TITLE, true);
@@ -1654,6 +1672,8 @@ static uint64_t ov_win_sig(int id, const OvData& d) {
         for (const auto& g : d.hand_groups) {
             mix_i(g.kind); mix_s(g.name); mix_s(g.src); mix_i(g.n); mix_i(g.why);
             mix_i(g.gen); mix_i(g.conv); mix_i(g.turn); mix_i(g.wx);
+            mix_i(g.cost); mix_i(g.atk); mix_i(g.def); mix_u64(g.maybe_cost.size());
+            for (const auto& m : g.maybe_cost) mix_s(m);
         }
         mix_u64(d.hand_notes.size());
         for (const auto& n : d.hand_notes) mix_w(n);
