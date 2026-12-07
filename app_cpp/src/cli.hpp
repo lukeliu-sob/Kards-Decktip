@@ -987,7 +987,7 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 g_oppdeck_persist = false;
                 { std::lock_guard<std::mutex> lk(g_opp.mtx); g_opp.loaded = true; }
                 std::wstring e;
-                const int odid = oppdeck_add("", oppdeck_demo_code("%%43|", 36), e);
+                const int odid = oppdeck_add("", oppdeck_demo_code("%%14|", 36), e);   // 德国 + 苏联，与演示对手的国家一致
                 std::lock_guard<std::mutex> lk(g_app.mtx);
                 std::lock_guard<std::mutex> lk2(g_opp.mtx);
                 if (!g_opp.decks[odid].variants.empty())
