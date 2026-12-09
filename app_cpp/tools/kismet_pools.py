@@ -14,10 +14,10 @@
 UNIT_TYPES = {3, 4, 5, 6, 7, 8, 9, 10}
 TYPE_COUNTERMEASURE = 11      # ETypeEnum.gotcha = 反制
 # BP_CardFunctions_C.GetAllActiveStaticCards(includeNotAttainable, includeReserved)（字节码实测）：
-#   卡组 1 / 8–10 / 12 / 13 / 15–21 为可获得；2–7（特殊 / 只能生成 / 候选 / 占位 / 早期扩展）只在
-#   includeNotAttainable 时收录；0 / 11 / 14 / 22 不收录（21 还要求该卡组配置启用，按启用处理）。
+#   卡组 1 / 8–10 / 12 / 13 / 15–22 为可获得；2–7（特殊 / 只能生成 / 候选 / 占位 / 早期扩展）只在
+#   includeNotAttainable 时收录；0 / 11 / 14 / 23 不收录（22 为 CallToArms 扩展）。
 #   reserved 的牌只在 includeReserved 时收录（调用处传的是“来源卡自己是否 reserved”）。黑名单是运行时的，忽略。
-ATTAINABLE_SETS = {1, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 20, 21}
+ATTAINABLE_SETS = {1, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22}
 NOT_ATTAINABLE_SETS = {2, 3, 4, 5, 6, 7}
 
 

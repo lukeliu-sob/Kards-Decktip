@@ -43,6 +43,17 @@
 "title": "新西兰陆军护理队",
 "type": "指令"
 },
+"card_event_abcd_encirclement": {
+"atk": -1,
+"cost": 0,
+"def": -1,
+"nation": "日本",
+"op": -1,
+"rarity": "标准",
+"text": "抽 1 张牌。若友方总部防御力大于 10，对友方总部造成 3 点伤害。",
+"title": "ABCD 包围网",
+"type": "指令"
+},
 "card_event_act_on_the_intel": {
 "atk": -1,
 "cost": 6,
@@ -274,6 +285,17 @@
 "title": "空军力量",
 "type": "指令"
 },
+"card_event_air_raid": {
+"atk": -1,
+"cost": 5,
+"def": -1,
+"nation": "日本",
+"op": -1,
+"rarity": "特殊",
+"text": "压制所有陆军。下个敌方回合中，敌方无法使用指令。",
+"title": "空中突袭",
+"type": "指令"
+},
 "card_event_air_strips": {
 "atk": -1,
 "cost": 1,
@@ -339,6 +361,17 @@
 "text": "敌方单位部署时，将其返回手牌。敌方随机弃 1 张牌。",
 "title": "空袭",
 "type": "反制"
+},
+"card_event_alamo_scouts": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "美国",
+"op": -1,
+"rarity": "限定",
+"text": "对 1 个单位和其相邻单位造成 1 点伤害。若可能，花费 4 点指挥点，改为造成 3 点伤害。",
+"title": "阿拉莫侦察队",
+"type": "指令"
 },
 "card_event_allied_research_effort": {
 "atk": -1,
@@ -659,6 +692,17 @@
 "title": "巨人苏醒",
 "type": "指令"
 },
+"card_event_aztec_eagles": {
+"atk": -1,
+"cost": 5,
+"def": -1,
+"nation": "美国",
+"op": -1,
+"rarity": "特殊",
+"text": "消灭 1 个防御力不小于 4 的单位。若可能，花费 3 点指挥点，改为消灭所有此类单位。",
+"title": "阿兹特克雄鹰",
+"type": "指令"
+},
 "card_event_baker_street_irregulars": {
 "atk": -1,
 "cost": 1,
@@ -734,6 +778,17 @@
 "rarity": "标准",
 "text": "若可能，将目标单位升为老兵，使其获得 +2+4。",
 "title": "勇气迸发",
+"type": "指令"
+},
+"card_event_battleship_row": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "日本",
+"op": -1,
+"rarity": "限定",
+"text": "压制 1 个单位。若有友方战斗机，压制相邻单位。若有友方轰炸机，抑制受影响单位。",
+"title": "战列舰泊区",
 "type": "指令"
 },
 "card_event_betasom": {
@@ -989,6 +1044,17 @@
 "title": "英国太平洋舰队",
 "type": "指令"
 },
+"card_event_brandenburgers": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "德国",
+"op": -1,
+"rarity": "限定",
+"text": "使 1 个友方单位与 1 个敌方单位战斗。",
+"title": "勃兰登堡部队",
+"type": "指令"
+},
 "card_event_breaking_point": {
 "atk": -1,
 "cost": 2,
@@ -1032,6 +1098,17 @@
 "text": "敌方回合结束时，若可能，将 1 个“三号坦克 J 型”加入前线。否则，消灭前线所有单位。",
 "title": "遥远的桥",
 "type": "反制"
+},
+"card_event_brotherhood_of_the_fbi": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "美国",
+"op": -1,
+"rarity": "标准",
+"text": "使 1 个战斗机获得 +1+2。若可能，花费 1 点指挥点，使 1 个轰炸机获得 +2+2。",
+"title": "FBI 兄弟会",
+"type": "指令"
 },
 "card_event_brute_force": {
 "atk": -1,
@@ -1616,6 +1693,17 @@
 "title": "本土链",
 "type": "指令"
 },
+"card_event_chance_encounter": {
+"atk": -1,
+"cost": 4,
+"def": -1,
+"nation": "苏联",
+"op": -1,
+"rarity": "特殊",
+"text": "双方各自随机召集卡组中的 1 个单位的复制。使其战斗。",
+"title": "不期而遇",
+"type": "指令"
+},
 "card_event_chasing_shadows": {
 "atk": -1,
 "cost": 0,
@@ -1715,6 +1803,17 @@
 "title": "武士道准则",
 "type": "指令"
 },
+"card_event_code_talkers": {
+"atk": -1,
+"cost": 8,
+"def": -1,
+"nation": "美国",
+"op": -1,
+"rarity": "特殊",
+"text": "选择 1 个友方单位和 1 个敌方单位。交换其控制权。",
+"title": "密码通信兵",
+"type": "指令"
+},
 "card_event_cold_trap": {
 "atk": -1,
 "cost": 2,
@@ -1779,6 +1878,17 @@
 "rarity": "标准",
 "text": "使所有友方英国和美国单位获得 +2+3。",
 "title": "参谋长联席会议",
+"type": "指令"
+},
+"card_event_command_and_conquer": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "德国",
+"op": -1,
+"rarity": "限定",
+"text": "使 2 个友方单位获得：“进军时，对敌方总部造成 2 点伤害。”",
+"title": "命令与征服",
 "type": "指令"
 },
 "card_event_command_failure": {
@@ -1945,6 +2055,17 @@
 "text": "消灭 1 个单位，从卡组顶移除等同于其攻击力的卡牌。",
 "title": "惨胜",
 "type": "指令"
+},
+"card_event_counter_battery": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "美国",
+"op": -1,
+"rarity": "标准",
+"text": "敌方单位攻击时，对其造成 2 点伤害。",
+"title": "反炮兵作战",
+"type": "反制"
 },
 "card_event_counter_offensive": {
 "atk": -1,
@@ -2155,6 +2276,17 @@
 "title": "阴谋",
 "type": "指令"
 },
+"card_event_dawn_and_dusk": {
+"atk": -1,
+"cost": 3,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "精英",
+"text": "敌方单位部署时，召集 1 个“喷火 Mk Ia”。使其与部署单位战斗。",
+"title": "朝暮时分",
+"type": "反制"
+},
 "card_event_dawn_operations": {
 "atk": -1,
 "cost": 2,
@@ -2263,6 +2395,28 @@
 "rarity": "标准",
 "text": "抽取卡组顶的非法国牌，洗切卡组。",
 "title": "保家卫国",
+"type": "指令"
+},
+"card_event_defend_the_pass": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "限定",
+"text": "压制 1 个单位。召集 1 个“中立卫兵”，使友方总部获得 +1 防御力。",
+"title": "守卫隘口",
+"type": "指令"
+},
+"card_event_defense_council": {
+"atk": -1,
+"cost": 4,
+"def": -1,
+"nation": "法国",
+"op": -1,
+"rarity": "标准",
+"text": "召集 2 个“中立部队”，使其获得动员。",
+"title": "帝国国防委员会",
 "type": "指令"
 },
 "card_event_delaying_tactics": {
@@ -2440,6 +2594,17 @@
 "text": "对 1 个单位造成 1 点伤害。若其行动花费为 0，改为将其消灭。",
 "title": "直接命中",
 "type": "指令"
+},
+"card_event_disastrous_victory": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "限定",
+"text": "敌方单位攻击时，召集 1 个“中立卫兵”，使其成为攻击目标。",
+"title": "苦胜",
+"type": "反制"
 },
 "card_event_distant_front": {
 "atk": -1,
@@ -3057,6 +3222,17 @@
 "title": "空中支援",
 "type": "指令"
 },
+"card_event_final_attack": {
+"atk": -1,
+"cost": 3,
+"def": -1,
+"nation": "日本",
+"op": -1,
+"rarity": "限定",
+"text": "召集 1 个“Ki-51 九九轻爆”和 1 个“A5M4 九六舰战”，使其获得闪击。",
+"title": "孤注一掷",
+"type": "指令"
+},
 "card_event_final_push": {
 "atk": -1,
 "cost": 1,
@@ -3198,6 +3374,17 @@
 "rarity": "特殊",
 "text": "移除卡组顶的 1 张空军。造成等同于其攻击力的伤害，随机分配至所有敌方目标。",
 "title": "终焉之行",
+"type": "指令"
+},
+"card_event_flying_tigers_inv": {
+"atk": -1,
+"cost": 4,
+"def": -1,
+"nation": "美国",
+"op": -1,
+"rarity": "限定",
+"text": "召集 1 个“P-40 战鹰”，使其获得动员。若有友方轰炸机，改为召集 2 个。",
+"title": "飞虎队",
 "type": "指令"
 },
 "card_event_focused_attack_ger": {
@@ -3367,7 +3554,7 @@
 },
 "card_event_form_battle_line": {
 "atk": -1,
-"cost": 4,
+"cost": 3,
 "def": -1,
 "nation": "苏联",
 "op": -1,
@@ -3671,6 +3858,17 @@
 "rarity": "标准",
 "text": "使 1 个单位的攻击力为 0，直到下个友方回合开始。若其本回合被消灭，抽 1 张牌。",
 "title": "滑翔轰炸",
+"type": "指令"
+},
+"card_event_go_time": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "芬兰",
+"op": -1,
+"rarity": "标准",
+"text": "使 2 个单位获得 +1+1 和 -1 行动花费。回合结束时，若在手中，加入卡组并抽 1 张牌。",
+"title": "出击时刻",
 "type": "指令"
 },
 "card_event_grand_plans": {
@@ -4168,6 +4366,17 @@
 "title": "车体隐蔽",
 "type": "指令"
 },
+"card_event_humble": {
+"atk": -1,
+"cost": 3,
+"def": -1,
+"nation": "德国",
+"op": -1,
+"rarity": "特殊",
+"text": "对 2 个敌方单位造成 3 点伤害。每消灭 1 个单位，敌方召集 1 个“溃军”。",
+"title": "击溃",
+"type": "指令"
+},
 "card_event_ijn_akagi": {
 "atk": -1,
 "cost": 4,
@@ -4321,6 +4530,28 @@
 "text": "敌方指令指向友方目标时，将其反制。",
 "title": "拦截",
 "type": "反制"
+},
+"card_event_intervention": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "标准",
+"text": "召集 1 个“中立卫兵”。使其获得：“无法攻击或移动。”",
+"title": "干预",
+"type": "指令"
+},
+"card_event_invasion": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "德国",
+"op": -1,
+"rarity": "标准",
+"text": "召集 2 个“坦克”，使其获得：“进军时，敌方召集 1 个‘中立卫兵’。”",
+"title": "侵入",
+"type": "指令"
 },
 "card_event_iron_from_the_north": {
 "atk": -1,
@@ -4685,6 +4916,17 @@
 "title": "交战线",
 "type": "指令"
 },
+"card_event_line_of_fire_inv": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "苏联",
+"op": -1,
+"rarity": "限定",
+"text": "抉择：召集 1 个“SU-76M”，对友方总部造成 4 点伤害 或 将 2 张“SU-76M”加入手中。",
+"title": "射界",
+"type": "指令"
+},
 "card_event_lion_for_a_day": {
 "atk": -1,
 "cost": 4,
@@ -4960,6 +5202,17 @@
 "title": "商船队",
 "type": "反制"
 },
+"card_event_metaxas_line": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "特殊",
+"text": "使 1 个守护或中立单位获得 +2+1。若是中立守护单位，改为获得 +4+2。",
+"title": "梅塔克萨斯防线",
+"type": "指令"
+},
 "card_event_mi_5": {
 "atk": -1,
 "cost": 3,
@@ -5178,6 +5431,17 @@
 "rarity": "特殊",
 "text": "下个敌方回合，所有陆军无法攻击。",
 "title": "泥泞",
+"type": "指令"
+},
+"card_event_napalm_inv": {
+"atk": -1,
+"cost": 8,
+"def": -1,
+"nation": "美国",
+"op": -1,
+"rarity": "精英",
+"text": "对所有敌方单位造成 4 点伤害。若可能，花费 8 点指挥点，改为对所有敌方目标造成 12 点伤害。",
+"title": "凝固汽油",
 "type": "指令"
 },
 "card_event_national_fire_service": {
@@ -5545,7 +5809,7 @@
 },
 "card_event_out_of_the_sun": {
 "atk": -1,
-"cost": 2,
+"cost": 1,
 "def": -1,
 "nation": "日本",
 "op": -1,
@@ -5708,6 +5972,17 @@
 "title": "合作关系",
 "type": "指令"
 },
+"card_event_patriotic_appeal": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "苏联",
+"op": -1,
+"rarity": "标准",
+"text": "使 1 个单位获得：“友方总部受到友方伤害时，获得 +1 攻击力。”",
+"title": "爱国号召",
+"type": "指令"
+},
 "card_event_patriotic_firestorm": {
 "atk": -1,
 "cost": 2,
@@ -5849,6 +6124,17 @@
 "rarity": "限定",
 "text": "抉择：造成 2 点伤害并将 1 张“计划”加入手中 或 抽 1 张牌并将 1 张“爆破”加入手中。",
 "title": "预定攻势",
+"type": "指令"
+},
+"card_event_planned_offensive_sov": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "苏联",
+"op": -1,
+"rarity": "特殊",
+"text": "使 2 个友方单位获得 +2 攻击力，使其他友方单位获得 +1 攻击力。",
+"title": "谋定攻势",
 "type": "指令"
 },
 "card_event_pontoon_bridge": {
@@ -6104,6 +6390,17 @@
 "title": "雷达警报",
 "type": "反制"
 },
+"card_event_raging_battle": {
+"atk": -1,
+"cost": 6,
+"def": -1,
+"nation": "苏联",
+"op": -1,
+"rarity": "精英",
+"text": "消灭所有受伤的单位。",
+"title": "激战",
+"type": "指令"
+},
 "card_event_raid": {
 "atk": -1,
 "cost": 1,
@@ -6113,6 +6410,17 @@
 "rarity": "特殊",
 "text": "下个敌方回合中，敌方手牌具有 +2 花费。",
 "title": "奇袭",
+"type": "指令"
+},
+"card_event_raiding_group": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "日本",
+"op": -1,
+"rarity": "特殊",
+"text": "从“第二挺进团”、“步兵第七十联队”和“义烈空挺队”中开发 1 张。对友方总部造成 3 点伤害。",
+"title": "挺进集团",
 "type": "指令"
 },
 "card_event_rain1_mist": {
@@ -6249,7 +6557,7 @@
 },
 "card_event_rally_caledonia": {
 "atk": -1,
-"cost": 2,
+"cost": 1,
 "def": -1,
 "nation": "法国",
 "op": -1,
@@ -6300,6 +6608,17 @@
 "rarity": "标准",
 "text": "抉择：使所有友方手牌失去协力 或 使友方总部获得 +4 防御力。",
 "title": "配给制",
+"type": "指令"
+},
+"card_event_reactivation": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "苏联",
+"op": -1,
+"rarity": "标准",
+"text": "上个友方回合结束后，每有 1 个友方单位被消灭，召集 1 个“溃军”。",
+"title": "复编",
 "type": "指令"
 },
 "card_event_reckless_assault": {
@@ -6366,6 +6685,17 @@
 "rarity": "限定",
 "text": "使 1 个苏联坦克或步兵获得 +3+3。",
 "title": "红色十月",
+"type": "指令"
+},
+"card_event_red_sea_flotilla": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "意大利",
+"op": -1,
+"rarity": "标准",
+"text": "若友方总部防御力大于敌方总部，具有 -1 花费。造成 2 点伤害，使友方总部获得 +2 防御力。",
+"title": "红海舰队",
 "type": "指令"
 },
 "card_event_red_skies_skirm": {
@@ -6513,7 +6843,7 @@
 },
 "card_event_repel_the_attack": {
 "atk": -1,
-"cost": 4,
+"cost": 5,
 "def": -1,
 "nation": "澳新",
 "op": -1,
@@ -6828,6 +7158,17 @@
 "rarity": "精英",
 "text": "使敌方总部获得：“每回合，累计受到的伤害不小于 3 时，使友方总部获得 +3 防御力。”",
 "title": "柏林之路",
+"type": "指令"
+},
+"card_event_road_to_rangoon": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "日本",
+"op": -1,
+"rarity": "精英",
+"text": "使所有友方日本单位获得 +1+1。若友方总部防御力不大于 10，改为获得 +3+3。",
+"title": "仰光之路",
 "type": "指令"
 },
 "card_event_romanian_bridgehead": {
@@ -7224,6 +7565,28 @@
 "rarity": "特殊",
 "text": "将卡组顶的前 8 张牌中的 4 张转换为“第 22 陆战团”。使其算作是海军。",
 "title": "永远忠诚",
+"type": "指令"
+},
+"card_event_set_up_to_fall": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "德国",
+"op": -1,
+"rarity": "精英",
+"text": "敌方召集 2 个“中立卫兵”，使其获得：“亡计：敌方抽 2 张牌。”",
+"title": "诱敌深入",
+"type": "指令"
+},
+"card_event_shadow_scheme": {
+"atk": -1,
+"cost": 3,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "标准",
+"text": "召集 2 个“角斗士 Mk I”，使其获得：“亡计：将 1 张‘喷火 Mk Ia’加入手中。”",
+"title": "影子计划",
 "type": "指令"
 },
 "card_event_shadow_strike": {
@@ -7897,6 +8260,17 @@
 "title": "",
 "type": ""
 },
+"card_event_strike_at_the_rear": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "苏联",
+"op": -1,
+"rarity": "限定",
+"text": "抉择：对 1 个 或 2 个单位造成 2 点伤害。",
+"title": "敌后打击",
+"type": "指令"
+},
 "card_event_strike_from_the_forest": {
 "atk": -1,
 "cost": 1,
@@ -8293,6 +8667,17 @@
 "title": "合成橡胶",
 "type": "指令"
 },
+"card_event_tactical_maneuvers_ger": {
+"atk": -1,
+"cost": 1,
+"def": -1,
+"nation": "德国",
+"op": -1,
+"rarity": "标准",
+"text": "指向 2 个控制者相同的单位。使其交换位置。",
+"title": "战术机动",
+"type": "指令"
+},
 "card_event_tactical_retreat": {
 "atk": -1,
 "cost": 1,
@@ -8533,6 +8918,17 @@
 "rarity": "限定",
 "text": "消灭 1 个老兵单位。",
 "title": "巨人陨落",
+"type": "指令"
+},
+"card_event_the_pact_expands": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "德国",
+"op": -1,
+"rarity": "特殊",
+"text": "召集 1 个“坦克”。使其获得动员，且：“进军时，对敌方总部造成 2 点伤害。”",
+"title": "盟约扩张",
 "type": "指令"
 },
 "card_event_the_peoples_army": {
@@ -9173,6 +9569,17 @@
 "title": "胜利进军",
 "type": "指令"
 },
+"card_event_victory_monument": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "日本",
+"op": -1,
+"rarity": "标准",
+"text": "使 1 个单位获得 +1+2，且：“亡计：将 1 张‘泰国胜利纪念碑’加入手中，若友方总部防御力不大于 10，改为加入 2 张。”",
+"title": "泰国胜利纪念碑",
+"type": "指令"
+},
 "card_event_volunteer_corps_home": {
 "atk": -1,
 "cost": 1,
@@ -9204,6 +9611,17 @@
 "rarity": "限定",
 "text": "额外获得 2 个指挥点槽。下个友方回合开始时，额外抽 1 张牌。",
 "title": "战争债券",
+"type": "指令"
+},
+"card_event_war_guarantees": {
+"atk": -1,
+"cost": 4,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "特殊",
+"text": "召集 1 个“中立卫兵”、1 个“中立部队”和 1 个“中立营”。",
+"title": "安全保证",
 "type": "指令"
 },
 "card_event_war_production": {
@@ -9248,6 +9666,28 @@
 "rarity": "限定",
 "text": "所有友方单位和总部获得 +3 防御力，抽 1 张牌。",
 "title": "我们能做到！",
+"type": "指令"
+},
+"card_event_westerplatte": {
+"atk": -1,
+"cost": 2,
+"def": -1,
+"nation": "波兰",
+"op": -1,
+"rarity": "标准",
+"text": "敌方单位进军后，召集 1 个“第 35 步兵团”。",
+"title": "西盘半岛",
+"type": "反制"
+},
+"card_event_whispering_death": {
+"atk": -1,
+"cost": 3,
+"def": -1,
+"nation": "澳新",
+"op": -1,
+"rarity": "标准",
+"text": "召集 1 个“RAAF 英俊战士 Mk 21”，使其获得闪击。若不是最右侧手牌，结束回合。",
+"title": "低语死神",
 "type": "指令"
 },
 "card_event_white_death": {
@@ -9347,6 +9787,17 @@
 "rarity": "特殊",
 "text": "弃掉所有“轻步兵”。每弃 1 张，获得 1 个指挥点并抽 1 张牌。",
 "title": "无产者，联合起来！",
+"type": "指令"
+},
+"card_event_y_service": {
+"atk": -1,
+"cost": 5,
+"def": -1,
+"nation": "英国",
+"op": -1,
+"rarity": "精英",
+"text": "对所有敌方目标造成 2 点伤害，每有 1 个友方喷火，造成的伤害 +1。",
+"title": "Y 部",
 "type": "指令"
 },
 "card_event_yamamoto": {
@@ -10537,6 +10988,17 @@
 "title": "地堡",
 "type": ""
 },
+"card_location_crete_neutral": {
+"atk": -1,
+"cost": -1,
+"def": -1,
+"nation": "",
+"op": -1,
+"rarity": "",
+"text": "克里特岛曾是盟军基地，1941 年成为轴心国据点。",
+"title": "克里特",
+"type": ""
+},
 "card_location_danzig_unlock1": {
 "atk": -1,
 "cost": -1,
@@ -10953,6 +11415,17 @@
 "rarity": "",
 "text": "仰光，英国殖民地缅甸的首都，于 1942 年 3 月被日本占领。",
 "title": "仰光",
+"type": ""
+},
+"card_location_reykjavik_neutral": {
+"atk": -1,
+"cost": -1,
+"def": -1,
+"nation": "",
+"op": -1,
+"rarity": "",
+"text": "雷克雅未克曾是盟军基地，先后由英国与美国驻守。",
+"title": "雷克雅未克",
 "type": ""
 },
 "card_location_soviet_scen1": {
@@ -11813,6 +12286,17 @@
 "title": "步兵第百十四联队",
 "type": "步兵"
 },
+"card_unit_115_panzergrenadier": {
+"atk": 2,
+"cost": 3,
+"def": 4,
+"nation": "德国",
+"op": 1,
+"rarity": "标准",
+"text": "部署：召集 1 个“坦克”。",
+"title": "第 115 装甲掷弹兵团",
+"type": "步兵"
+},
 "card_unit_115th_regiment_tut": {
 "atk": -1,
 "cost": -1,
@@ -11976,6 +12460,17 @@
 "rarity": "精英",
 "text": "每有 1 个友方单位，具有 -1 花费。\n\n守护：相邻单位无法被轰炸机和炮兵之外的单位攻击。",
 "title": "科尔孙第 122 团",
+"type": "步兵"
+},
+"card_unit_125_border_defense": {
+"atk": 4,
+"cost": 6,
+"def": 6,
+"nation": "德国",
+"op": 1,
+"rarity": "精英",
+"text": "部署：使 2 个敌方单位战斗。",
+"title": "第 125 边防团",
 "type": "步兵"
 },
 "card_unit_125_rifle_regiment": {
@@ -12163,6 +12658,17 @@
 "rarity": "标准",
 "text": "友方山地单位加入或部署时，获得 +1+1。\n\n山地：部署或增加新的山地单位时，你每控制一个其他山地单位，新的山地单位获得 +1+1。",
 "title": "第 13 山地猎兵团",
+"type": "步兵"
+},
+"card_unit_13e_dble": {
+"atk": 1,
+"cost": 1,
+"def": 3,
+"nation": "法国",
+"op": 1,
+"rarity": "限定",
+"text": "所有友方中立单位具有 +1 攻击力和 -1 行动花费。",
+"title": "外籍兵团第 13 半旅",
 "type": "步兵"
 },
 "card_unit_13e_dragons": {
@@ -12363,6 +12869,17 @@
 "title": "152 毫米榴弹炮",
 "type": "火炮"
 },
+"card_unit_154th_regiment": {
+"atk": 2,
+"cost": 2,
+"def": 1,
+"nation": "日本",
+"op": 1,
+"rarity": "限定",
+"text": "部署：从“Ki-51 九九轻爆”、“A5M4 九六舰战”和“空中优势”中开发 1 张。",
+"title": "步兵第百五十四联队",
+"type": "步兵"
+},
 "card_unit_155_c_model_1917": {
 "atk": 2,
 "cost": 6,
@@ -12394,6 +12911,17 @@
 "rarity": "特殊",
 "text": "单位被完全修复时，造成等同于修复数值的伤害，随机分配至所有敌方目标。",
 "title": "第 158 蝮蛇步兵团",
+"type": "步兵"
+},
+"card_unit_159_infantry_regiment": {
+"atk": 4,
+"cost": 4,
+"def": 5,
+"nation": "德国",
+"op": 1,
+"rarity": "标准",
+"text": "中立单位被消灭时，获得 +2+1。",
+"title": "第 159 步兵团",
 "type": "步兵"
 },
 "card_unit_15_aufklarungs": {
@@ -12473,6 +13001,17 @@
 "title": "第 162 步兵团",
 "type": "步兵"
 },
+"card_unit_163rd_rifles": {
+"atk": 6,
+"cost": 5,
+"def": 4,
+"nation": "苏联",
+"op": 1,
+"rarity": "标准",
+"text": "部署：召集 1 个“T-70”。",
+"title": "步兵第 163 团",
+"type": "步兵"
+},
 "card_unit_164th_infantry_regiment": {
 "atk": 1,
 "cost": 1,
@@ -12528,6 +13067,17 @@
 "title": "第 16 步兵旅",
 "type": "步兵"
 },
+"card_unit_16th_infantry_regiment": {
+"atk": 3,
+"cost": 3,
+"def": 4,
+"nation": "美国",
+"op": 1,
+"rarity": "标准",
+"text": "进军时，若可能，花费 1 点指挥点，使所有友方单位获得 +1+1。",
+"title": "第 16 步兵团",
+"type": "步兵"
+},
 "card_unit_16th_rifles": {
 "atk": 0,
 "cost": 1,
@@ -12570,6 +13120,17 @@
 "rarity": "限定",
 "text": "若本单位是唯一友方单位，具有 +4 攻击力。\n\n闪击：此单位可以在加入战场的同一回合中行动（移动/攻击）。",
 "title": "第 171 步兵团",
+"type": "步兵"
+},
+"card_unit_172nd_rifle_regiment": {
+"atk": 0,
+"cost": 3,
+"def": 5,
+"nation": "苏联",
+"op": 1,
+"rarity": "限定",
+"text": "造成等同于其防御力的对战伤害。友方总部受到友方伤害时，使友方总部和本单位获得 +1 防御力。",
+"title": "步兵第 172 团",
 "type": "步兵"
 },
 "card_unit_173rd_guard_rifles": {
@@ -12892,9 +13453,9 @@
 "type": "步兵"
 },
 "card_unit_1er_marins_commandos": {
-"atk": 0,
+"atk": 1,
 "cost": 2,
-"def": 1,
+"def": 2,
 "nation": "法国",
 "op": 1,
 "rarity": "特殊",
@@ -12922,6 +13483,17 @@
 "rarity": "限定",
 "text": "部署：抉择：获得闪击并抽 1 张牌 或 获得守护并使友方总部获得 +4 防御力。",
 "title": "外籍第 1 步兵团",
+"type": "步兵"
+},
+"card_unit_1er_spahis_marocains": {
+"atk": 1,
+"cost": 3,
+"def": 7,
+"nation": "法国",
+"op": 1,
+"rarity": "特殊",
+"text": "一回合一次，友方总部获得防御力时，随机召集 1 个中立单位。",
+"title": "第 1 摩洛哥斯帕希骑兵团",
 "type": "步兵"
 },
 "card_unit_1st_airborne": {
@@ -12955,6 +13527,17 @@
 "rarity": "精英",
 "text": "部署：使前线 1 个单位撤退，然后若前线没有单位，获得闪击。",
 "title": "第 1 空降旅",
+"type": "步兵"
+},
+"card_unit_1st_canadian_parachute": {
+"atk": 1,
+"cost": 2,
+"def": 4,
+"nation": "英国",
+"op": 1,
+"rarity": "标准",
+"text": "若友方总部防御力大于 20，具有 +2 攻击力和奋战。",
+"title": "第 1 加拿大伞兵营",
 "type": "步兵"
 },
 "card_unit_1st_cavalry_troop": {
@@ -13166,6 +13749,17 @@
 "title": "德州第 1 步兵团",
 "type": "步兵"
 },
+"card_unit_1st_transvaal": {
+"atk": 5,
+"cost": 5,
+"def": 6,
+"nation": "英国",
+"op": 1,
+"rarity": "限定",
+"text": "每有 1 个不同名的友方中立单位，友方单位具有 +1 攻击力。",
+"title": "德兰士瓦苏格兰团第 1 营",
+"type": "步兵"
+},
 "card_unit_1st_yokosuka": {
 "atk": 1,
 "cost": 2,
@@ -13220,6 +13814,17 @@
 "text": "暂无这张卡牌的中文效果说明。",
 "title": "",
 "type": ""
+},
+"card_unit_211th_basargino_inv": {
+"atk": 1,
+"cost": 2,
+"def": 5,
+"nation": "苏联",
+"op": 1,
+"rarity": "限定",
+"text": "友方单位召集时，使其获得 +1 攻击力和冲击。",
+"title": "巴萨吉诺第 211 团",
+"type": "步兵"
 },
 "card_unit_211th_tokyo": {
 "atk": 4,
@@ -13364,6 +13969,17 @@
 "title": "步兵第二百三十八联队",
 "type": "步兵"
 },
+"card_unit_23rd_infantry_brigade": {
+"atk": 3,
+"cost": 3,
+"def": 2,
+"nation": "日本",
+"op": 1,
+"rarity": "标准",
+"text": "部署：抽 2 张牌。若友方总部防御力大于 10，回合结束时，将其弃掉。",
+"title": "第二十三步兵团",
+"type": "步兵"
+},
 "card_unit_24th_cavalry_regiment": {
 "atk": 3,
 "cost": 2,
@@ -13395,6 +14011,17 @@
 "rarity": "标准",
 "text": "",
 "title": "第 24 乌兰骑兵团",
+"type": "步兵"
+},
+"card_unit_252nd_RIFLES": {
+"atk": 2,
+"cost": 3,
+"def": 6,
+"nation": "苏联",
+"op": 1,
+"rarity": "限定",
+"text": "Gains +1 attack when your HQ takes damage, then becomes Veteran if attack is 6+.",
+"title": "252nd RIFLES",
 "type": "步兵"
 },
 "card_unit_252nd_rifles": {
@@ -13583,6 +14210,17 @@
 "text": "无法攻击敌方总部。",
 "title": "280 毫米榴弹炮",
 "type": "火炮"
+},
+"card_unit_28th_infantry_detachment": {
+"atk": 1,
+"cost": 1,
+"def": 1,
+"nation": "日本",
+"op": 0,
+"rarity": "限定",
+"text": "部署：若友方总部防御力不大于 10，获得 +3+3。",
+"title": "步兵第二十八联队",
+"type": "步兵"
 },
 "card_unit_28th_infantry_regiment": {
 "atk": 2,
@@ -15036,6 +15674,17 @@
 "title": "步兵第 51 旅",
 "type": "步兵"
 },
+"card_unit_51st_voroshilov": {
+"atk": 8,
+"cost": 7,
+"def": 8,
+"nation": "苏联",
+"op": 1,
+"rarity": "精英",
+"text": "部署：交换 2 个友方单位的属性值。",
+"title": "伏罗希洛夫第 51 师",
+"type": "步兵"
+},
 "card_unit_52_k": {
 "atk": 2,
 "cost": 3,
@@ -15046,6 +15695,17 @@
 "text": "部署：对 1 个敌方空军造成 4 点伤害。",
 "title": "52-K",
 "type": "火炮"
+},
+"card_unit_52nd_rifle_regiment": {
+"atk": 1,
+"cost": 2,
+"def": 2,
+"nation": "苏联",
+"op": 1,
+"rarity": "标准",
+"text": "友方总部受到伤害时，获得 +1+1。部署：对 1 个单位和友方总部造成 2 点伤害。",
+"title": "步兵第 52 团",
+"type": "步兵"
 },
 "card_unit_54_jager_regiment": {
 "atk": 2,
@@ -15144,6 +15804,17 @@
 "rarity": "特殊",
 "text": "友方 T-34 部署或加入时，使其随机与 1 个敌方单位战斗。",
 "title": "步兵第 57 旅",
+"type": "步兵"
+},
+"card_unit_580_infantry_regiment": {
+"atk": 3,
+"cost": 3,
+"def": 4,
+"nation": "德国",
+"op": 1,
+"rarity": "限定",
+"text": "友方单位战斗时，使其在伤害造成前获得 +2+2。",
+"title": "第 580 步兵团",
 "type": "步兵"
 },
 "card_unit_58th_infantry_regiment": {
@@ -15553,6 +16224,17 @@
 "title": "新西兰第 6 旅",
 "type": "步兵"
 },
+"card_unit_6th_gurkha_rifles": {
+"atk": 4,
+"cost": 4,
+"def": 5,
+"nation": "英国",
+"op": 1,
+"rarity": "标准",
+"text": "一回合一次，友方总部获得防御力时，使所有友方中立单位获得 +1+2。",
+"title": "第 6 廓尔喀团",
+"type": "步兵"
+},
 "card_unit_6th_infantry_brigade": {
 "atk": 4,
 "cost": 3,
@@ -15664,7 +16346,7 @@
 "type": "步兵"
 },
 "card_unit_73e_regiment_infanterie": {
-"atk": 0,
+"atk": 1,
 "cost": 1,
 "def": 1,
 "nation": "法国",
@@ -15916,6 +16598,17 @@
 "title": "第 7 山地团",
 "type": "步兵"
 },
+"card_unit_7th_ascari": {
+"atk": 4,
+"cost": 5,
+"def": 7,
+"nation": "意大利",
+"op": 1,
+"rarity": "特殊",
+"text": "友方意大利空军造成伤害时，使友方总部获得同等防御力。",
+"title": "普雷斯蒂纳里第 7 营",
+"type": "步兵"
+},
 "card_unit_7th_brigade_anzac": {
 "atk": 3,
 "cost": 1,
@@ -15936,6 +16629,17 @@
 "rarity": "标准",
 "text": "升为老兵时，抽 2 张牌。",
 "title": "第 7 旅",
+"type": "步兵"
+},
+"card_unit_7th_infantry_regiment": {
+"atk": 1,
+"cost": 1,
+"def": 3,
+"nation": "波兰",
+"op": 1,
+"rarity": "限定",
+"text": "单位进军时，对其控制者总部造成 1 点伤害。",
+"title": "第 7 步兵团",
 "type": "步兵"
 },
 "card_unit_7th_regiment": {
@@ -16202,6 +16906,17 @@
 "title": "罗斯拉夫尔第 909 团",
 "type": "步兵"
 },
+"card_unit_90_grenadier": {
+"atk": 7,
+"cost": 7,
+"def": 7,
+"nation": "德国",
+"op": 2,
+"rarity": "特殊",
+"text": "一回合一次，敌方单位因战斗被消灭时，召集 1 个“虎式坦克 H 型”。",
+"title": "第 90 掷弹兵团",
+"type": "步兵"
+},
 "card_unit_91st_astrakhan": {
 "atk": 3,
 "cost": 2,
@@ -16434,11 +17149,11 @@
 "type": "轰炸机"
 },
 "card_unit_a5m4_claude": {
-"atk": 2,
+"atk": 1,
 "cost": 2,
 "def": 3,
 "nation": "日本",
-"op": 2,
+"op": 1,
 "rarity": "限定",
 "text": "部署：使 1 个友方单位获得 -1 行动花费。",
 "title": "A5M4 九六舰战",
@@ -16608,6 +17323,17 @@
 "text": "无法攻击。友方回合结束时，将 1 个“轻步兵”加入同一阵线。\n\n守护：相邻单位无法被轰炸机和炮兵之外的单位攻击。\n重甲 1：被其他单位攻击时，受到的伤害减少 1。",
 "title": "BP-43 装甲列车",
 "type": "坦克"
+},
+"card_unit_asahikawa_regiment": {
+"atk": 3,
+"cost": 3,
+"def": 4,
+"nation": "日本",
+"op": 1,
+"rarity": "特殊",
+"text": "友方回合结束时，将友方总部防御力设为回合开始时的数值。",
+"title": "旭川联队",
+"type": "步兵"
 },
 "card_unit_avro_anson": {
 "atk": 1,
@@ -16829,6 +17555,17 @@
 "title": "梭鱼",
 "type": "轰炸机"
 },
+"card_unit_beaufighter_mk_21_anz": {
+"atk": 3,
+"cost": 4,
+"def": 3,
+"nation": "澳新",
+"op": 2,
+"rarity": "限定",
+"text": "部署：若有友方战斗机，获得 +2+2。",
+"title": "RAAF 英俊战士 Mk 21",
+"type": "轰炸机"
+},
 "card_unit_beaufighter_tf_mk_x": {
 "atk": 4,
 "cost": 6,
@@ -16937,6 +17674,17 @@
 "rarity": "标准",
 "text": "无额外效果说明。",
 "title": "布伦亨 Mk IV",
+"type": "轰炸机"
+},
+"card_unit_blenheim_mk_iv_fin": {
+"atk": 2,
+"cost": 3,
+"def": 3,
+"nation": "芬兰",
+"op": 2,
+"rarity": "特殊",
+"text": "友方芬兰单位攻击时，抽 1 张牌。回合结束时，将其弃掉。",
+"title": "布伦亨 Mk IV FI",
 "type": "轰炸机"
 },
 "card_unit_bloch_mb_150": {
@@ -17247,6 +17995,17 @@
 "title": "卡普罗尼 Ca.133",
 "type": "轰炸机"
 },
+"card_unit_casu_inv": {
+"atk": 0,
+"cost": 2,
+"def": 2,
+"nation": "美国",
+"op": 1,
+"rarity": "限定",
+"text": "防御力不小于 3 的友方空军具有 +1 攻击力和 -1 行动花费。",
+"title": "航母飞机勤务队",
+"type": "步兵"
+},
 "card_unit_cedar_division": {
 "atk": 4,
 "cost": 6,
@@ -17478,6 +18237,17 @@
 "title": "库班哥萨克第 4 团",
 "type": "步兵"
 },
+"card_unit_croatian_legion": {
+"atk": 1,
+"cost": 1,
+"def": 3,
+"nation": "德国",
+"op": 1,
+"rarity": "标准",
+"text": "进军时，对所有敌方目标造成 1 点伤害。",
+"title": "克罗地亚军团",
+"type": "步兵"
+},
 "card_unit_cromwell_mk_iv": {
 "atk": 3,
 "cost": 4,
@@ -17599,6 +18369,17 @@
 "title": "达努塔装甲列车",
 "type": "坦克"
 },
+"card_unit_debrecen_division": {
+"atk": 2,
+"cost": 3,
+"def": 6,
+"nation": "苏联",
+"op": 1,
+"rarity": "特殊",
+"text": "单位无法造成大于卡面攻击力的伤害。",
+"title": "德布勒森师",
+"type": "步兵"
+},
 "card_unit_defiant_mk_i": {
 "atk": 2,
 "cost": 2,
@@ -17609,6 +18390,17 @@
 "text": "若上回合友方部署过英国步兵，具有 +2 攻击力，直到回合结束。",
 "title": "无畏 Mk I",
 "type": "战斗机"
+},
+"card_unit_demons_of_tanba": {
+"atk": 12,
+"cost": 4,
+"def": 4,
+"nation": "日本",
+"op": 0,
+"rarity": "精英",
+"text": "降低等同于友方总部防御力的攻击力。",
+"title": "步兵第七十联队",
+"type": "步兵"
 },
 "card_unit_detached_battalion_4": {
 "atk": 2,
@@ -17762,6 +18554,17 @@
 "rarity": "标准",
 "text": "守护：相邻单位无法被轰炸机和炮兵之外的单位攻击。",
 "title": "东萨里团",
+"type": "步兵"
+},
+"card_unit_essex_regiment": {
+"atk": 1,
+"cost": 3,
+"def": 7,
+"nation": "英国",
+"op": 1,
+"rarity": "限定",
+"text": "友方总部获得防御力后，使所有友方喷火获得 +1+1 和 -1 行动花费。",
+"title": "埃塞克斯团",
 "type": "步兵"
 },
 "card_unit_f4f_3_wildcat": {
@@ -18303,6 +19106,17 @@
 "title": "岐阜联队",
 "type": "步兵"
 },
+"card_unit_giretsu": {
+"atk": 5,
+"cost": 5,
+"def": 2,
+"nation": "日本",
+"op": 1,
+"rarity": "精英",
+"text": "部署：消灭 1 个敌方单位。对友方总部造成等同于其攻击力的伤害。",
+"title": "义烈空挺队",
+"type": "步兵"
+},
 "card_unit_gladiator": {
 "atk": 1,
 "cost": 1,
@@ -18842,6 +19656,17 @@
 "title": "第 2 步兵团",
 "type": "步兵"
 },
+"card_unit_infantry_regiment_23": {
+"atk": 1,
+"cost": 3,
+"def": 7,
+"nation": "芬兰",
+"op": 1,
+"rarity": "限定",
+"text": "攻击攻击力更高的单位时，获得 3 个指挥点。",
+"title": "第 23 步兵团",
+"type": "步兵"
+},
 "card_unit_infantry_regiment_25": {
 "atk": 2,
 "cost": 3,
@@ -19348,6 +20173,17 @@
 "title": "Ki-45 二式复战 屠龙",
 "type": "战斗机"
 },
+"card_unit_ki_48_lily": {
+"atk": 4,
+"cost": 4,
+"def": 3,
+"nation": "日本",
+"op": 2,
+"rarity": "标准",
+"text": "若有友方战斗机，造成双倍伤害，具有 -2 行动花费。",
+"title": "Ki-48 九九轻爆",
+"type": "轰炸机"
+},
 "card_unit_ki_49_donryu": {
 "atk": 5,
 "cost": 9,
@@ -19666,6 +20502,17 @@
 "text": "若未受伤，具有 +2 攻击力和奋战。\n\n伏击：此单位每回合第一次受到攻击时，会首先造成伤害。如果敌方单位因此被消灭，则其无法造成伤害。",
 "title": "J7W3 震电局地战",
 "type": "战斗机"
+},
+"card_unit_l3_35": {
+"atk": 1,
+"cost": 1,
+"def": 2,
+"nation": "意大利",
+"op": 1,
+"rarity": "限定",
+"text": "部署：若友方总部防御力大于敌方总部，获得 +1+1。",
+"title": "L3/35",
+"type": "坦克"
 },
 "card_unit_l4_grasshopper": {
 "atk": 1,
@@ -20094,6 +20941,17 @@
 "rarity": "标准",
 "text": "对抗步兵时，具有 +3 攻击力。",
 "title": "M5 斯图亚特",
+"type": "坦克"
+},
+"card_unit_m3a1_satan": {
+"atk": 3,
+"cost": 2,
+"def": 2,
+"nation": "美国",
+"op": 1,
+"rarity": "标准",
+"text": "部署：抽 1 张牌。若可能，花费 1 点指挥点。否则，将 1 张手牌返回卡组顶。",
+"title": "M3A1 撒旦",
 "type": "坦克"
 },
 "card_unit_m3a3_honey_desert": {
@@ -20525,6 +21383,17 @@
 "title": "Bf 110 C",
 "type": "战斗机"
 },
+"card_unit_merril_marauder": {
+"atk": 1,
+"cost": 1,
+"def": 1,
+"nation": "美国",
+"op": 0,
+"rarity": "标准",
+"text": "部署：若可能，花费 4 点指挥点，获得 +4+4。",
+"title": "麦瑞尔突击队",
+"type": "步兵"
+},
 "card_unit_meteor": {
 "atk": 1,
 "cost": 4,
@@ -20745,6 +21614,50 @@
 "title": "喷烟者 42 型",
 "type": "火炮"
 },
+"card_unit_neutral_battalion": {
+"atk": 4,
+"cost": 2,
+"def": 4,
+"nation": "中立",
+"op": 3,
+"rarity": "标准",
+"text": "",
+"title": "中立营",
+"type": "步兵"
+},
+"card_unit_neutral_force": {
+"atk": 2,
+"cost": 2,
+"def": 3,
+"nation": "中立",
+"op": 1,
+"rarity": "标准",
+"text": "",
+"title": "中立部队",
+"type": "步兵"
+},
+"card_unit_neutral_guard": {
+"atk": 1,
+"cost": 2,
+"def": 4,
+"nation": "中立",
+"op": 1,
+"rarity": "标准",
+"text": "",
+"title": "中立卫兵",
+"type": "步兵"
+},
+"card_unit_niigata_regiment": {
+"atk": 1,
+"cost": 1,
+"def": 2,
+"nation": "日本",
+"op": 1,
+"rarity": "特殊",
+"text": "友方支援阵线空军无法被陆军攻击。",
+"title": "新潟联队",
+"type": "步兵"
+},
 "card_unit_no1_commando": {
 "atk": 1,
 "cost": 2,
@@ -20800,6 +21713,17 @@
 "title": "第 9 突击队",
 "type": "步兵"
 },
+"card_unit_ob_2_armored_train": {
+"atk": 3,
+"cost": 4,
+"def": 6,
+"nation": "苏联",
+"op": 4,
+"rarity": "精英",
+"text": "无法攻击。友方回合结束时，获得动员。",
+"title": "OB-3 装甲列车",
+"type": "坦克"
+},
 "card_unit_obice_da_75_13": {
 "atk": 2,
 "cost": 3,
@@ -20831,6 +21755,28 @@
 "rarity": "限定",
 "text": "所有单位无法被修复。\n\n闪击：此单位可以在加入战场的同一回合中行动（移动/攻击）。",
 "title": "鸟取联队",
+"type": "步兵"
+},
+"card_unit_okayama_regiment_inv": {
+"atk": 1,
+"cost": 2,
+"def": 2,
+"nation": "日本",
+"op": 0,
+"rarity": "标准",
+"text": "部署：若有友方轰炸机或战斗机，获得 +1+1。如果两者都有，改为获得 +3+3。",
+"title": "冈山联队",
+"type": "步兵"
+},
+"card_unit_oldenburg_regiment": {
+"atk": 4,
+"cost": 2,
+"def": 3,
+"nation": "德国",
+"op": 1,
+"rarity": "特殊",
+"text": "进军时，抽 1 张牌。部署：敌方召集 1 个“中立卫兵”。",
+"title": "奥尔登堡团",
 "type": "步兵"
 },
 "card_unit_osaka_regiment": {
@@ -21140,6 +22086,17 @@
 "text": "部署：消灭 1 个花费不大于 2 的敌方单位。若是坦克，抽 1 张牌。\n\n伏击：此单位每回合第一次受到攻击时，会首先造成伤害。如果敌方单位因此被消灭，则其无法造成伤害。",
 "title": "Pak 40 反坦克炮",
 "type": "火炮"
+},
+"card_unit_panfilov_division": {
+"atk": 2,
+"cost": 0,
+"def": 3,
+"nation": "苏联",
+"op": 1,
+"rarity": "特殊",
+"text": "友方回合结束时，对友方总部造成 1 点伤害。",
+"title": "潘菲洛夫师",
+"type": "步兵"
 },
 "card_unit_panther": {
 "atk": 6,
@@ -21526,6 +22483,17 @@
 "title": "四号坦克 J 型",
 "type": "坦克"
 },
+"card_unit_panzer_token": {
+"atk": 2,
+"cost": 2,
+"def": 2,
+"nation": "德国",
+"op": 1,
+"rarity": "标准",
+"text": "",
+"title": "坦克",
+"type": "坦克"
+},
 "card_unit_panzergrenadier": {
 "atk": 3,
 "cost": 2,
@@ -21658,6 +22626,17 @@
 "title": "飓风 PL",
 "type": "战斗机"
 },
+"card_unit_polish_m3_stuart": {
+"atk": 2,
+"cost": 3,
+"def": 4,
+"nation": "波兰",
+"op": 1,
+"rarity": "特殊",
+"text": "卡牌使用后，对其控制者总部造成等同于其花费的伤害。",
+"title": "M3A1 斯图亚特 PL",
+"type": "坦克"
+},
 "card_unit_polish_sherman": {
 "atk": 3,
 "cost": 4,
@@ -21726,7 +22705,7 @@
 },
 "card_unit_queens_own": {
 "atk": 7,
-"cost": 7,
+"cost": 8,
 "def": 7,
 "nation": "英国",
 "op": 2,
@@ -21833,6 +22812,17 @@
 "text": "单位部署时，对敌方总部造成 1 点伤害，使友方总部获得 +1 防御力。",
 "title": "RNZAF 小鹰",
 "type": "战斗机"
+},
+"card_unit_rock_of_the_marne": {
+"atk": 3,
+"cost": 2,
+"def": 3,
+"nation": "美国",
+"op": 1,
+"rarity": "精英",
+"text": "进军时，若可能，花费 6 点指挥点，对所有敌方目标造成 3 点伤害。",
+"title": "马恩河磐石师",
+"type": "步兵"
 },
 "card_unit_routed_troops": {
 "atk": 1,
@@ -22021,6 +23011,17 @@
 "title": "Ki-21 九七重爆",
 "type": "轰炸机"
 },
+"card_unit_sampaio_regiment": {
+"atk": 6,
+"cost": 4,
+"def": 6,
+"nation": "美国",
+"op": 3,
+"rarity": "限定",
+"text": "在前线时，具有 -3 行动花费。部署：使 2 个友方单位获得 +1+1 并进军。",
+"title": "桑帕约团",
+"type": "步兵"
+},
 "card_unit_sapporo_regiment": {
 "atk": 3,
 "cost": 3,
@@ -22030,6 +23031,17 @@
 "rarity": "标准",
 "text": "单位不因消灭离开战场时，本单位获得 +1+1 和 1 个随机对战词条。",
 "title": "札幌联队",
+"type": "步兵"
+},
+"card_unit_saucy_sixth": {
+"atk": 4,
+"cost": 5,
+"def": 6,
+"nation": "英国",
+"op": 1,
+"rarity": "特殊",
+"text": "一回合一次，友方总部获得防御力时，随机召集 1 个喷火。",
+"title": "桀骜六团",
 "type": "步兵"
 },
 "card_unit_sb2c_helldiver": {
@@ -22087,6 +23099,17 @@
 "title": "Sd Kfz 10 PaK 38",
 "type": "坦克"
 },
+"card_unit_sd_kfz_232_6_rad": {
+"atk": 2,
+"cost": 2,
+"def": 3,
+"nation": "德国",
+"op": 1,
+"rarity": "限定",
+"text": "友方坦克召集时，使其获得 +1+1 和闪击。",
+"title": "Sd KFz 232 六轮型",
+"type": "坦克"
+},
 "card_unit_sdf": {
 "atk": 1,
 "cost": 2,
@@ -22108,6 +23131,17 @@
 "text": "友方单位被完全修复时，使其获得 +1 攻击力和 -1 行动花费。",
 "title": "海蜂队",
 "type": "步兵"
+},
+"card_unit_seafire_xv": {
+"atk": 3,
+"cost": 4,
+"def": 3,
+"nation": "英国",
+"op": 2,
+"rarity": "特殊",
+"text": "友方回合结束时，使友方总部获得等同于友方喷火数的防御力，使所有友方喷火获得 +1+1。",
+"title": "海火 Mk XV",
+"type": "战斗机"
 },
 "card_unit_seaforth_highlanders": {
 "atk": 1,
@@ -22736,6 +23770,17 @@
 "title": "赛克斯正规军",
 "type": "步兵"
 },
+"card_unit_t17e1_staghound": {
+"atk": 1,
+"cost": 1,
+"def": 2,
+"nation": "英国",
+"op": 1,
+"rarity": "标准",
+"text": "本单位造成伤害时，使友方总部获得同等防御力。",
+"title": "T17E1 猎鹿犬",
+"type": "坦克"
+},
 "card_unit_t19_howitzer": {
 "atk": 1,
 "cost": 2,
@@ -23011,6 +24056,17 @@
 "title": "高崎联队",
 "type": "步兵"
 },
+"card_unit_tatra_division": {
+"atk": 5,
+"cost": 5,
+"def": 5,
+"nation": "德国",
+"op": 1,
+"rarity": "精英",
+"text": "进军后，移回手牌，将 2 个“坦克”召集至前线。",
+"title": "塔特拉师",
+"type": "步兵"
+},
 "card_unit_tbf_avanger": {
 "atk": 4,
 "cost": 8,
@@ -23053,6 +24109,17 @@
 "rarity": "限定",
 "text": "",
 "title": "第 123 步兵团",
+"type": "步兵"
+},
+"card_unit_the_adelaide_rifles": {
+"atk": 3,
+"cost": 4,
+"def": 6,
+"nation": "澳新",
+"op": 1,
+"rarity": "特殊",
+"text": "友方使用最左侧或最右侧手牌时，使友方总部获得 +1 防御力。",
+"title": "阿德莱德步枪兵团",
 "type": "步兵"
 },
 "card_unit_the_american_guard": {
@@ -23121,6 +24188,17 @@
 "title": "神圣男孩步兵团",
 "type": "步兵"
 },
+"card_unit_the_lost_battalion": {
+"atk": 3,
+"cost": 6,
+"def": 6,
+"nation": "美国",
+"op": 2,
+"rarity": "特殊",
+"text": "友方单位进军时，抽 1 张卡组顶的单位。",
+"title": "迷失营",
+"type": "步兵"
+},
 "card_unit_the_polar_bears": {
 "atk": 2,
 "cost": 2,
@@ -23187,6 +24265,17 @@
 "title": "沉默七师",
 "type": "步兵"
 },
+"card_unit_the_steelbacks": {
+"atk": 5,
+"cost": 7,
+"def": 8,
+"nation": "英国",
+"op": 2,
+"rarity": "精英",
+"text": "一回合一次，反制 1 个敌方指令。",
+"title": "铁背团",
+"type": "步兵"
+},
 "card_unit_the_tigers": {
 "atk": 3,
 "cost": 4,
@@ -23218,6 +24307,17 @@
 "rarity": "精英",
 "text": "一回合一次，友方使用情报牌时，使其他友方单位获得 +2+2。",
 "title": "雷兵团",
+"type": "步兵"
+},
+"card_unit_thunderbird_inv": {
+"atk": 5,
+"cost": 4,
+"def": 5,
+"nation": "美国",
+"op": 1,
+"rarity": "精英",
+"text": "部署：若可能，花费 4 点指挥点，将 1 张复制加入手中。",
+"title": "雷鸟师",
 "type": "步兵"
 },
 "card_unit_thunderbolt": {
@@ -23395,6 +24495,17 @@
 "text": "友方单位升为老兵时，抽 1 张单位。\n\n烟幕：单位在移动或攻击前无法被攻击。",
 "title": "图-2",
 "type": "轰炸机"
+},
+"card_unit_tuvan_people_army": {
+"atk": 5,
+"cost": 4,
+"def": 5,
+"nation": "苏联",
+"op": 1,
+"rarity": "标准",
+"text": "友方部署或召集“轻步兵”时，使其获得 +1+2，对友方总部造成 1 点伤害。",
+"title": "图瓦人民革命军",
+"type": "步兵"
 },
 "card_unit_type94_tk": {
 "atk": 1,
@@ -23702,6 +24813,17 @@
 "rarity": "特殊",
 "text": "部署：抽 1 张空军。",
 "title": "USAAF 喷火 IX",
+"type": "战斗机"
+},
+"card_unit_usaaf_spitfire_v": {
+"atk": 5,
+"cost": 6,
+"def": 5,
+"nation": "美国",
+"op": 2,
+"rarity": "特殊",
+"text": "防御力不小于 3 的友方空军具有闪击。",
+"title": "USAAF 喷火 Mk V",
 "type": "战斗机"
 },
 "card_unit_utsunomiya_regiment": {

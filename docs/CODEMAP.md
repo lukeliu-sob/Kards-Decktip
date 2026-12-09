@@ -144,6 +144,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `Reader::LbRowLayout` 结构体 — 排行榜（B-076，MAINTENANCE.md 第 8 节）
 - `Reader::LbProp` 结构体
   - `Reader::ftext_raw` 成员函数 — FText 的显示字符串：TextData 指向的对象里找第一个像 FString 的 {指针, 长度, 容量}（各版本布局不同，按值判断）
+  - `Reader::ftext_localized` 成员函数 — FText 的本地化显示字符串（卡牌 title / Text）：
   - `Reader::lb_name_has` 成员函数
   - `Reader::lb_row_layout` 成员函数 — 排行榜条目结构体的行布局（按字段短名
   - `Reader::lb_props_of` 成员函数 — 一个类上的候选属性：元素结构体名像排行榜条目的数组

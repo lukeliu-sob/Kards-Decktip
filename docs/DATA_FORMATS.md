@@ -131,7 +131,7 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 `KreditsToCheck = 目标花费` 时为 0）；`faction` = 候选国家（`FactionToSpawn = tmpTarget.faction` 为 -1 = 同目标，常量为固定国家）；
 `result_type` = 循环体里对候选的类型判断（`IsTank` 等 → ETypeEnum，0 = 任意单位）；`target_type` = `CanPlayFromHand` 里对目标的类型判断；
 `reserved` = 来源卡自己是否 reserved。`units`：全部单位卡（`IsUnit`），`faction` = EFactionEnum、`type` = ETypeEnum、
-`cost` = 类默认对象的 `kredits`（卡面花费）、`active` = 在 `GetAllActiveStaticCards(false, ·)` 里（卡组 1 / 8–10 / 12 / 13 / 15–21）。
+`cost` = 类默认对象的 `kredits`（卡面花费）、`active` = 在 `GetAllActiveStaticCards(false, ·)` 里（卡组 1 / 8–10 / 12 / 13 / 15–22）。
 → `kPoolUnits[]` / `kUpgradeSources[]`，`upgrade_info` 运行时按目标单位过滤（reserved 的单位只在来源卡 reserved 或预备模式时算）。
 `countermeasures`：卡池里（`GetAllActiveStaticCards(false, true)`）全部反制（`Type` = 11，ETypeEnum.gotcha），`faction` = EFactionEnum、
 `cost` = 卡面花费；只能衍生得到的（如“惩戒”）、`_bal` 等变体不在里面。→ `kCounterCards[]`，反制提示（`counter_info`）按对方国家取

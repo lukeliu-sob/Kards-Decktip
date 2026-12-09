@@ -1,8 +1,8 @@
 {
  "meta": {
-  "total": 936,
-  "source": "KardsTip V2.13 --dump-draft-pool",
-  "filters": "{cardSetFilters=[0:], factionFilters=[0:], typeFilters=[0:], rarityFilters=[0:], kreditFilter=[0:], searchString=\"\", showAllCards=true, showOnlyReserved=false, showAlsoReserved=false, showOnlyNew=false, showDraftPool=true, showOnlyAltArt=false, showOnlyPermamentPool=false}"
+  "total": 890,
+  "source": "build_draft_pool.py --from-config（--dump-sim-data 导出，2026-12-09 08:59）",
+  "filters": "server_config.draft_card_limits"
  },
  "cards": {
   "card_event_a_few_good_men": {
@@ -17,16 +17,16 @@
     "anzac"
    ]
   },
+  "card_event_abcd_encirclement": {
+   "rarity": "Standard",
+   "nations": [
+    "japan"
+   ]
+  },
   "card_event_admiral_hipper": {
    "rarity": "Elite",
    "nations": [
     "germany"
-   ]
-  },
-  "card_event_aerial_reconaissance": {
-   "rarity": "Limited",
-   "nations": [
-    "britain"
    ]
   },
   "card_event_aid_to_the_front": {
@@ -41,12 +41,6 @@
     "germany"
    ]
   },
-  "card_event_air_corps_ferrying": {
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_event_air_cover_us": {
    "rarity": "Standard",
    "nations": [
@@ -59,14 +53,14 @@
     "usa"
    ]
   },
-  "card_event_air_escort": {
-   "rarity": "Limited",
-   "nations": [
-    "italy"
-   ]
-  },
   "card_event_air_land_sea": {
    "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  "card_event_air_raid": {
+   "rarity": "Special",
    "nations": [
     "japan"
    ]
@@ -81,6 +75,12 @@
    "rarity": "Limited",
    "nations": [
     "japan"
+   ]
+  },
+  "card_event_alamo_scouts": {
+   "rarity": "Limited",
+   "nations": [
+    "usa"
    ]
   },
   "card_event_america_goes_to_war": {
@@ -155,14 +155,20 @@
     "japan"
    ]
   },
-  "card_event_aunt_frieda": {
-   "rarity": "Limited",
+  "card_event_aztec_eagles": {
+   "rarity": "Special",
    "nations": [
-    "germany"
+    "usa"
    ]
   },
   "card_event_banzai_charge": {
    "rarity": "Elite",
+   "nations": [
+    "japan"
+   ]
+  },
+  "card_event_battleship_row": {
+   "rarity": "Limited",
    "nations": [
     "japan"
    ]
@@ -203,12 +209,6 @@
     "soviet"
    ]
   },
-  "card_event_bocage_warfare": {
-   "rarity": "Special",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_event_bolster_the_ranks": {
    "rarity": "Limited",
    "nations": [
@@ -233,28 +233,22 @@
     "britain"
    ]
   },
-  "card_event_breakthrough": {
+  "card_event_brandenburgers": {
    "rarity": "Limited",
    "nations": [
     "germany"
    ]
   },
-  "card_event_bridge_too_far": {
-   "rarity": "Special",
+  "card_event_brotherhood_of_the_fbi": {
+   "rarity": "Standard",
    "nations": [
-    "germany"
+    "usa"
    ]
   },
   "card_event_burning_sky": {
    "rarity": "Standard",
    "nations": [
     "soviet"
-   ]
-  },
-  "card_event_buzz_bomb": {
-   "rarity": "Limited",
-   "nations": [
-    "germany"
    ]
   },
   "card_event_by_the_sword": {
@@ -311,6 +305,12 @@
     "britain"
    ]
   },
+  "card_event_chance_encounter": {
+   "rarity": "Special",
+   "nations": [
+    "soviet"
+   ]
+  },
   "card_event_close_air_support": {
    "rarity": "Standard",
    "nations": [
@@ -321,6 +321,12 @@
    "rarity": "Special",
    "nations": [
     "soviet"
+   ]
+  },
+  "card_event_code_talkers": {
+   "rarity": "Special",
+   "nations": [
+    "usa"
    ]
   },
   "card_event_cold_trap": {
@@ -347,10 +353,10 @@
     "britain"
    ]
   },
-  "card_event_command_failure": {
+  "card_event_command_and_conquer": {
    "rarity": "Limited",
    "nations": [
-    "japan"
+    "germany"
    ]
   },
   "card_event_commit_the_reserves": {
@@ -371,10 +377,10 @@
     "britain"
    ]
   },
-  "card_event_convoy_attack": {
+  "card_event_counter_battery": {
    "rarity": "Standard",
    "nations": [
-    "italy"
+    "usa"
    ]
   },
   "card_event_counter_offensive": {
@@ -401,12 +407,6 @@
     "france"
    ]
   },
-  "card_event_crossfire": {
-   "rarity": "Special",
-   "nations": [
-    "germany"
-   ]
-  },
   "card_event_cruiser_scouts": {
    "rarity": "Standard",
    "nations": [
@@ -419,16 +419,16 @@
     "britain"
    ]
   },
-  "card_event_dagger_has_struck": {
-   "rarity": "Special",
-   "nations": [
-    "italy"
-   ]
-  },
   "card_event_dark_deeds": {
    "rarity": "Standard",
    "nations": [
     "finland"
+   ]
+  },
+  "card_event_dawn_and_dusk": {
+   "rarity": "Elite",
+   "nations": [
+    "britain"
    ]
   },
   "card_event_deadly_duty": {
@@ -455,16 +455,16 @@
     "france"
    ]
   },
-  "card_event_depot_raid": {
+  "card_event_defend_the_pass": {
    "rarity": "Limited",
    "nations": [
-    "finland"
+    "britain"
    ]
   },
-  "card_event_desert_dust": {
-   "rarity": "Elite",
+  "card_event_defense_council": {
+   "rarity": "Standard",
    "nations": [
-    "britain"
+    "france"
    ]
   },
   "card_event_desert_rats": {
@@ -491,6 +491,12 @@
     "britain"
    ]
   },
+  "card_event_disastrous_victory": {
+   "rarity": "Limited",
+   "nations": [
+    "britain"
+   ]
+  },
   "card_event_dive_bombing": {
    "rarity": "Standard",
    "nations": [
@@ -501,12 +507,6 @@
    "rarity": "Special",
    "nations": [
     "soviet"
-   ]
-  },
-  "card_event_dowding_system": {
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   "card_event_drive_into_the_sea": {
@@ -527,16 +527,16 @@
     "usa"
    ]
   },
-  "card_event_duty_bound": {
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
   "card_event_eagle_claws": {
    "rarity": "Standard",
    "nations": [
     "germany"
+   ]
+  },
+  "card_event_echelon": {
+   "rarity": "Limited",
+   "nations": [
+    "britain"
    ]
   },
   "card_event_edge_of_the_empire": {
@@ -575,34 +575,16 @@
     "germany"
    ]
   },
-  "card_event_entanglement": {
-   "rarity": "Standard",
-   "nations": [
-    "britain"
-   ]
-  },
   "card_event_entrapment": {
    "rarity": "Standard",
    "nations": [
     "germany"
    ]
   },
-  "card_event_escaut_plan": {
-   "rarity": "Standard",
-   "nations": [
-    "france"
-   ]
-  },
   "card_event_evasive_action": {
    "rarity": "Standard",
    "nations": [
     "britain"
-   ]
-  },
-  "card_event_exhaust_all_options": {
-   "rarity": "Elite",
-   "nations": [
-    "japan"
    ]
   },
   "card_event_exiled_forces": {
@@ -624,6 +606,12 @@
    ]
   },
   "card_event_ferocious_assault": {
+   "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  "card_event_final_attack": {
    "rarity": "Limited",
    "nations": [
     "japan"
@@ -657,6 +645,12 @@
    "rarity": "Special",
    "nations": [
     "soviet"
+   ]
+  },
+  "card_event_flying_tigers_inv": {
+   "rarity": "Limited",
+   "nations": [
+    "usa"
    ]
   },
   "card_event_fog_of_war": {
@@ -725,28 +719,16 @@
     "germany"
    ]
   },
-  "card_event_front_formation": {
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
-   ]
-  },
-  "card_event_frontal_defense": {
-   "rarity": "Limited",
-   "nations": [
-    "poland"
-   ]
-  },
   "card_event_gathering_storm": {
    "rarity": "Limited",
    "nations": [
     "germany"
    ]
   },
-  "card_event_glide_bombing": {
+  "card_event_go_time": {
    "rarity": "Standard",
    "nations": [
-    "germany"
+    "finland"
    ]
   },
   "card_event_greater_purpose": {
@@ -777,18 +759,6 @@
    "rarity": "Limited",
    "nations": [
     "finland"
-   ]
-  },
-  "card_event_hel": {
-   "rarity": "Special",
-   "nations": [
-    "poland"
-   ]
-  },
-  "card_event_hell_on_wheels": {
-   "rarity": "Elite",
-   "nations": [
-    "usa"
    ]
   },
   "card_event_heroes_of_the_soviet_union": {
@@ -851,10 +821,10 @@
     "soviet"
    ]
   },
-  "card_event_hull_down": {
-   "rarity": "Standard",
+  "card_event_humble": {
+   "rarity": "Special",
    "nations": [
-    "soviet"
+    "germany"
    ]
   },
   "card_event_ijn_akagi": {
@@ -887,10 +857,16 @@
     "britain"
    ]
   },
-  "card_event_iron_victory": {
-   "rarity": "Limited",
+  "card_event_intervention": {
+   "rarity": "Standard",
    "nations": [
-    "soviet"
+    "britain"
+   ]
+  },
+  "card_event_invasion": {
+   "rarity": "Standard",
+   "nations": [
+    "germany"
    ]
   },
   "card_event_irregular_recruits": {
@@ -959,22 +935,10 @@
     "britain"
    ]
   },
-  "card_event_lesser_of_two_evils": {
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_event_liberation": {
    "rarity": "Special",
    "nations": [
     "france"
-   ]
-  },
-  "card_event_lightning_strike": {
-   "rarity": "Limited",
-   "nations": [
-    "germany"
    ]
   },
   "card_event_line_of_engagement": {
@@ -1007,22 +971,16 @@
     "usa"
    ]
   },
-  "card_event_mayhem": {
-   "rarity": "Elite",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_event_med_raid": {
    "rarity": "Standard",
    "nations": [
     "italy"
    ]
   },
-  "card_event_men_of_steel": {
+  "card_event_metaxas_line": {
    "rarity": "Special",
    "nations": [
-    "soviet"
+    "britain"
    ]
   },
   "card_event_mi_5": {
@@ -1097,10 +1055,10 @@
     "germany"
    ]
   },
-  "card_event_national_fire_service": {
-   "rarity": "Standard",
+  "card_event_napalm_inv": {
+   "rarity": "Elite",
    "nations": [
-    "britain"
+    "usa"
    ]
   },
   "card_event_national_resistance_council": {
@@ -1175,12 +1133,6 @@
     "japan"
    ]
   },
-  "card_event_order_of_the_day": {
-   "rarity": "Standard",
-   "nations": [
-    "finland"
-   ]
-  },
   "card_event_orders_from_above": {
    "rarity": "Special",
    "nations": [
@@ -1217,22 +1169,16 @@
     "britain"
    ]
   },
-  "card_event_parachute_assault": {
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_event_partisans": {
    "rarity": "Special",
    "nations": [
     "soviet"
    ]
   },
-  "card_event_patriotic_zeal": {
-   "rarity": "Special",
+  "card_event_patriotic_appeal": {
+   "rarity": "Standard",
    "nations": [
-    "usa"
+    "soviet"
    ]
   },
   "card_event_patton": {
@@ -1265,10 +1211,10 @@
     "britain"
    ]
   },
-  "card_event_pontoon_bridge": {
-   "rarity": "Limited",
+  "card_event_planned_offensive_sov": {
+   "rarity": "Special",
    "nations": [
-    "usa"
+    "soviet"
    ]
   },
   "card_event_pound": {
@@ -1283,22 +1229,10 @@
     "germany"
    ]
   },
-  "card_event_prolonged_siege": {
-   "rarity": "Special",
-   "nations": [
-    "finland"
-   ]
-  },
   "card_event_protected_convoy": {
    "rarity": "Standard",
    "nations": [
     "britain"
-   ]
-  },
-  "card_event_punish": {
-   "rarity": "Special",
-   "nations": [
-    "poland"
    ]
   },
   "card_event_quinine": {
@@ -1313,10 +1247,16 @@
     "britain"
    ]
   },
-  "card_event_rally": {
-   "rarity": "Limited",
+  "card_event_raging_battle": {
+   "rarity": "Elite",
    "nations": [
-    "germany"
+    "soviet"
+   ]
+  },
+  "card_event_raiding_group": {
+   "rarity": "Special",
+   "nations": [
+    "japan"
    ]
   },
   "card_event_rally_caledonia": {
@@ -1331,14 +1271,20 @@
     "soviet"
    ]
   },
+  "card_event_reactivation": {
+   "rarity": "Standard",
+   "nations": [
+    "soviet"
+   ]
+  },
   "card_event_red_banner": {
    "rarity": "Elite",
    "nations": [
     "soviet"
    ]
   },
-  "card_event_regia_aeronautica": {
-   "rarity": "Special",
+  "card_event_red_sea_flotilla": {
+   "rarity": "Standard",
    "nations": [
     "italy"
    ]
@@ -1373,12 +1319,6 @@
     "soviet"
    ]
   },
-  "card_event_respite": {
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_event_retaliation": {
    "rarity": "Standard",
    "nations": [
@@ -1397,10 +1337,10 @@
     "italy"
    ]
   },
-  "card_event_romanian_bridgehead": {
-   "rarity": "Special",
+  "card_event_road_to_rangoon": {
+   "rarity": "Elite",
    "nations": [
-    "poland"
+    "japan"
    ]
   },
   "card_event_rout": {
@@ -1425,18 +1365,6 @@
    "rarity": "Standard",
    "nations": [
     "soviet"
-   ]
-  },
-  "card_event_saar_probe": {
-   "rarity": "Limited",
-   "nations": [
-    "france"
-   ]
-  },
-  "card_event_sabotage": {
-   "rarity": "Limited",
-   "nations": [
-    "france"
    ]
   },
   "card_event_sally": {
@@ -1487,34 +1415,28 @@
     "germany"
    ]
   },
-  "card_event_seek_and_destroy": {
-   "rarity": "Limited",
-   "nations": [
-    "japan"
-   ]
-  },
   "card_event_semper_fi": {
    "rarity": "Special",
    "nations": [
     "usa"
    ]
   },
-  "card_event_shadow_strike": {
+  "card_event_set_up_to_fall": {
+   "rarity": "Elite",
+   "nations": [
+    "germany"
+   ]
+  },
+  "card_event_shadow_scheme": {
    "rarity": "Standard",
    "nations": [
-    "japan"
+    "britain"
    ]
   },
   "card_event_shelling": {
    "rarity": "Elite",
    "nations": [
     "britain"
-   ]
-  },
-  "card_event_shifting_attack": {
-   "rarity": "Elite",
-   "nations": [
-    "germany"
    ]
   },
   "card_event_shifting_doctrine": {
@@ -1535,22 +1457,10 @@
     "japan"
    ]
   },
-  "card_event_shock_tactics": {
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_event_shore_bombardment": {
    "rarity": "Standard",
    "nations": [
     "usa"
-   ]
-  },
-  "card_event_siberian_transfer": {
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
    ]
   },
   "card_event_sincerely_yours": {
@@ -1619,12 +1529,6 @@
     "germany"
    ]
   },
-  "card_event_spring_offensive": {
-   "rarity": "Limited",
-   "nations": [
-    "italy"
-   ]
-  },
   "card_event_stars_n_stripes": {
    "rarity": "Standard",
    "nations": [
@@ -1637,16 +1541,16 @@
     "usa"
    ]
   },
-  "card_event_strategic_focus": {
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_event_stretch_the_line": {
    "rarity": "Standard",
    "nations": [
     "poland"
+   ]
+  },
+  "card_event_strike_at_the_rear": {
+   "rarity": "Limited",
+   "nations": [
+    "soviet"
    ]
   },
   "card_event_strike_group": {
@@ -1679,12 +1583,6 @@
     "britain"
    ]
   },
-  "card_event_suppression_fire": {
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
   "card_event_surging_power": {
    "rarity": "Elite",
    "nations": [
@@ -1713,6 +1611,12 @@
    "rarity": "Elite",
    "nations": [
     "japan"
+   ]
+  },
+  "card_event_tactical_maneuvers_ger": {
+   "rarity": "Standard",
+   "nations": [
+    "germany"
    ]
   },
   "card_event_tactical_strike": {
@@ -1755,6 +1659,12 @@
    "rarity": "Limited",
    "nations": [
     "soviet"
+   ]
+  },
+  "card_event_the_pact_expands": {
+   "rarity": "Special",
+   "nations": [
+    "germany"
    ]
   },
   "card_event_the_peoples_army": {
@@ -1919,22 +1829,28 @@
     "usa"
    ]
   },
+  "card_event_victory_monument": {
+   "rarity": "Standard",
+   "nations": [
+    "japan"
+   ]
+  },
   "card_event_volunteer_corps_home": {
    "rarity": "Standard",
    "nations": [
     "japan"
    ]
   },
-  "card_event_vystrel_course": {
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_event_war_bonds": {
    "rarity": "Limited",
    "nations": [
     "usa"
+   ]
+  },
+  "card_event_war_guarantees": {
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   "card_event_wave_after_wave": {
@@ -1947,6 +1863,12 @@
    "rarity": "Limited",
    "nations": [
     "usa"
+   ]
+  },
+  "card_event_whispering_death": {
+   "rarity": "Standard",
+   "nations": [
+    "anzac"
    ]
   },
   "card_event_white_death": {
@@ -1973,22 +1895,16 @@
     "germany"
    ]
   },
-  "card_event_women_at_work": {
-   "rarity": "Standard",
+  "card_event_y_service": {
+   "rarity": "Elite",
    "nations": [
-    "usa"
+    "britain"
    ]
   },
   "card_event_your_courage": {
    "rarity": "Elite",
    "nations": [
     "britain"
-   ]
-  },
-  "card_event_zamosc_uprising": {
-   "rarity": "Standard",
-   "nations": [
-    "poland"
    ]
   },
   "card_event_zhukov": {
@@ -2001,12 +1917,6 @@
    "rarity": "Elite",
    "nations": [
     "usa"
-   ]
-  },
-  "card_unit_101st_bezhitsa": {
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
    ]
   },
   "card_unit_102_grenadier": {
@@ -2057,22 +1967,10 @@
     "germany"
    ]
   },
-  "card_unit_10th_para_battalion": {
-   "rarity": "Standard",
-   "nations": [
-    "britain"
-   ]
-  },
   "card_unit_10th_recon": {
    "rarity": "Elite",
    "nations": [
     "japan"
-   ]
-  },
-  "card_unit_110_panzergrenadier": {
-   "rarity": "Elite",
-   "nations": [
-    "germany"
    ]
   },
   "card_unit_113_schutzen": {
@@ -2081,10 +1979,10 @@
     "germany"
    ]
   },
-  "card_unit_115th_separate_btn": {
+  "card_unit_115_panzergrenadier": {
    "rarity": "Standard",
    "nations": [
-    "soviet"
+    "germany"
    ]
   },
   "card_unit_117th_zhytomyr": {
@@ -2105,16 +2003,16 @@
     "soviet"
    ]
   },
+  "card_unit_125_border_defense": {
+   "rarity": "Elite",
+   "nations": [
+    "germany"
+   ]
+  },
   "card_unit_125th_la_spezia": {
    "rarity": "Standard",
    "nations": [
     "italy"
-   ]
-  },
-  "card_unit_12th_guards_mechanised": {
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
    ]
   },
   "card_unit_12th_infantry_regiment": {
@@ -2135,20 +2033,14 @@
     "soviet"
    ]
   },
-  "card_unit_133rd_ironman": {
-   "rarity": "Elite",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_unit_136_gebirgsjager": {
    "rarity": "Standard",
    "nations": [
     "germany"
    ]
   },
-  "card_unit_13e_dragons": {
-   "rarity": "Standard",
+  "card_unit_13e_dble": {
+   "rarity": "Limited",
    "nations": [
     "france"
    ]
@@ -2183,20 +2075,26 @@
     "japan"
    ]
   },
-  "card_unit_152e_regiment": {
-   "rarity": "Standard",
-   "nations": [
-    "france"
-   ]
-  },
   "card_unit_152mm_howitzer_gun": {
    "rarity": "Limited",
    "nations": [
     "soviet"
    ]
   },
+  "card_unit_154th_regiment": {
+   "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
   "card_unit_158_nachschub": {
    "rarity": "Elite",
+   "nations": [
+    "germany"
+   ]
+  },
+  "card_unit_159_infantry_regiment": {
+   "rarity": "Standard",
    "nations": [
     "germany"
    ]
@@ -2231,6 +2129,12 @@
     "usa"
    ]
   },
+  "card_unit_163rd_rifles": {
+   "rarity": "Standard",
+   "nations": [
+    "soviet"
+   ]
+  },
   "card_unit_164th_infantry_regiment": {
    "rarity": "Standard",
    "nations": [
@@ -2249,6 +2153,12 @@
     "anzac"
    ]
   },
+  "card_unit_16th_infantry_regiment": {
+   "rarity": "Standard",
+   "nations": [
+    "usa"
+   ]
+  },
   "card_unit_16th_rifles": {
    "rarity": "Special",
    "nations": [
@@ -2261,10 +2171,10 @@
     "poland"
    ]
   },
-  "card_unit_174th_independent": {
+  "card_unit_172nd_rifle_regiment": {
    "rarity": "Limited",
    "nations": [
-    "japan"
+    "soviet"
    ]
   },
   "card_unit_178th_guard_rifles": {
@@ -2297,34 +2207,10 @@
     "germany"
    ]
   },
-  "card_unit_185th_folgore_cov": {
-   "rarity": "Limited",
-   "nations": [
-    "italy"
-   ]
-  },
-  "card_unit_186th_recon_company": {
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_unit_18_infantry_regiment": {
    "rarity": "Standard",
    "nations": [
     "germany"
-   ]
-  },
-  "card_unit_18e_regiment": {
-   "rarity": "Limited",
-   "nations": [
-    "france"
-   ]
-  },
-  "card_unit_190th_guard_rifles": {
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
    ]
   },
   "card_unit_199th_rifle_regiment": {
@@ -2351,16 +2237,22 @@
     "france"
    ]
   },
+  "card_unit_1er_spahis_marocains": {
+   "rarity": "Special",
+   "nations": [
+    "france"
+   ]
+  },
   "card_unit_1st_airlanding_brigade": {
    "rarity": "Elite",
    "nations": [
     "britain"
    ]
   },
-  "card_unit_1st_cavalry_troop": {
-   "rarity": "Limited",
+  "card_unit_1st_canadian_parachute": {
+   "rarity": "Standard",
    "nations": [
-    "usa"
+    "britain"
    ]
   },
   "card_unit_1st_defense_battalion": {
@@ -2373,13 +2265,6 @@
    "rarity": "Standard",
    "nations": [
     "usa"
-   ]
-  },
-  "card_unit_1st_grenadier_regiment": {
-   "rarity": "Special",
-   "nations": [
-    "poland",
-    "france"
    ]
   },
   "card_unit_1st_gurkha_rifles": {
@@ -2430,10 +2315,10 @@
     "japan"
    ]
   },
-  "card_unit_204th_guards": {
-   "rarity": "Special",
+  "card_unit_1st_transvaal": {
+   "rarity": "Limited",
    "nations": [
-    "soviet"
+    "britain"
    ]
   },
   "card_unit_20_panzergrenadier": {
@@ -2448,6 +2333,12 @@
     "japan"
    ]
   },
+  "card_unit_211th_basargino_inv": {
+   "rarity": "Limited",
+   "nations": [
+    "soviet"
+   ]
+  },
   "card_unit_211th_tokyo": {
    "rarity": "Special",
    "nations": [
@@ -2456,12 +2347,6 @@
   },
   "card_unit_214th_amur": {
    "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  "card_unit_216th_guards": {
-   "rarity": "Standard",
    "nations": [
     "soviet"
    ]
@@ -2490,16 +2375,16 @@
     "japan"
    ]
   },
-  "card_unit_24th_cavalry_regiment": {
+  "card_unit_23rd_infantry_brigade": {
    "rarity": "Standard",
    "nations": [
     "japan"
    ]
   },
-  "card_unit_24th_uhlan": {
+  "card_unit_24th_cavalry_regiment": {
    "rarity": "Standard",
    "nations": [
-    "poland"
+    "japan"
    ]
   },
   "card_unit_25_panzergrenadier": {
@@ -2510,12 +2395,6 @@
   },
   "card_unit_25th_infantry_regiment": {
    "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
-  "card_unit_269th_rifles": {
-   "rarity": "Limited",
    "nations": [
     "soviet"
    ]
@@ -2539,6 +2418,12 @@
    ]
   },
   "card_unit_28cm_coasttal_howitzer": {
+   "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  "card_unit_28th_infantry_detachment": {
    "rarity": "Limited",
    "nations": [
     "japan"
@@ -2617,18 +2502,6 @@
     "britain"
    ]
   },
-  "card_unit_304_panzergrenadier": {
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
-  "card_unit_306th_regiment": {
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_unit_30_infantry_regiment": {
    "rarity": "Standard",
    "nations": [
@@ -2677,12 +2550,6 @@
     "japan"
    ]
   },
-  "card_unit_342_fusiliers": {
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
   "card_unit_34th_guards": {
    "rarity": "Standard",
    "nations": [
@@ -2717,24 +2584,6 @@
    "rarity": "Special",
    "nations": [
     "germany"
-   ]
-  },
-  "card_unit_36th_cavalry": {
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  "card_unit_38th_guards_rifles": {
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  "card_unit_394th_infantry_regiment": {
-   "rarity": "Standard",
-   "nations": [
-    "usa"
    ]
   },
   "card_unit_39th_bologna": {
@@ -2803,6 +2652,12 @@
     "britain"
    ]
   },
+  "card_unit_40th_cavalry_regiment": {
+   "rarity": "Special",
+   "nations": [
+    "japan"
+   ]
+  },
   "card_unit_41st_infantry_regiment": {
    "rarity": "Limited",
    "nations": [
@@ -2845,12 +2700,6 @@
     "britain"
    ]
   },
-  "card_unit_49th_infantry_regiment": {
-   "rarity": "Standard",
-   "nations": [
-    "italy"
-   ]
-  },
   "card_unit_4_fallschirmjager": {
    "rarity": "Elite",
    "nations": [
@@ -2887,12 +2736,6 @@
     "anzac"
    ]
   },
-  "card_unit_4th_guards_rifles": {
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_unit_4th_marines": {
    "rarity": "Standard",
    "nations": [
@@ -2923,22 +2766,10 @@
     "germany"
    ]
   },
-  "card_unit_511th_airborne": {
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_unit_511th_regiment": {
    "rarity": "Special",
    "nations": [
     "soviet"
-   ]
-  },
-  "card_unit_51e_regiment": {
-   "rarity": "Limited",
-   "nations": [
-    "france"
    ]
   },
   "card_unit_51st_recon": {
@@ -2948,6 +2779,18 @@
    ]
   },
   "card_unit_51st_rifle_brigade": {
+   "rarity": "Standard",
+   "nations": [
+    "soviet"
+   ]
+  },
+  "card_unit_51st_voroshilov": {
+   "rarity": "Elite",
+   "nations": [
+    "soviet"
+   ]
+  },
+  "card_unit_52nd_rifle_regiment": {
    "rarity": "Standard",
    "nations": [
     "soviet"
@@ -2977,28 +2820,10 @@
     "soviet"
    ]
   },
-  "card_unit_57th_rifles": {
-   "rarity": "Special",
+  "card_unit_580_infantry_regiment": {
+   "rarity": "Limited",
    "nations": [
-    "soviet"
-   ]
-  },
-  "card_unit_58th_infantry_regiment": {
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  "card_unit_5e_cuirassier": {
-   "rarity": "Special",
-   "nations": [
-    "france"
-   ]
-  },
-  "card_unit_5r_chasseurs": {
-   "rarity": "Special",
-   "nations": [
-    "france"
+    "germany"
    ]
   },
   "card_unit_5th_bersaglieri": {
@@ -3079,12 +2904,6 @@
     "germany"
    ]
   },
-  "card_unit_62nd_armored_infantry": {
-   "rarity": "Limited",
-   "nations": [
-    "usa"
-   ]
-  },
   "card_unit_641st_rifles": {
    "rarity": "Elite",
    "nations": [
@@ -3127,6 +2946,12 @@
     "anzac"
    ]
   },
+  "card_unit_6th_gurkha_rifles": {
+   "rarity": "Standard",
+   "nations": [
+    "britain"
+   ]
+  },
   "card_unit_6th_infantry_brigade": {
    "rarity": "Special",
    "nations": [
@@ -3155,18 +2980,6 @@
    "rarity": "Limited",
    "nations": [
     "soviet"
-   ]
-  },
-  "card_unit_70th_brigade": {
-   "rarity": "Special",
-   "nations": [
-    "britain"
-   ]
-  },
-  "card_unit_738_jager_regiment": {
-   "rarity": "Limited",
-   "nations": [
-    "germany"
    ]
   },
   "card_unit_73rd_infantry_regiment": {
@@ -3223,22 +3036,10 @@
     "soviet"
    ]
   },
-  "card_unit_77th_regiment": {
-   "rarity": "Special",
-   "nations": [
-    "japan"
-   ]
-  },
   "card_unit_78th_steel_regiment": {
    "rarity": "Standard",
    "nations": [
     "poland"
-   ]
-  },
-  "card_unit_78th_yongsan": {
-   "rarity": "Standard",
-   "nations": [
-    "japan"
    ]
   },
   "card_unit_79th_infantry_regiment": {
@@ -3253,10 +3054,22 @@
     "germany"
    ]
   },
+  "card_unit_7th_ascari": {
+   "rarity": "Special",
+   "nations": [
+    "italy"
+   ]
+  },
   "card_unit_7th_brigade_anzac": {
    "rarity": "Standard",
    "nations": [
     "anzac"
+   ]
+  },
+  "card_unit_7th_infantry_regiment": {
+   "rarity": "Limited",
+   "nations": [
+    "poland"
    ]
   },
   "card_unit_7th_regiment": {
@@ -3307,28 +3120,22 @@
     "soviet"
    ]
   },
-  "card_unit_8e_tirailleurs_marocains": {
-   "rarity": "Special",
-   "nations": [
-    "france"
-   ]
-  },
   "card_unit_909th_roslavl": {
    "rarity": "Elite",
    "nations": [
     "soviet"
    ]
   },
-  "card_unit_92_infantry_regiment": {
-   "rarity": "Limited",
+  "card_unit_90_grenadier": {
+   "rarity": "Special",
    "nations": [
     "germany"
    ]
   },
-  "card_unit_92nd_naval_brigade": {
-   "rarity": "Standard",
+  "card_unit_92_infantry_regiment": {
+   "rarity": "Limited",
    "nations": [
-    "soviet"
+    "germany"
    ]
   },
   "card_unit_93rd_messina": {
@@ -3341,18 +3148,6 @@
    "rarity": "Standard",
    "nations": [
     "germany"
-   ]
-  },
-  "card_unit_96_infantry_regiment": {
-   "rarity": "Elite",
-   "nations": [
-    "germany"
-   ]
-  },
-  "card_unit_97th_rifles": {
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
    ]
   },
   "card_unit_989_infantry_regiment": {
@@ -3401,12 +3196,6 @@
    "rarity": "Special",
    "nations": [
     "japan"
-   ]
-  },
-  "card_unit_a_24_banshee": {
-   "rarity": "Limited",
-   "nations": [
-    "usa"
    ]
   },
   "card_unit_a_36_apache": {
@@ -3469,6 +3258,12 @@
     "soviet"
    ]
   },
+  "card_unit_asahikawa_regiment": {
+   "rarity": "Special",
+   "nations": [
+    "japan"
+   ]
+  },
   "card_unit_b6n_tenzan": {
    "rarity": "Limited",
    "nations": [
@@ -3483,12 +3278,6 @@
   },
   "card_unit_b_25_mitchell": {
    "rarity": "Limited",
-   "nations": [
-    "usa"
-   ]
-  },
-  "card_unit_b_26_marauder": {
-   "rarity": "Elite",
    "nations": [
     "usa"
    ]
@@ -3517,28 +3306,16 @@
     "britain"
    ]
   },
-  "card_unit_beaufighter_vi_f": {
-   "rarity": "Elite",
+  "card_unit_beaufighter_mk_21_anz": {
+   "rarity": "Limited",
    "nations": [
-    "britain"
+    "anzac"
    ]
   },
   "card_unit_bergmann_battalion": {
    "rarity": "Limited",
    "nations": [
     "germany"
-   ]
-  },
-  "card_unit_big_red_one": {
-   "rarity": "Elite",
-   "nations": [
-    "usa"
-   ]
-  },
-  "card_unit_black_prince": {
-   "rarity": "Elite",
-   "nations": [
-    "britain"
    ]
   },
   "card_unit_black_watch": {
@@ -3553,16 +3330,16 @@
     "britain"
    ]
   },
+  "card_unit_blenheim_mk_iv_fin": {
+   "rarity": "Special",
+   "nations": [
+    "finland"
+   ]
+  },
   "card_unit_bloch_mb_150": {
    "rarity": "Special",
    "nations": [
     "france"
-   ]
-  },
-  "card_unit_bloody_eleventh": {
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   "card_unit_blue_legion": {
@@ -3581,6 +3358,12 @@
    "rarity": "Limited",
    "nations": [
     "italy"
+   ]
+  },
+  "card_unit_britain_25_pounder_home": {
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   "card_unit_british_buffalo": {
@@ -3619,12 +3402,6 @@
     "usa"
    ]
   },
-  "card_unit_cameronians": {
-   "rarity": "Special",
-   "nations": [
-    "britain"
-   ]
-  },
   "card_unit_cannone_da_47": {
    "rarity": "Standard",
    "nations": [
@@ -3637,16 +3414,16 @@
     "italy"
    ]
   },
+  "card_unit_casu_inv": {
+   "rarity": "Limited",
+   "nations": [
+    "usa"
+   ]
+  },
   "card_unit_char_b1_bis": {
    "rarity": "Special",
    "nations": [
     "france"
-   ]
-  },
-  "card_unit_chesire_regiment": {
-   "rarity": "Limited",
-   "nations": [
-    "britain"
    ]
   },
   "card_unit_churchill": {
@@ -3709,10 +3486,10 @@
     "soviet"
    ]
   },
-  "card_unit_cromwell_mk_iv": {
-   "rarity": "Special",
+  "card_unit_croatian_legion": {
+   "rarity": "Standard",
    "nations": [
-    "britain"
+    "germany"
    ]
   },
   "card_unit_d4y_suisei": {
@@ -3733,10 +3510,22 @@
     "poland"
    ]
   },
+  "card_unit_debrecen_division": {
+   "rarity": "Special",
+   "nations": [
+    "soviet"
+   ]
+  },
   "card_unit_defiant_mk_i": {
    "rarity": "Limited",
    "nations": [
     "britain"
+   ]
+  },
+  "card_unit_demons_of_tanba": {
+   "rarity": "Elite",
+   "nations": [
+    "japan"
    ]
   },
   "card_unit_devils_brigade": {
@@ -3764,12 +3553,6 @@
     "germany"
    ]
   },
-  "card_unit_dornier_do_18g": {
-   "rarity": "Elite",
-   "nations": [
-    "germany"
-   ]
-  },
   "card_unit_duck_us": {
    "rarity": "Standard",
    "nations": [
@@ -3782,16 +3565,16 @@
     "britain"
    ]
   },
+  "card_unit_essex_regiment": {
+   "rarity": "Limited",
+   "nations": [
+    "britain"
+   ]
+  },
   "card_unit_f4f_wildcat": {
    "rarity": "Standard",
    "nations": [
     "usa"
-   ]
-  },
-  "card_unit_feldhernhalle_rifles": {
-   "rarity": "Special",
-   "nations": [
-    "germany"
    ]
   },
   "card_unit_fiat_cr_42": {
@@ -3816,12 +3599,6 @@
    "rarity": "Elite",
    "nations": [
     "usa"
-   ]
-  },
-  "card_unit_finnish_boys": {
-   "rarity": "Special",
-   "nations": [
-    "finland"
    ]
   },
   "card_unit_flaming_matilda_anzac": {
@@ -3852,12 +3629,6 @@
    "rarity": "Standard",
    "nations": [
     "france"
-   ]
-  },
-  "card_unit_frontier_force": {
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   "card_unit_fw189": {
@@ -3902,6 +3673,12 @@
     "japan"
    ]
   },
+  "card_unit_giretsu": {
+   "rarity": "Elite",
+   "nations": [
+    "japan"
+   ]
+  },
   "card_unit_gladiator": {
    "rarity": "Limited",
    "nations": [
@@ -3924,12 +3701,6 @@
    "rarity": "Special",
    "nations": [
     "britain"
-   ]
-  },
-  "card_unit_grumman_goose": {
-   "rarity": "Special",
-   "nations": [
-    "usa"
    ]
   },
   "card_unit_halifax": {
@@ -3986,22 +3757,10 @@
     "germany"
    ]
   },
-  "card_unit_hirosaki_regiment": {
-   "rarity": "Limited",
-   "nations": [
-    "japan"
-   ]
-  },
   "card_unit_hotchkiss_35": {
    "rarity": "Standard",
    "nations": [
     "france"
-   ]
-  },
-  "card_unit_humber_mk_iv": {
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   "card_unit_hummel": {
@@ -4058,8 +3817,8 @@
     "finland"
    ]
   },
-  "card_unit_infantry_regiment_2": {
-   "rarity": "Special",
+  "card_unit_infantry_regiment_23": {
+   "rarity": "Limited",
    "nations": [
     "finland"
    ]
@@ -4142,12 +3901,6 @@
     "japan"
    ]
   },
-  "card_unit_katalina": {
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_unit_katyusha": {
    "rarity": "Limited",
    "nations": [
@@ -4178,12 +3931,6 @@
     "japan"
    ]
   },
-  "card_unit_ki_30_ann": {
-   "rarity": "Elite",
-   "nations": [
-    "japan"
-   ]
-  },
   "card_unit_ki_42_ii_ko": {
    "rarity": "Standard",
    "nations": [
@@ -4198,6 +3945,12 @@
   },
   "card_unit_ki_45_dragon_slayer": {
    "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  "card_unit_ki_48_lily": {
+   "rarity": "Standard",
    "nations": [
     "japan"
    ]
@@ -4292,12 +4045,6 @@
     "soviet"
    ]
   },
-  "card_unit_kv_ii": {
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_unit_kyoto_regiment": {
    "rarity": "Limited",
    "nations": [
@@ -4310,10 +4057,10 @@
     "japan"
    ]
   },
-  "card_unit_l4_grasshopper": {
+  "card_unit_l3_35": {
    "rarity": "Limited",
    "nations": [
-    "usa"
+    "italy"
    ]
   },
   "card_unit_la_decima": {
@@ -4370,12 +4117,6 @@
     "britain"
    ]
   },
-  "card_unit_lublin_r_xiii": {
-   "rarity": "Limited",
-   "nations": [
-    "poland"
-   ]
-  },
   "card_unit_m13_40": {
    "rarity": "Limited",
    "nations": [
@@ -4390,12 +4131,6 @@
   },
   "card_unit_m18_hellcat": {
    "rarity": "Special",
-   "nations": [
-    "usa"
-   ]
-  },
-  "card_unit_m20_scout_car": {
-   "rarity": "Limited",
    "nations": [
     "usa"
    ]
@@ -4436,6 +4171,12 @@
     "usa"
    ]
   },
+  "card_unit_m3a1_satan": {
+   "rarity": "Standard",
+   "nations": [
+    "usa"
+   ]
+  },
   "card_unit_m3a3_honey_desert": {
    "rarity": "Limited",
    "nations": [
@@ -4456,12 +4197,6 @@
   },
   "card_unit_m4a2": {
    "rarity": "Limited",
-   "nations": [
-    "usa"
-   ]
-  },
-  "card_unit_m6": {
-   "rarity": "Elite",
    "nations": [
     "usa"
    ]
@@ -4492,12 +4227,6 @@
   },
   "card_unit_macchi_c205": {
    "rarity": "Special",
-   "nations": [
-    "italy"
-   ]
-  },
-  "card_unit_macchi_c_200": {
-   "rarity": "Standard",
    "nations": [
     "italy"
    ]
@@ -4538,12 +4267,6 @@
     "japan"
    ]
   },
-  "card_unit_maus": {
-   "rarity": "Elite",
-   "nations": [
-    "germany"
-   ]
-  },
   "card_unit_me_262_schwalbe": {
    "rarity": "Elite",
    "nations": [
@@ -4580,6 +4303,12 @@
     "germany"
    ]
   },
+  "card_unit_merril_marauder": {
+   "rarity": "Standard",
+   "nations": [
+    "usa"
+   ]
+  },
   "card_unit_meteor": {
    "rarity": "Elite",
    "nations": [
@@ -4590,12 +4319,6 @@
    "rarity": "Special",
    "nations": [
     "britain"
-   ]
-  },
-  "card_unit_mig_3": {
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
    ]
   },
   "card_unit_mito_regiment": {
@@ -4652,16 +4375,28 @@
     "germany"
    ]
   },
+  "card_unit_niigata_regiment": {
+   "rarity": "Special",
+   "nations": [
+    "japan"
+   ]
+  },
   "card_unit_no1_commando": {
    "rarity": "Limited",
    "nations": [
     "britain"
    ]
   },
-  "card_unit_no_3_commando": {
-   "rarity": "Special",
+  "card_unit_no_46_commando": {
+   "rarity": "Standard",
    "nations": [
     "britain"
+   ]
+  },
+  "card_unit_ob_2_armored_train": {
+   "rarity": "Elite",
+   "nations": [
+    "soviet"
    ]
   },
   "card_unit_oita_regiment": {
@@ -4674,6 +4409,18 @@
    "rarity": "Limited",
    "nations": [
     "japan"
+   ]
+  },
+  "card_unit_okayama_regiment_inv": {
+   "rarity": "Standard",
+   "nations": [
+    "japan"
+   ]
+  },
+  "card_unit_oldenburg_regiment": {
+   "rarity": "Special",
+   "nations": [
+    "germany"
    ]
   },
   "card_unit_osaka_regiment": {
@@ -4760,10 +4507,10 @@
     "finland"
    ]
   },
-  "card_unit_pak_40": {
-   "rarity": "Limited",
+  "card_unit_panfilov_division": {
+   "rarity": "Special",
    "nations": [
-    "germany"
+    "soviet"
    ]
   },
   "card_unit_panther": {
@@ -4808,12 +4555,6 @@
     "germany"
    ]
   },
-  "card_unit_panzer_i_dak": {
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
   "card_unit_panzer_ii_a": {
    "rarity": "Standard",
    "nations": [
@@ -4845,18 +4586,6 @@
    ]
   },
   "card_unit_panzer_iii_j": {
-   "rarity": "Limited",
-   "nations": [
-    "germany"
-   ]
-  },
-  "card_unit_panzer_iii_j_late": {
-   "rarity": "Special",
-   "nations": [
-    "germany"
-   ]
-  },
-  "card_unit_panzer_iv_h": {
    "rarity": "Limited",
    "nations": [
     "germany"
@@ -4923,6 +4652,12 @@
     "britain"
    ]
   },
+  "card_unit_polish_m3_stuart": {
+   "rarity": "Special",
+   "nations": [
+    "poland"
+   ]
+  },
   "card_unit_pzl_23_karas": {
    "rarity": "Special",
    "nations": [
@@ -4969,6 +4704,12 @@
    "rarity": "Special",
    "nations": [
     "anzac"
+   ]
+  },
+  "card_unit_rock_of_the_marne": {
+   "rarity": "Elite",
+   "nations": [
+    "usa"
    ]
   },
   "card_unit_royal_engineers": {
@@ -5025,10 +4766,22 @@
     "germany"
    ]
   },
+  "card_unit_sampaio_regiment": {
+   "rarity": "Limited",
+   "nations": [
+    "usa"
+   ]
+  },
   "card_unit_sapporo_regiment": {
    "rarity": "Standard",
    "nations": [
     "japan"
+   ]
+  },
+  "card_unit_saucy_sixth": {
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   "card_unit_sbd3_dauntless": {
@@ -5047,6 +4800,18 @@
    "rarity": "Standard",
    "nations": [
     "germany"
+   ]
+  },
+  "card_unit_sd_kfz_232_6_rad": {
+   "rarity": "Limited",
+   "nations": [
+    "germany"
+   ]
+  },
+  "card_unit_seafire_xv": {
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   "card_unit_seaforth_highlanders": {
@@ -5073,53 +4838,16 @@
     "japan"
    ]
   },
-  "card_unit_shark_mk_iii": {
-   "rarity": "Special",
-   "nations": [
-    "britain"
-   ]
-  },
-  "card_unit_sherman_firefly_pl": {
-   "rarity": "Limited",
-   "nations": [
-    "poland",
-    "usa"
-   ]
-  },
-  "card_unit_shibata_regiment": {
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  "card_unit_shiden": {
-   "rarity": "Elite",
-   "nations": [
-    "japan"
-   ]
-  },
-  "card_unit_shoge_detachment": {
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
   "card_unit_short_sunderland": {
    "rarity": "Elite",
    "nations": [
     "britain"
    ]
   },
-  "card_unit_somoa_s35": {
+  "card_unit_slashers": {
    "rarity": "Special",
    "nations": [
-    "france"
-   ]
-  },
-  "card_unit_sonia": {
-   "rarity": "Special",
-   "nations": [
-    "japan"
+    "britain"
    ]
   },
   "card_unit_spitfire": {
@@ -5202,12 +4930,6 @@
     "soviet"
    ]
   },
-  "card_unit_su_100": {
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_unit_su_152": {
    "rarity": "Limited",
    "nations": [
@@ -5244,6 +4966,12 @@
     "usa"
    ]
   },
+  "card_unit_t17e1_staghound": {
+   "rarity": "Standard",
+   "nations": [
+    "britain"
+   ]
+  },
   "card_unit_t19_howitzer": {
    "rarity": "Standard",
    "nations": [
@@ -5262,20 +4990,8 @@
     "soviet"
    ]
   },
-  "card_unit_t_34_76d": {
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
   "card_unit_t_34_85_1944": {
    "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
-  "card_unit_t_34_85_1945": {
-   "rarity": "Elite",
    "nations": [
     "soviet"
    ]
@@ -5311,16 +5027,22 @@
     "soviet"
    ]
   },
-  "card_unit_takasagi_regiment": {
-   "rarity": "Special",
+  "card_unit_tatra_division": {
+   "rarity": "Elite",
    "nations": [
-    "japan"
+    "germany"
    ]
   },
   "card_unit_the_123s": {
    "rarity": "Limited",
    "nations": [
     "usa"
+   ]
+  },
+  "card_unit_the_adelaide_rifles": {
+   "rarity": "Special",
+   "nations": [
+    "anzac"
    ]
   },
   "card_unit_the_american_guard": {
@@ -5377,6 +5099,12 @@
     "anzac"
    ]
   },
+  "card_unit_the_steelbacks": {
+   "rarity": "Elite",
+   "nations": [
+    "britain"
+   ]
+  },
   "card_unit_the_tigers": {
    "rarity": "Standard",
    "nations": [
@@ -5387,6 +5115,12 @@
    "rarity": "Elite",
    "nations": [
     "japan"
+   ]
+  },
+  "card_unit_thunderbird_inv": {
+   "rarity": "Elite",
+   "nations": [
+    "usa"
    ]
   },
   "card_unit_thunderbolt": {
@@ -5425,12 +5159,6 @@
     "japan"
    ]
   },
-  "card_unit_trento_division": {
-   "rarity": "Special",
-   "nations": [
-    "italy"
-   ]
-  },
   "card_unit_tropic_lightning": {
    "rarity": "Elite",
    "nations": [
@@ -5445,6 +5173,12 @@
   },
   "card_unit_tupolev_tu_2": {
    "rarity": "Limited",
+   "nations": [
+    "soviet"
+   ]
+  },
+  "card_unit_tuvan_people_army": {
+   "rarity": "Standard",
    "nations": [
     "soviet"
    ]
@@ -5467,19 +5201,7 @@
     "japan"
    ]
   },
-  "card_unit_type_4_chi_to": {
-   "rarity": "Elite",
-   "nations": [
-    "japan"
-   ]
-  },
   "card_unit_type_88_aa_gun": {
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  "card_unit_type_92_jyu_shokasa": {
    "rarity": "Standard",
    "nations": [
     "japan"
@@ -5539,6 +5261,12 @@
     "usa"
    ]
   },
+  "card_unit_usaaf_spitfire_v": {
+   "rarity": "Special",
+   "nations": [
+    "usa"
+   ]
+  },
   "card_unit_utsunomiya_regiment": {
    "rarity": "Standard",
    "nations": [
@@ -5591,12 +5319,6 @@
    "rarity": "Special",
    "nations": [
     "germany"
-   ]
-  },
-  "card_unit_wolves_of_tuscany": {
-   "rarity": "Special",
-   "nations": [
-    "italy"
    ]
   },
   "card_unit_yak_9": {

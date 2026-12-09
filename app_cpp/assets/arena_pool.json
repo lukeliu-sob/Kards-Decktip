@@ -1,8 +1,8 @@
 {
  "meta": {
-  "total": 936,
-  "source": "KardsTip V2.13 --dump-draft-pool",
-  "filters": "{cardSetFilters=[0:], factionFilters=[0:], typeFilters=[0:], rarityFilters=[0:], kreditFilter=[0:], searchString=\"\", showAllCards=true, showOnlyReserved=false, showAlsoReserved=false, showOnlyNew=false, showDraftPool=true, showOnlyAltArt=false, showOnlyPermamentPool=false}"
+  "total": 890,
+  "source": "build_draft_pool.py --from-config（--dump-sim-data 导出，2026-12-09 08:59）",
+  "filters": "server_config.draft_card_limits"
  },
  "cards": [
   {
@@ -22,19 +22,19 @@
    ]
   },
   {
+   "id": "card_event_abcd_encirclement",
+   "name": "ABCD 包围网",
+   "rarity": "Standard",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
    "id": "card_event_admiral_hipper",
    "name": "KM 希佩尔海军上将号",
    "rarity": "Elite",
    "nations": [
     "germany"
-   ]
-  },
-  {
-   "id": "card_event_aerial_reconaissance",
-   "name": "空中侦察",
-   "rarity": "Limited",
-   "nations": [
-    "britain"
    ]
   },
   {
@@ -54,14 +54,6 @@
    ]
   },
   {
-   "id": "card_event_air_corps_ferrying",
-   "name": "航空兵团运输",
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_event_air_cover_us",
    "name": "空中掩护",
    "rarity": "Standard",
@@ -78,17 +70,17 @@
    ]
   },
   {
-   "id": "card_event_air_escort",
-   "name": "空中护航",
-   "rarity": "Limited",
-   "nations": [
-    "italy"
-   ]
-  },
-  {
    "id": "card_event_air_land_sea",
    "name": "海陆空",
    "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
+   "id": "card_event_air_raid",
+   "name": "空中突袭",
+   "rarity": "Special",
    "nations": [
     "japan"
    ]
@@ -107,6 +99,14 @@
    "rarity": "Limited",
    "nations": [
     "japan"
+   ]
+  },
+  {
+   "id": "card_event_alamo_scouts",
+   "name": "阿拉莫侦察队",
+   "rarity": "Limited",
+   "nations": [
+    "usa"
    ]
   },
   {
@@ -206,17 +206,25 @@
    ]
   },
   {
-   "id": "card_event_aunt_frieda",
-   "name": "弗里达阿姨手册",
-   "rarity": "Limited",
+   "id": "card_event_aztec_eagles",
+   "name": "阿兹特克雄鹰",
+   "rarity": "Special",
    "nations": [
-    "germany"
+    "usa"
    ]
   },
   {
    "id": "card_event_banzai_charge",
    "name": "万岁冲锋",
    "rarity": "Elite",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
+   "id": "card_event_battleship_row",
+   "name": "战列舰泊区",
+   "rarity": "Limited",
    "nations": [
     "japan"
    ]
@@ -270,14 +278,6 @@
    ]
   },
   {
-   "id": "card_event_bocage_warfare",
-   "name": "篱墙之战",
-   "rarity": "Special",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_event_bolster_the_ranks",
    "name": "激励部队",
    "rarity": "Limited",
@@ -310,19 +310,19 @@
    ]
   },
   {
-   "id": "card_event_breakthrough",
-   "name": "突破",
+   "id": "card_event_brandenburgers",
+   "name": "勃兰登堡部队",
    "rarity": "Limited",
    "nations": [
     "germany"
    ]
   },
   {
-   "id": "card_event_bridge_too_far",
-   "name": "遥远的桥",
-   "rarity": "Special",
+   "id": "card_event_brotherhood_of_the_fbi",
+   "name": "FBI 兄弟会",
+   "rarity": "Standard",
    "nations": [
-    "germany"
+    "usa"
    ]
   },
   {
@@ -331,14 +331,6 @@
    "rarity": "Standard",
    "nations": [
     "soviet"
-   ]
-  },
-  {
-   "id": "card_event_buzz_bomb",
-   "name": "嗡嗡炸弹",
-   "rarity": "Limited",
-   "nations": [
-    "germany"
    ]
   },
   {
@@ -414,6 +406,14 @@
    ]
   },
   {
+   "id": "card_event_chance_encounter",
+   "name": "不期而遇",
+   "rarity": "Special",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
    "id": "card_event_close_air_support",
    "name": "近距离空中支援",
    "rarity": "Standard",
@@ -427,6 +427,14 @@
    "rarity": "Special",
    "nations": [
     "soviet"
+   ]
+  },
+  {
+   "id": "card_event_code_talkers",
+   "name": "密码通信兵",
+   "rarity": "Special",
+   "nations": [
+    "usa"
    ]
   },
   {
@@ -462,11 +470,11 @@
    ]
   },
   {
-   "id": "card_event_command_failure",
-   "name": "指挥不当",
+   "id": "card_event_command_and_conquer",
+   "name": "命令与征服",
    "rarity": "Limited",
    "nations": [
-    "japan"
+    "germany"
    ]
   },
   {
@@ -494,11 +502,11 @@
    ]
   },
   {
-   "id": "card_event_convoy_attack",
-   "name": "护航攻击",
+   "id": "card_event_counter_battery",
+   "name": "反炮兵作战",
    "rarity": "Standard",
    "nations": [
-    "italy"
+    "usa"
    ]
   },
   {
@@ -534,14 +542,6 @@
    ]
   },
   {
-   "id": "card_event_crossfire",
-   "name": "交叉火力",
-   "rarity": "Special",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
    "id": "card_event_cruiser_scouts",
    "name": "巡洋舰侦察机",
    "rarity": "Standard",
@@ -558,19 +558,19 @@
    ]
   },
   {
-   "id": "card_event_dagger_has_struck",
-   "name": "单刀直入",
-   "rarity": "Special",
-   "nations": [
-    "italy"
-   ]
-  },
-  {
    "id": "card_event_dark_deeds",
    "name": "阴谋",
    "rarity": "Standard",
    "nations": [
     "finland"
+   ]
+  },
+  {
+   "id": "card_event_dawn_and_dusk",
+   "name": "朝暮时分",
+   "rarity": "Elite",
+   "nations": [
+    "britain"
    ]
   },
   {
@@ -606,19 +606,19 @@
    ]
   },
   {
-   "id": "card_event_depot_raid",
-   "name": "劫营",
+   "id": "card_event_defend_the_pass",
+   "name": "守卫隘口",
    "rarity": "Limited",
    "nations": [
-    "finland"
+    "britain"
    ]
   },
   {
-   "id": "card_event_desert_dust",
-   "name": "沙尘满目",
-   "rarity": "Elite",
+   "id": "card_event_defense_council",
+   "name": "帝国国防委员会",
+   "rarity": "Standard",
    "nations": [
-    "britain"
+    "france"
    ]
   },
   {
@@ -654,6 +654,14 @@
    ]
   },
   {
+   "id": "card_event_disastrous_victory",
+   "name": "苦胜",
+   "rarity": "Limited",
+   "nations": [
+    "britain"
+   ]
+  },
+  {
    "id": "card_event_dive_bombing",
    "name": "俯冲轰炸",
    "rarity": "Standard",
@@ -667,14 +675,6 @@
    "rarity": "Special",
    "nations": [
     "soviet"
-   ]
-  },
-  {
-   "id": "card_event_dowding_system",
-   "name": "道丁系统",
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   {
@@ -702,19 +702,19 @@
    ]
   },
   {
-   "id": "card_event_duty_bound",
-   "name": "责无旁贷",
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
    "id": "card_event_eagle_claws",
    "name": "鹰爪",
    "rarity": "Standard",
    "nations": [
     "germany"
+   ]
+  },
+  {
+   "id": "card_event_echelon",
+   "name": "梯队",
+   "rarity": "Limited",
+   "nations": [
+    "britain"
    ]
   },
   {
@@ -766,14 +766,6 @@
    ]
   },
   {
-   "id": "card_event_entanglement",
-   "name": "障碍",
-   "rarity": "Standard",
-   "nations": [
-    "britain"
-   ]
-  },
-  {
    "id": "card_event_entrapment",
    "name": "圈套",
    "rarity": "Standard",
@@ -782,27 +774,11 @@
    ]
   },
   {
-   "id": "card_event_escaut_plan",
-   "name": "埃斯科计划",
-   "rarity": "Standard",
-   "nations": [
-    "france"
-   ]
-  },
-  {
    "id": "card_event_evasive_action",
    "name": "规避动作",
    "rarity": "Standard",
    "nations": [
     "britain"
-   ]
-  },
-  {
-   "id": "card_event_exhaust_all_options",
-   "name": "竭尽全力",
-   "rarity": "Elite",
-   "nations": [
-    "japan"
    ]
   },
   {
@@ -832,6 +808,14 @@
   {
    "id": "card_event_ferocious_assault",
    "name": "猛袭",
+   "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
+   "id": "card_event_final_attack",
+   "name": "孤注一掷",
    "rarity": "Limited",
    "nations": [
     "japan"
@@ -875,6 +859,14 @@
    "rarity": "Special",
    "nations": [
     "soviet"
+   ]
+  },
+  {
+   "id": "card_event_flying_tigers_inv",
+   "name": "飞虎队",
+   "rarity": "Limited",
+   "nations": [
+    "usa"
    ]
   },
   {
@@ -966,22 +958,6 @@
    ]
   },
   {
-   "id": "card_event_front_formation",
-   "name": "方面军",
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
-   "id": "card_event_frontal_defense",
-   "name": "正面防御",
-   "rarity": "Limited",
-   "nations": [
-    "poland"
-   ]
-  },
-  {
    "id": "card_event_gathering_storm",
    "name": "风暴前夕",
    "rarity": "Limited",
@@ -990,11 +966,11 @@
    ]
   },
   {
-   "id": "card_event_glide_bombing",
-   "name": "滑翔轰炸",
+   "id": "card_event_go_time",
+   "name": "出击时刻",
    "rarity": "Standard",
    "nations": [
-    "germany"
+    "finland"
    ]
   },
   {
@@ -1035,22 +1011,6 @@
    "rarity": "Limited",
    "nations": [
     "finland"
-   ]
-  },
-  {
-   "id": "card_event_hel",
-   "name": "海尔要塞",
-   "rarity": "Special",
-   "nations": [
-    "poland"
-   ]
-  },
-  {
-   "id": "card_event_hell_on_wheels",
-   "name": "地狱之轮",
-   "rarity": "Elite",
-   "nations": [
-    "usa"
    ]
   },
   {
@@ -1134,11 +1094,11 @@
    ]
   },
   {
-   "id": "card_event_hull_down",
-   "name": "车体隐蔽",
-   "rarity": "Standard",
+   "id": "card_event_humble",
+   "name": "击溃",
+   "rarity": "Special",
    "nations": [
-    "soviet"
+    "germany"
    ]
   },
   {
@@ -1182,11 +1142,19 @@
    ]
   },
   {
-   "id": "card_event_iron_victory",
-   "name": "百炼成钢",
-   "rarity": "Limited",
+   "id": "card_event_intervention",
+   "name": "干预",
+   "rarity": "Standard",
    "nations": [
-    "soviet"
+    "britain"
+   ]
+  },
+  {
+   "id": "card_event_invasion",
+   "name": "侵入",
+   "rarity": "Standard",
+   "nations": [
+    "germany"
    ]
   },
   {
@@ -1278,27 +1246,11 @@
    ]
   },
   {
-   "id": "card_event_lesser_of_two_evils",
-   "name": "权衡",
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_event_liberation",
    "name": "解放",
    "rarity": "Special",
    "nations": [
     "france"
-   ]
-  },
-  {
-   "id": "card_event_lightning_strike",
-   "name": "闪电袭击",
-   "rarity": "Limited",
-   "nations": [
-    "germany"
    ]
   },
   {
@@ -1342,14 +1294,6 @@
    ]
   },
   {
-   "id": "card_event_mayhem",
-   "name": "骚乱",
-   "rarity": "Elite",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_event_med_raid",
    "name": "地中海突袭",
    "rarity": "Standard",
@@ -1358,11 +1302,11 @@
    ]
   },
   {
-   "id": "card_event_men_of_steel",
-   "name": "钢铁之躯",
+   "id": "card_event_metaxas_line",
+   "name": "梅塔克萨斯防线",
    "rarity": "Special",
    "nations": [
-    "soviet"
+    "britain"
    ]
   },
   {
@@ -1462,11 +1406,11 @@
    ]
   },
   {
-   "id": "card_event_national_fire_service",
-   "name": "国家消防局",
-   "rarity": "Standard",
+   "id": "card_event_napalm_inv",
+   "name": "凝固汽油",
+   "rarity": "Elite",
    "nations": [
-    "britain"
+    "usa"
    ]
   },
   {
@@ -1566,14 +1510,6 @@
    ]
   },
   {
-   "id": "card_event_order_of_the_day",
-   "name": "动员令",
-   "rarity": "Standard",
-   "nations": [
-    "finland"
-   ]
-  },
-  {
    "id": "card_event_orders_from_above",
    "name": "上级指令",
    "rarity": "Special",
@@ -1622,14 +1558,6 @@
    ]
   },
   {
-   "id": "card_event_parachute_assault",
-   "name": "伞降突袭",
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_event_partisans",
    "name": "游击队",
    "rarity": "Special",
@@ -1638,11 +1566,11 @@
    ]
   },
   {
-   "id": "card_event_patriotic_zeal",
-   "name": "爱国热忱",
-   "rarity": "Special",
+   "id": "card_event_patriotic_appeal",
+   "name": "爱国号召",
+   "rarity": "Standard",
    "nations": [
-    "usa"
+    "soviet"
    ]
   },
   {
@@ -1686,11 +1614,11 @@
    ]
   },
   {
-   "id": "card_event_pontoon_bridge",
-   "name": "浮桥",
-   "rarity": "Limited",
+   "id": "card_event_planned_offensive_sov",
+   "name": "谋定攻势",
+   "rarity": "Special",
    "nations": [
-    "usa"
+    "soviet"
    ]
   },
   {
@@ -1710,27 +1638,11 @@
    ]
   },
   {
-   "id": "card_event_prolonged_siege",
-   "name": "长久围困",
-   "rarity": "Special",
-   "nations": [
-    "finland"
-   ]
-  },
-  {
    "id": "card_event_protected_convoy",
    "name": "护送航运",
    "rarity": "Standard",
    "nations": [
     "britain"
-   ]
-  },
-  {
-   "id": "card_event_punish",
-   "name": "严惩",
-   "rarity": "Special",
-   "nations": [
-    "poland"
    ]
   },
   {
@@ -1750,11 +1662,19 @@
    ]
   },
   {
-   "id": "card_event_rally",
-   "name": "重整旗鼓",
-   "rarity": "Limited",
+   "id": "card_event_raging_battle",
+   "name": "激战",
+   "rarity": "Elite",
    "nations": [
-    "germany"
+    "soviet"
+   ]
+  },
+  {
+   "id": "card_event_raiding_group",
+   "name": "挺进集团",
+   "rarity": "Special",
+   "nations": [
+    "japan"
    ]
   },
   {
@@ -1774,6 +1694,14 @@
    ]
   },
   {
+   "id": "card_event_reactivation",
+   "name": "复编",
+   "rarity": "Standard",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
    "id": "card_event_red_banner",
    "name": "红色旗帜",
    "rarity": "Elite",
@@ -1782,9 +1710,9 @@
    ]
   },
   {
-   "id": "card_event_regia_aeronautica",
-   "name": "意大利皇家空军",
-   "rarity": "Special",
+   "id": "card_event_red_sea_flotilla",
+   "name": "红海舰队",
+   "rarity": "Standard",
    "nations": [
     "italy"
    ]
@@ -1830,14 +1758,6 @@
    ]
   },
   {
-   "id": "card_event_respite",
-   "name": "喘息之机",
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_event_retaliation",
    "name": "复仇",
    "rarity": "Standard",
@@ -1862,11 +1782,11 @@
    ]
   },
   {
-   "id": "card_event_romanian_bridgehead",
-   "name": "罗马尼亚桥头堡",
-   "rarity": "Special",
+   "id": "card_event_road_to_rangoon",
+   "name": "仰光之路",
+   "rarity": "Elite",
    "nations": [
-    "poland"
+    "japan"
    ]
   },
   {
@@ -1899,22 +1819,6 @@
    "rarity": "Standard",
    "nations": [
     "soviet"
-   ]
-  },
-  {
-   "id": "card_event_saar_probe",
-   "name": "萨尔攻势",
-   "rarity": "Limited",
-   "nations": [
-    "france"
-   ]
-  },
-  {
-   "id": "card_event_sabotage",
-   "name": "毁坏",
-   "rarity": "Limited",
-   "nations": [
-    "france"
    ]
   },
   {
@@ -1982,14 +1886,6 @@
    ]
   },
   {
-   "id": "card_event_seek_and_destroy",
-   "name": "穷追猛打",
-   "rarity": "Limited",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
    "id": "card_event_semper_fi",
    "name": "永远忠诚",
    "rarity": "Special",
@@ -1998,11 +1894,19 @@
    ]
   },
   {
-   "id": "card_event_shadow_strike",
-   "name": "暗影袭击",
+   "id": "card_event_set_up_to_fall",
+   "name": "诱敌深入",
+   "rarity": "Elite",
+   "nations": [
+    "germany"
+   ]
+  },
+  {
+   "id": "card_event_shadow_scheme",
+   "name": "影子计划",
    "rarity": "Standard",
    "nations": [
-    "japan"
+    "britain"
    ]
   },
   {
@@ -2011,14 +1915,6 @@
    "rarity": "Elite",
    "nations": [
     "britain"
-   ]
-  },
-  {
-   "id": "card_event_shifting_attack",
-   "name": "转变攻击",
-   "rarity": "Elite",
-   "nations": [
-    "germany"
    ]
   },
   {
@@ -2046,27 +1942,11 @@
    ]
   },
   {
-   "id": "card_event_shock_tactics",
-   "name": "突击战术",
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_event_shore_bombardment",
    "name": "对岸轰炸",
    "rarity": "Standard",
    "nations": [
     "usa"
-   ]
-  },
-  {
-   "id": "card_event_siberian_transfer",
-   "name": "西伯利亚转移",
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
    ]
   },
   {
@@ -2158,14 +2038,6 @@
    ]
   },
   {
-   "id": "card_event_spring_offensive",
-   "name": "春季攻势",
-   "rarity": "Limited",
-   "nations": [
-    "italy"
-   ]
-  },
-  {
    "id": "card_event_stars_n_stripes",
    "name": "星条旗",
    "rarity": "Standard",
@@ -2182,19 +2054,19 @@
    ]
   },
   {
-   "id": "card_event_strategic_focus",
-   "name": "战略重心",
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_event_stretch_the_line",
    "name": "延长战线",
    "rarity": "Standard",
    "nations": [
     "poland"
+   ]
+  },
+  {
+   "id": "card_event_strike_at_the_rear",
+   "name": "敌后打击",
+   "rarity": "Limited",
+   "nations": [
+    "soviet"
    ]
   },
   {
@@ -2238,14 +2110,6 @@
    ]
   },
   {
-   "id": "card_event_suppression_fire",
-   "name": "抑制",
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
    "id": "card_event_surging_power",
    "name": "澎湃力量",
    "rarity": "Elite",
@@ -2283,6 +2147,14 @@
    "rarity": "Elite",
    "nations": [
     "japan"
+   ]
+  },
+  {
+   "id": "card_event_tactical_maneuvers_ger",
+   "name": "战术机动",
+   "rarity": "Standard",
+   "nations": [
+    "germany"
    ]
   },
   {
@@ -2339,6 +2211,14 @@
    "rarity": "Limited",
    "nations": [
     "soviet"
+   ]
+  },
+  {
+   "id": "card_event_the_pact_expands",
+   "name": "盟约扩张",
+   "rarity": "Special",
+   "nations": [
+    "germany"
    ]
   },
   {
@@ -2558,6 +2438,14 @@
    ]
   },
   {
+   "id": "card_event_victory_monument",
+   "name": "泰国胜利纪念碑",
+   "rarity": "Standard",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
    "id": "card_event_volunteer_corps_home",
    "name": "国民义勇队",
    "rarity": "Standard",
@@ -2566,19 +2454,19 @@
    ]
   },
   {
-   "id": "card_event_vystrel_course",
-   "name": "高级步兵战术进修",
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_event_war_bonds",
    "name": "战争债券",
    "rarity": "Limited",
    "nations": [
     "usa"
+   ]
+  },
+  {
+   "id": "card_event_war_guarantees",
+   "name": "安全保证",
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   {
@@ -2595,6 +2483,14 @@
    "rarity": "Limited",
    "nations": [
     "usa"
+   ]
+  },
+  {
+   "id": "card_event_whispering_death",
+   "name": "低语死神",
+   "rarity": "Standard",
+   "nations": [
+    "anzac"
    ]
   },
   {
@@ -2630,11 +2526,11 @@
    ]
   },
   {
-   "id": "card_event_women_at_work",
-   "name": "半边天",
-   "rarity": "Standard",
+   "id": "card_event_y_service",
+   "name": "Y 部",
+   "rarity": "Elite",
    "nations": [
-    "usa"
+    "britain"
    ]
   },
   {
@@ -2643,14 +2539,6 @@
    "rarity": "Elite",
    "nations": [
     "britain"
-   ]
-  },
-  {
-   "id": "card_event_zamosc_uprising",
-   "name": "扎莫希奇起义",
-   "rarity": "Standard",
-   "nations": [
-    "poland"
    ]
   },
   {
@@ -2667,14 +2555,6 @@
    "rarity": "Elite",
    "nations": [
     "usa"
-   ]
-  },
-  {
-   "id": "card_unit_101st_bezhitsa",
-   "name": "别日察第 101 团",
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
    ]
   },
   {
@@ -2742,27 +2622,11 @@
    ]
   },
   {
-   "id": "card_unit_10th_para_battalion",
-   "name": "第 10 伞兵营",
-   "rarity": "Standard",
-   "nations": [
-    "britain"
-   ]
-  },
-  {
    "id": "card_unit_10th_recon",
    "name": "搜索第十联队",
    "rarity": "Elite",
    "nations": [
     "japan"
-   ]
-  },
-  {
-   "id": "card_unit_110_panzergrenadier",
-   "name": "第 110 装甲掷弹兵团",
-   "rarity": "Elite",
-   "nations": [
-    "germany"
    ]
   },
   {
@@ -2774,11 +2638,11 @@
    ]
   },
   {
-   "id": "card_unit_115th_separate_btn",
-   "name": "独立第 115 营",
+   "id": "card_unit_115_panzergrenadier",
+   "name": "第 115 装甲掷弹兵团",
    "rarity": "Standard",
    "nations": [
-    "soviet"
+    "germany"
    ]
   },
   {
@@ -2806,19 +2670,19 @@
    ]
   },
   {
+   "id": "card_unit_125_border_defense",
+   "name": "第 125 边防团",
+   "rarity": "Elite",
+   "nations": [
+    "germany"
+   ]
+  },
+  {
    "id": "card_unit_125th_la_spezia",
    "name": "拉斯佩齐亚第 125 团",
    "rarity": "Standard",
    "nations": [
     "italy"
-   ]
-  },
-  {
-   "id": "card_unit_12th_guards_mechanised",
-   "name": "近卫机械化第 12 旅",
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
    ]
   },
   {
@@ -2846,14 +2710,6 @@
    ]
   },
   {
-   "id": "card_unit_133rd_ironman",
-   "name": "第 133 铁人步兵团",
-   "rarity": "Elite",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_unit_136_gebirgsjager",
    "name": "第 136 山地猎兵团",
    "rarity": "Standard",
@@ -2862,9 +2718,9 @@
    ]
   },
   {
-   "id": "card_unit_13e_dragons",
-   "name": "第 13 龙骑兵团",
-   "rarity": "Standard",
+   "id": "card_unit_13e_dble",
+   "name": "外籍兵团第 13 半旅",
+   "rarity": "Limited",
    "nations": [
     "france"
    ]
@@ -2910,14 +2766,6 @@
    ]
   },
   {
-   "id": "card_unit_152e_regiment",
-   "name": "第 152 团",
-   "rarity": "Standard",
-   "nations": [
-    "france"
-   ]
-  },
-  {
    "id": "card_unit_152mm_howitzer_gun",
    "name": "152 毫米榴弹炮",
    "rarity": "Limited",
@@ -2926,9 +2774,25 @@
    ]
   },
   {
+   "id": "card_unit_154th_regiment",
+   "name": "步兵第百五十四联队",
+   "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
    "id": "card_unit_158_nachschub",
    "name": "第 158 补给营",
    "rarity": "Elite",
+   "nations": [
+    "germany"
+   ]
+  },
+  {
+   "id": "card_unit_159_infantry_regiment",
+   "name": "第 159 步兵团",
+   "rarity": "Standard",
    "nations": [
     "germany"
    ]
@@ -2974,6 +2838,14 @@
    ]
   },
   {
+   "id": "card_unit_163rd_rifles",
+   "name": "步兵第 163 团",
+   "rarity": "Standard",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
    "id": "card_unit_164th_infantry_regiment",
    "name": "第 164 步兵团",
    "rarity": "Standard",
@@ -2998,6 +2870,14 @@
    ]
   },
   {
+   "id": "card_unit_16th_infantry_regiment",
+   "name": "第 16 步兵团",
+   "rarity": "Standard",
+   "nations": [
+    "usa"
+   ]
+  },
+  {
    "id": "card_unit_16th_rifles",
    "name": "步兵第 16 团",
    "rarity": "Special",
@@ -3014,11 +2894,11 @@
    ]
   },
   {
-   "id": "card_unit_174th_independent",
-   "name": "独立步兵第百七十四大队",
+   "id": "card_unit_172nd_rifle_regiment",
+   "name": "步兵第 172 团",
    "rarity": "Limited",
    "nations": [
-    "japan"
+    "soviet"
    ]
   },
   {
@@ -3062,43 +2942,11 @@
    ]
   },
   {
-   "id": "card_unit_185th_folgore_cov",
-   "name": "第 185 雷电伞兵团",
-   "rarity": "Limited",
-   "nations": [
-    "italy"
-   ]
-  },
-  {
-   "id": "card_unit_186th_recon_company",
-   "name": "侦察第 186 连",
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_unit_18_infantry_regiment",
    "name": "第 18 步兵团",
    "rarity": "Standard",
    "nations": [
     "germany"
-   ]
-  },
-  {
-   "id": "card_unit_18e_regiment",
-   "name": "第 18 团",
-   "rarity": "Limited",
-   "nations": [
-    "france"
-   ]
-  },
-  {
-   "id": "card_unit_190th_guard_rifles",
-   "name": "近卫步兵第 190 团",
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
    ]
   },
   {
@@ -3134,6 +2982,14 @@
    ]
   },
   {
+   "id": "card_unit_1er_spahis_marocains",
+   "name": "第 1 摩洛哥斯帕希骑兵团",
+   "rarity": "Special",
+   "nations": [
+    "france"
+   ]
+  },
+  {
    "id": "card_unit_1st_airlanding_brigade",
    "name": "第 1 空降旅",
    "rarity": "Elite",
@@ -3142,11 +2998,11 @@
    ]
   },
   {
-   "id": "card_unit_1st_cavalry_troop",
-   "name": "第 1 骑兵侦察小队",
-   "rarity": "Limited",
+   "id": "card_unit_1st_canadian_parachute",
+   "name": "第 1 加拿大伞兵营",
+   "rarity": "Standard",
    "nations": [
-    "usa"
+    "britain"
    ]
   },
   {
@@ -3163,15 +3019,6 @@
    "rarity": "Standard",
    "nations": [
     "usa"
-   ]
-  },
-  {
-   "id": "card_unit_1st_grenadier_regiment",
-   "name": "第 1 掷弹兵团",
-   "rarity": "Special",
-   "nations": [
-    "poland",
-    "france"
    ]
   },
   {
@@ -3239,11 +3086,11 @@
    ]
   },
   {
-   "id": "card_unit_204th_guards",
-   "name": "近卫步兵第 204 团",
-   "rarity": "Special",
+   "id": "card_unit_1st_transvaal",
+   "name": "德兰士瓦苏格兰团第 1 营",
+   "rarity": "Limited",
    "nations": [
-    "soviet"
+    "britain"
    ]
   },
   {
@@ -3263,6 +3110,14 @@
    ]
   },
   {
+   "id": "card_unit_211th_basargino_inv",
+   "name": "巴萨吉诺第 211 团",
+   "rarity": "Limited",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
    "id": "card_unit_211th_tokyo",
    "name": "步兵第二百一十一联队",
    "rarity": "Special",
@@ -3274,14 +3129,6 @@
    "id": "card_unit_214th_amur",
    "name": "阿穆尔第 214 团",
    "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_216th_guards",
-   "name": "近卫步兵第 216 团",
-   "rarity": "Standard",
    "nations": [
     "soviet"
    ]
@@ -3319,19 +3166,19 @@
    ]
   },
   {
-   "id": "card_unit_24th_cavalry_regiment",
-   "name": "骑兵第二十四联队",
+   "id": "card_unit_23rd_infantry_brigade",
+   "name": "第二十三步兵团",
    "rarity": "Standard",
    "nations": [
     "japan"
    ]
   },
   {
-   "id": "card_unit_24th_uhlan",
-   "name": "第 24 乌兰骑兵团",
+   "id": "card_unit_24th_cavalry_regiment",
+   "name": "骑兵第二十四联队",
    "rarity": "Standard",
    "nations": [
-    "poland"
+    "japan"
    ]
   },
   {
@@ -3346,14 +3193,6 @@
    "id": "card_unit_25th_infantry_regiment",
    "name": "步兵第 25 团",
    "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_269th_rifles",
-   "name": "步兵第 269 团",
-   "rarity": "Limited",
    "nations": [
     "soviet"
    ]
@@ -3385,6 +3224,14 @@
   {
    "id": "card_unit_28cm_coasttal_howitzer",
    "name": "280 毫米榴弹炮",
+   "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
+   "id": "card_unit_28th_infantry_detachment",
+   "name": "步兵第二十八联队",
    "rarity": "Limited",
    "nations": [
     "japan"
@@ -3488,22 +3335,6 @@
    ]
   },
   {
-   "id": "card_unit_304_panzergrenadier",
-   "name": "第 304 装甲掷弹兵团",
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
-   "id": "card_unit_306th_regiment",
-   "name": "第 306 步兵团",
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_unit_30_infantry_regiment",
    "name": "第 30 步兵团",
    "rarity": "Standard",
@@ -3568,14 +3399,6 @@
    ]
   },
   {
-   "id": "card_unit_342_fusiliers",
-   "name": "第 342 燧发枪兵营",
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
    "id": "card_unit_34th_guards",
    "name": "近卫步兵第 34 团",
    "rarity": "Standard",
@@ -3621,30 +3444,6 @@
    "rarity": "Special",
    "nations": [
     "germany"
-   ]
-  },
-  {
-   "id": "card_unit_36th_cavalry",
-   "name": "骑兵第 36 师",
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_38th_guards_rifles",
-   "name": "近卫步兵第 38 团",
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_394th_infantry_regiment",
-   "name": "第 394 步兵团",
-   "rarity": "Standard",
-   "nations": [
-    "usa"
    ]
   },
   {
@@ -3736,6 +3535,14 @@
    ]
   },
   {
+   "id": "card_unit_40th_cavalry_regiment",
+   "name": "骑兵第四十联队",
+   "rarity": "Special",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
    "id": "card_unit_41st_infantry_regiment",
    "name": "第 41 步兵团",
    "rarity": "Limited",
@@ -3792,14 +3599,6 @@
    ]
   },
   {
-   "id": "card_unit_49th_infantry_regiment",
-   "name": "第 49 步兵团",
-   "rarity": "Standard",
-   "nations": [
-    "italy"
-   ]
-  },
-  {
    "id": "card_unit_4_fallschirmjager",
    "name": "第 4 空降猎兵团",
    "rarity": "Elite",
@@ -3848,14 +3647,6 @@
    ]
   },
   {
-   "id": "card_unit_4th_guards_rifles",
-   "name": "近卫步兵第 4 团",
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_unit_4th_marines",
    "name": "第 4 陆战团",
    "rarity": "Standard",
@@ -3896,27 +3687,11 @@
    ]
   },
   {
-   "id": "card_unit_511th_airborne",
-   "name": "第 511 空降步兵团",
-   "rarity": "Standard",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_unit_511th_regiment",
    "name": "步兵第 511 团",
    "rarity": "Special",
    "nations": [
     "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_51e_regiment",
-   "name": "第 51 团",
-   "rarity": "Limited",
-   "nations": [
-    "france"
    ]
   },
   {
@@ -3930,6 +3705,22 @@
   {
    "id": "card_unit_51st_rifle_brigade",
    "name": "步兵第 51 旅",
+   "rarity": "Standard",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
+   "id": "card_unit_51st_voroshilov",
+   "name": "伏罗希洛夫第 51 师",
+   "rarity": "Elite",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
+   "id": "card_unit_52nd_rifle_regiment",
+   "name": "步兵第 52 团",
    "rarity": "Standard",
    "nations": [
     "soviet"
@@ -3968,35 +3759,11 @@
    ]
   },
   {
-   "id": "card_unit_57th_rifles",
-   "name": "步兵第 57 旅",
-   "rarity": "Special",
+   "id": "card_unit_580_infantry_regiment",
+   "name": "第 580 步兵团",
+   "rarity": "Limited",
    "nations": [
-    "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_58th_infantry_regiment",
-   "name": "步兵第五十八联队",
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
-   "id": "card_unit_5e_cuirassier",
-   "name": "第 5 胸甲骑兵团",
-   "rarity": "Special",
-   "nations": [
-    "france"
-   ]
-  },
-  {
-   "id": "card_unit_5r_chasseurs",
-   "name": "第 5 猎兵营",
-   "rarity": "Special",
-   "nations": [
-    "france"
+    "germany"
    ]
   },
   {
@@ -4104,14 +3871,6 @@
    ]
   },
   {
-   "id": "card_unit_62nd_armored_infantry",
-   "name": "第 62 装甲步兵团",
-   "rarity": "Limited",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
    "id": "card_unit_641st_rifles",
    "name": "步兵第 641 团",
    "rarity": "Elite",
@@ -4168,6 +3927,14 @@
    ]
   },
   {
+   "id": "card_unit_6th_gurkha_rifles",
+   "name": "第 6 廓尔喀团",
+   "rarity": "Standard",
+   "nations": [
+    "britain"
+   ]
+  },
+  {
    "id": "card_unit_6th_infantry_brigade",
    "name": "第 6 步兵旅",
    "rarity": "Special",
@@ -4205,22 +3972,6 @@
    "rarity": "Limited",
    "nations": [
     "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_70th_brigade",
-   "name": "第 70 步兵旅",
-   "rarity": "Special",
-   "nations": [
-    "britain"
-   ]
-  },
-  {
-   "id": "card_unit_738_jager_regiment",
-   "name": "第 738 猎兵团",
-   "rarity": "Limited",
-   "nations": [
-    "germany"
    ]
   },
   {
@@ -4296,27 +4047,11 @@
    ]
   },
   {
-   "id": "card_unit_77th_regiment",
-   "name": "步兵第七十七联队",
-   "rarity": "Special",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
    "id": "card_unit_78th_steel_regiment",
    "name": "第 78 钢铁步兵团",
    "rarity": "Standard",
    "nations": [
     "poland"
-   ]
-  },
-  {
-   "id": "card_unit_78th_yongsan",
-   "name": "步兵第七十八联队",
-   "rarity": "Standard",
-   "nations": [
-    "japan"
    ]
   },
   {
@@ -4336,11 +4071,27 @@
    ]
   },
   {
+   "id": "card_unit_7th_ascari",
+   "name": "普雷斯蒂纳里第 7 营",
+   "rarity": "Special",
+   "nations": [
+    "italy"
+   ]
+  },
+  {
    "id": "card_unit_7th_brigade_anzac",
    "name": "第 7 旅",
    "rarity": "Standard",
    "nations": [
     "anzac"
+   ]
+  },
+  {
+   "id": "card_unit_7th_infantry_regiment",
+   "name": "第 7 步兵团",
+   "rarity": "Limited",
+   "nations": [
+    "poland"
    ]
   },
   {
@@ -4408,14 +4159,6 @@
    ]
   },
   {
-   "id": "card_unit_8e_tirailleurs_marocains",
-   "name": "摩洛哥第 8 散兵团",
-   "rarity": "Special",
-   "nations": [
-    "france"
-   ]
-  },
-  {
    "id": "card_unit_909th_roslavl",
    "name": "罗斯拉夫尔第 909 团",
    "rarity": "Elite",
@@ -4424,19 +4167,19 @@
    ]
   },
   {
-   "id": "card_unit_92_infantry_regiment",
-   "name": "第 92 步兵团",
-   "rarity": "Limited",
+   "id": "card_unit_90_grenadier",
+   "name": "第 90 掷弹兵团",
+   "rarity": "Special",
    "nations": [
     "germany"
    ]
   },
   {
-   "id": "card_unit_92nd_naval_brigade",
-   "name": "海军步兵第 92 旅",
-   "rarity": "Standard",
+   "id": "card_unit_92_infantry_regiment",
+   "name": "第 92 步兵团",
+   "rarity": "Limited",
    "nations": [
-    "soviet"
+    "germany"
    ]
   },
   {
@@ -4453,22 +4196,6 @@
    "rarity": "Standard",
    "nations": [
     "germany"
-   ]
-  },
-  {
-   "id": "card_unit_96_infantry_regiment",
-   "name": "第 96 步兵团",
-   "rarity": "Elite",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
-   "id": "card_unit_97th_rifles",
-   "name": "步兵第 97 团",
-   "rarity": "Elite",
-   "nations": [
-    "soviet"
    ]
   },
   {
@@ -4533,14 +4260,6 @@
    "rarity": "Special",
    "nations": [
     "japan"
-   ]
-  },
-  {
-   "id": "card_unit_a_24_banshee",
-   "name": "A-24 女妖",
-   "rarity": "Limited",
-   "nations": [
-    "usa"
    ]
   },
   {
@@ -4624,6 +4343,14 @@
    ]
   },
   {
+   "id": "card_unit_asahikawa_regiment",
+   "name": "旭川联队",
+   "rarity": "Special",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
    "id": "card_unit_b6n_tenzan",
    "name": "B6N 天山舰攻",
    "rarity": "Limited",
@@ -4643,14 +4370,6 @@
    "id": "card_unit_b_25_mitchell",
    "name": "B-25 米切尔",
    "rarity": "Limited",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
-   "id": "card_unit_b_26_marauder",
-   "name": "B-26 掠夺者",
-   "rarity": "Elite",
    "nations": [
     "usa"
    ]
@@ -4688,11 +4407,11 @@
    ]
   },
   {
-   "id": "card_unit_beaufighter_vi_f",
-   "name": "英俊战士 Mk VI F",
-   "rarity": "Elite",
+   "id": "card_unit_beaufighter_mk_21_anz",
+   "name": "RAAF 英俊战士 Mk 21",
+   "rarity": "Limited",
    "nations": [
-    "britain"
+    "anzac"
    ]
   },
   {
@@ -4701,22 +4420,6 @@
    "rarity": "Limited",
    "nations": [
     "germany"
-   ]
-  },
-  {
-   "id": "card_unit_big_red_one",
-   "name": "大红一师",
-   "rarity": "Elite",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
-   "id": "card_unit_black_prince",
-   "name": "A43 黑王子",
-   "rarity": "Elite",
-   "nations": [
-    "britain"
    ]
   },
   {
@@ -4736,19 +4439,19 @@
    ]
   },
   {
+   "id": "card_unit_blenheim_mk_iv_fin",
+   "name": "布伦亨 Mk IV FI",
+   "rarity": "Special",
+   "nations": [
+    "finland"
+   ]
+  },
+  {
    "id": "card_unit_bloch_mb_150",
    "name": "布洛克 MB.152",
    "rarity": "Special",
    "nations": [
     "france"
-   ]
-  },
-  {
-   "id": "card_unit_bloody_eleventh",
-   "name": "血腥第十一团",
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   {
@@ -4773,6 +4476,14 @@
    "rarity": "Limited",
    "nations": [
     "italy"
+   ]
+  },
+  {
+   "id": "card_unit_britain_25_pounder_home",
+   "name": "25 磅炮 Mk I",
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   {
@@ -4824,14 +4535,6 @@
    ]
   },
   {
-   "id": "card_unit_cameronians",
-   "name": "卡梅伦团",
-   "rarity": "Special",
-   "nations": [
-    "britain"
-   ]
-  },
-  {
    "id": "card_unit_cannone_da_47",
    "name": "47 毫米反坦克炮",
    "rarity": "Standard",
@@ -4848,19 +4551,19 @@
    ]
   },
   {
+   "id": "card_unit_casu_inv",
+   "name": "航母飞机勤务队",
+   "rarity": "Limited",
+   "nations": [
+    "usa"
+   ]
+  },
+  {
    "id": "card_unit_char_b1_bis",
    "name": "B1 重型坦克 II 型",
    "rarity": "Special",
    "nations": [
     "france"
-   ]
-  },
-  {
-   "id": "card_unit_chesire_regiment",
-   "name": "柴郡团",
-   "rarity": "Limited",
-   "nations": [
-    "britain"
    ]
   },
   {
@@ -4944,11 +4647,11 @@
    ]
   },
   {
-   "id": "card_unit_cromwell_mk_iv",
-   "name": "克伦威尔 Mk IV",
-   "rarity": "Special",
+   "id": "card_unit_croatian_legion",
+   "name": "克罗地亚军团",
+   "rarity": "Standard",
    "nations": [
-    "britain"
+    "germany"
    ]
   },
   {
@@ -4976,11 +4679,27 @@
    ]
   },
   {
+   "id": "card_unit_debrecen_division",
+   "name": "德布勒森师",
+   "rarity": "Special",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
    "id": "card_unit_defiant_mk_i",
    "name": "无畏 Mk I",
    "rarity": "Limited",
    "nations": [
     "britain"
+   ]
+  },
+  {
+   "id": "card_unit_demons_of_tanba",
+   "name": "步兵第七十联队",
+   "rarity": "Elite",
+   "nations": [
+    "japan"
    ]
   },
   {
@@ -5017,14 +4736,6 @@
    ]
   },
   {
-   "id": "card_unit_dornier_do_18g",
-   "name": "Do 18 G",
-   "rarity": "Elite",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
    "id": "card_unit_duck_us",
    "name": "J2F 鸭式",
    "rarity": "Standard",
@@ -5041,19 +4752,19 @@
    ]
   },
   {
+   "id": "card_unit_essex_regiment",
+   "name": "埃塞克斯团",
+   "rarity": "Limited",
+   "nations": [
+    "britain"
+   ]
+  },
+  {
    "id": "card_unit_f4f_wildcat",
    "name": "F4F-4 野猫",
    "rarity": "Standard",
    "nations": [
     "usa"
-   ]
-  },
-  {
-   "id": "card_unit_feldhernhalle_rifles",
-   "name": "统帅堂装甲掷弹兵师",
-   "rarity": "Special",
-   "nations": [
-    "germany"
    ]
   },
   {
@@ -5086,14 +4797,6 @@
    "rarity": "Elite",
    "nations": [
     "usa"
-   ]
-  },
-  {
-   "id": "card_unit_finnish_boys",
-   "name": "芬兰男孩步兵团",
-   "rarity": "Special",
-   "nations": [
-    "finland"
    ]
   },
   {
@@ -5134,14 +4837,6 @@
    "rarity": "Standard",
    "nations": [
     "france"
-   ]
-  },
-  {
-   "id": "card_unit_frontier_force",
-   "name": "边防团",
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   {
@@ -5201,6 +4896,14 @@
    ]
   },
   {
+   "id": "card_unit_giretsu",
+   "name": "义烈空挺队",
+   "rarity": "Elite",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
    "id": "card_unit_gladiator",
    "name": "角斗士 Mk I",
    "rarity": "Limited",
@@ -5230,14 +4933,6 @@
    "rarity": "Special",
    "nations": [
     "britain"
-   ]
-  },
-  {
-   "id": "card_unit_grumman_goose",
-   "name": "G-21 鹅式",
-   "rarity": "Special",
-   "nations": [
-    "usa"
    ]
   },
   {
@@ -5313,27 +5008,11 @@
    ]
   },
   {
-   "id": "card_unit_hirosaki_regiment",
-   "name": "弘前旅团",
-   "rarity": "Limited",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
    "id": "card_unit_hotchkiss_35",
    "name": "哈奇开斯 H35",
    "rarity": "Standard",
    "nations": [
     "france"
-   ]
-  },
-  {
-   "id": "card_unit_humber_mk_iv",
-   "name": "亨伯 Mk IV",
-   "rarity": "Standard",
-   "nations": [
-    "britain"
    ]
   },
   {
@@ -5409,9 +5088,9 @@
    ]
   },
   {
-   "id": "card_unit_infantry_regiment_2",
-   "name": "第 2 步兵团",
-   "rarity": "Special",
+   "id": "card_unit_infantry_regiment_23",
+   "name": "第 23 步兵团",
+   "rarity": "Limited",
    "nations": [
     "finland"
    ]
@@ -5521,14 +5200,6 @@
    ]
   },
   {
-   "id": "card_unit_katalina",
-   "name": "卡特琳娜",
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_unit_katyusha",
    "name": "喀秋莎",
    "rarity": "Limited",
@@ -5569,14 +5240,6 @@
    ]
   },
   {
-   "id": "card_unit_ki_30_ann",
-   "name": "Ki-30 九七轻爆",
-   "rarity": "Elite",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
    "id": "card_unit_ki_42_ii_ko",
    "name": "Ki-43 一式战二型乙",
    "rarity": "Standard",
@@ -5596,6 +5259,14 @@
    "id": "card_unit_ki_45_dragon_slayer",
    "name": "Ki-45 二式复战 屠龙",
    "rarity": "Limited",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
+   "id": "card_unit_ki_48_lily",
+   "name": "Ki-48 九九轻爆",
+   "rarity": "Standard",
    "nations": [
     "japan"
    ]
@@ -5721,14 +5392,6 @@
    ]
   },
   {
-   "id": "card_unit_kv_ii",
-   "name": "KV-2",
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_unit_kyoto_regiment",
    "name": "京都联队",
    "rarity": "Limited",
@@ -5745,11 +5408,11 @@
    ]
   },
   {
-   "id": "card_unit_l4_grasshopper",
-   "name": "L-4 蚱蜢",
+   "id": "card_unit_l3_35",
+   "name": "L3/35",
    "rarity": "Limited",
    "nations": [
-    "usa"
+    "italy"
    ]
   },
   {
@@ -5825,14 +5488,6 @@
    ]
   },
   {
-   "id": "card_unit_lublin_r_xiii",
-   "name": "卢布林 R-XIII",
-   "rarity": "Limited",
-   "nations": [
-    "poland"
-   ]
-  },
-  {
    "id": "card_unit_m13_40",
    "name": "M13/40",
    "rarity": "Limited",
@@ -5852,14 +5507,6 @@
    "id": "card_unit_m18_hellcat",
    "name": "M18 地狱猫",
    "rarity": "Special",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
-   "id": "card_unit_m20_scout_car",
-   "name": "M20 侦察车",
-   "rarity": "Limited",
    "nations": [
     "usa"
    ]
@@ -5913,6 +5560,14 @@
    ]
   },
   {
+   "id": "card_unit_m3a1_satan",
+   "name": "M3A1 撒旦",
+   "rarity": "Standard",
+   "nations": [
+    "usa"
+   ]
+  },
+  {
    "id": "card_unit_m3a3_honey_desert",
    "name": "M3A3 甜心",
    "rarity": "Limited",
@@ -5940,14 +5595,6 @@
    "id": "card_unit_m4a2",
    "name": "M4A2",
    "rarity": "Limited",
-   "nations": [
-    "usa"
-   ]
-  },
-  {
-   "id": "card_unit_m6",
-   "name": "M6",
-   "rarity": "Elite",
    "nations": [
     "usa"
    ]
@@ -5988,14 +5635,6 @@
    "id": "card_unit_macchi_c205",
    "name": "马基 C.205",
    "rarity": "Special",
-   "nations": [
-    "italy"
-   ]
-  },
-  {
-   "id": "card_unit_macchi_c_200",
-   "name": "马基 C.200",
-   "rarity": "Standard",
    "nations": [
     "italy"
    ]
@@ -6049,14 +5688,6 @@
    ]
   },
   {
-   "id": "card_unit_maus",
-   "name": "鼠式坦克",
-   "rarity": "Elite",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
    "id": "card_unit_me_262_schwalbe",
    "name": "Me 262 A 飞燕",
    "rarity": "Elite",
@@ -6105,6 +5736,14 @@
    ]
   },
   {
+   "id": "card_unit_merril_marauder",
+   "name": "麦瑞尔突击队",
+   "rarity": "Standard",
+   "nations": [
+    "usa"
+   ]
+  },
+  {
    "id": "card_unit_meteor",
    "name": "流星",
    "rarity": "Elite",
@@ -6118,14 +5757,6 @@
    "rarity": "Special",
    "nations": [
     "britain"
-   ]
-  },
-  {
-   "id": "card_unit_mig_3",
-   "name": "米格-3",
-   "rarity": "Limited",
-   "nations": [
-    "soviet"
    ]
   },
   {
@@ -6201,6 +5832,14 @@
    ]
   },
   {
+   "id": "card_unit_niigata_regiment",
+   "name": "新潟联队",
+   "rarity": "Special",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
    "id": "card_unit_no1_commando",
    "name": "第 1 突击队",
    "rarity": "Limited",
@@ -6209,11 +5848,19 @@
    ]
   },
   {
-   "id": "card_unit_no_3_commando",
-   "name": "第 3 突击队",
-   "rarity": "Special",
+   "id": "card_unit_no_46_commando",
+   "name": "第 46 突击队",
+   "rarity": "Standard",
    "nations": [
     "britain"
+   ]
+  },
+  {
+   "id": "card_unit_ob_2_armored_train",
+   "name": "OB-3 装甲列车",
+   "rarity": "Elite",
+   "nations": [
+    "soviet"
    ]
   },
   {
@@ -6230,6 +5877,22 @@
    "rarity": "Limited",
    "nations": [
     "japan"
+   ]
+  },
+  {
+   "id": "card_unit_okayama_regiment_inv",
+   "name": "冈山联队",
+   "rarity": "Standard",
+   "nations": [
+    "japan"
+   ]
+  },
+  {
+   "id": "card_unit_oldenburg_regiment",
+   "name": "奥尔登堡团",
+   "rarity": "Special",
+   "nations": [
+    "germany"
    ]
   },
   {
@@ -6345,11 +6008,11 @@
    ]
   },
   {
-   "id": "card_unit_pak_40",
-   "name": "Pak 40 反坦克炮",
-   "rarity": "Limited",
+   "id": "card_unit_panfilov_division",
+   "name": "潘菲洛夫师",
+   "rarity": "Special",
    "nations": [
-    "germany"
+    "soviet"
    ]
   },
   {
@@ -6409,14 +6072,6 @@
    ]
   },
   {
-   "id": "card_unit_panzer_i_dak",
-   "name": "一号坦克 DAK",
-   "rarity": "Standard",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
    "id": "card_unit_panzer_ii_a",
    "name": "二号坦克 A 型",
    "rarity": "Standard",
@@ -6459,22 +6114,6 @@
   {
    "id": "card_unit_panzer_iii_j",
    "name": "三号坦克 J 型",
-   "rarity": "Limited",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
-   "id": "card_unit_panzer_iii_j_late",
-   "name": "三号坦克 J 型 晚期型",
-   "rarity": "Special",
-   "nations": [
-    "germany"
-   ]
-  },
-  {
-   "id": "card_unit_panzer_iv_h",
-   "name": "四号坦克 H 型",
    "rarity": "Limited",
    "nations": [
     "germany"
@@ -6562,6 +6201,14 @@
    ]
   },
   {
+   "id": "card_unit_polish_m3_stuart",
+   "name": "M3A1 斯图亚特 PL",
+   "rarity": "Special",
+   "nations": [
+    "poland"
+   ]
+  },
+  {
    "id": "card_unit_pzl_23_karas",
    "name": "PZL.23 卡拉斯",
    "rarity": "Special",
@@ -6623,6 +6270,14 @@
    "rarity": "Special",
    "nations": [
     "anzac"
+   ]
+  },
+  {
+   "id": "card_unit_rock_of_the_marne",
+   "name": "马恩河磐石师",
+   "rarity": "Elite",
+   "nations": [
+    "usa"
    ]
   },
   {
@@ -6698,11 +6353,27 @@
    ]
   },
   {
+   "id": "card_unit_sampaio_regiment",
+   "name": "桑帕约团",
+   "rarity": "Limited",
+   "nations": [
+    "usa"
+   ]
+  },
+  {
    "id": "card_unit_sapporo_regiment",
    "name": "札幌联队",
    "rarity": "Standard",
    "nations": [
     "japan"
+   ]
+  },
+  {
+   "id": "card_unit_saucy_sixth",
+   "name": "桀骜六团",
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   {
@@ -6727,6 +6398,22 @@
    "rarity": "Standard",
    "nations": [
     "germany"
+   ]
+  },
+  {
+   "id": "card_unit_sd_kfz_232_6_rad",
+   "name": "Sd KFz 232 六轮型",
+   "rarity": "Limited",
+   "nations": [
+    "germany"
+   ]
+  },
+  {
+   "id": "card_unit_seafire_xv",
+   "name": "海火 Mk XV",
+   "rarity": "Special",
+   "nations": [
+    "britain"
    ]
   },
   {
@@ -6762,47 +6449,6 @@
    ]
   },
   {
-   "id": "card_unit_shark_mk_iii",
-   "name": "鲨鱼 Mk III",
-   "rarity": "Special",
-   "nations": [
-    "britain"
-   ]
-  },
-  {
-   "id": "card_unit_sherman_firefly_pl",
-   "name": "M4 萤火虫 PL",
-   "rarity": "Limited",
-   "nations": [
-    "poland",
-    "usa"
-   ]
-  },
-  {
-   "id": "card_unit_shibata_regiment",
-   "name": "新发田联队",
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
-   "id": "card_unit_shiden",
-   "name": "N1K-J 紫电局地战",
-   "rarity": "Elite",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
-   "id": "card_unit_shoge_detachment",
-   "name": "庄下支队",
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
    "id": "card_unit_short_sunderland",
    "name": "桑德兰 Mk V",
    "rarity": "Elite",
@@ -6811,19 +6457,11 @@
    ]
   },
   {
-   "id": "card_unit_somoa_s35",
-   "name": "索玛 S35",
+   "id": "card_unit_slashers",
+   "name": "砍杀者团",
    "rarity": "Special",
    "nations": [
-    "france"
-   ]
-  },
-  {
-   "id": "card_unit_sonia",
-   "name": "D3A1 九九舰爆",
-   "rarity": "Special",
-   "nations": [
-    "japan"
+    "britain"
    ]
   },
   {
@@ -6933,14 +6571,6 @@
    ]
   },
   {
-   "id": "card_unit_su_100",
-   "name": "SU-100",
-   "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_unit_su_152",
    "name": "SU-152",
    "rarity": "Limited",
@@ -6989,6 +6619,14 @@
    ]
   },
   {
+   "id": "card_unit_t17e1_staghound",
+   "name": "T17E1 猎鹿犬",
+   "rarity": "Standard",
+   "nations": [
+    "britain"
+   ]
+  },
+  {
    "id": "card_unit_t19_howitzer",
    "name": "T19 榴弹炮",
    "rarity": "Standard",
@@ -7013,25 +6651,9 @@
    ]
   },
   {
-   "id": "card_unit_t_34_76d",
-   "name": "T-34-76D",
-   "rarity": "Standard",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
    "id": "card_unit_t_34_85_1944",
    "name": "T-34-85 1944",
    "rarity": "Special",
-   "nations": [
-    "soviet"
-   ]
-  },
-  {
-   "id": "card_unit_t_34_85_1945",
-   "name": "T-34-85 1945",
-   "rarity": "Elite",
    "nations": [
     "soviet"
    ]
@@ -7078,11 +6700,11 @@
    ]
   },
   {
-   "id": "card_unit_takasagi_regiment",
-   "name": "高崎联队",
-   "rarity": "Special",
+   "id": "card_unit_tatra_division",
+   "name": "塔特拉师",
+   "rarity": "Elite",
    "nations": [
-    "japan"
+    "germany"
    ]
   },
   {
@@ -7091,6 +6713,14 @@
    "rarity": "Limited",
    "nations": [
     "usa"
+   ]
+  },
+  {
+   "id": "card_unit_the_adelaide_rifles",
+   "name": "阿德莱德步枪兵团",
+   "rarity": "Special",
+   "nations": [
+    "anzac"
    ]
   },
   {
@@ -7166,6 +6796,14 @@
    ]
   },
   {
+   "id": "card_unit_the_steelbacks",
+   "name": "铁背团",
+   "rarity": "Elite",
+   "nations": [
+    "britain"
+   ]
+  },
+  {
    "id": "card_unit_the_tigers",
    "name": "老虎团",
    "rarity": "Standard",
@@ -7179,6 +6817,14 @@
    "rarity": "Elite",
    "nations": [
     "japan"
+   ]
+  },
+  {
+   "id": "card_unit_thunderbird_inv",
+   "name": "雷鸟师",
+   "rarity": "Elite",
+   "nations": [
+    "usa"
    ]
   },
   {
@@ -7230,14 +6876,6 @@
    ]
   },
   {
-   "id": "card_unit_trento_division",
-   "name": "特伦托师",
-   "rarity": "Special",
-   "nations": [
-    "italy"
-   ]
-  },
-  {
    "id": "card_unit_tropic_lightning",
    "name": "热带闪电师",
    "rarity": "Elite",
@@ -7257,6 +6895,14 @@
    "id": "card_unit_tupolev_tu_2",
    "name": "图-2",
    "rarity": "Limited",
+   "nations": [
+    "soviet"
+   ]
+  },
+  {
+   "id": "card_unit_tuvan_people_army",
+   "name": "图瓦人民革命军",
+   "rarity": "Standard",
    "nations": [
     "soviet"
    ]
@@ -7286,24 +6932,8 @@
    ]
   },
   {
-   "id": "card_unit_type_4_chi_to",
-   "name": "四式中战车",
-   "rarity": "Elite",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
    "id": "card_unit_type_88_aa_gun",
    "name": "八八式高射炮",
-   "rarity": "Standard",
-   "nations": [
-    "japan"
-   ]
-  },
-  {
-   "id": "card_unit_type_92_jyu_shokasa",
-   "name": "九二式重装甲车",
    "rarity": "Standard",
    "nations": [
     "japan"
@@ -7382,6 +7012,14 @@
    ]
   },
   {
+   "id": "card_unit_usaaf_spitfire_v",
+   "name": "USAAF 喷火 Mk V",
+   "rarity": "Special",
+   "nations": [
+    "usa"
+   ]
+  },
+  {
    "id": "card_unit_utsunomiya_regiment",
    "name": "宇都宫联队",
    "rarity": "Standard",
@@ -7451,14 +7089,6 @@
    "rarity": "Special",
    "nations": [
     "germany"
-   ]
-  },
-  {
-   "id": "card_unit_wolves_of_tuscany",
-   "name": "托斯卡纳之狼步兵师",
-   "rarity": "Special",
-   "nations": [
-    "italy"
    ]
   },
   {

@@ -43,10 +43,13 @@ struct ClientProfile {
     uint32_t    name_pool_rva;
 };
 
-inline constexpr ClientProfile kProfiles[2] = {
+inline constexpr ClientProfile kProfiles[] = {
     {"official",
      "b6f4b6af2af3f9a596182df82abc4e87a2cb51abaff417f558d68e7bbb201305",
      2405152779u, 0x09CC1000u, 0x0159CF30u, 0x0159CA40u, 0x091F91E0u, 0x091156C0u},
+    {"steam",
+     "9373c561e6840c522e3135f2ec8235a6f71e72e69942e3e505de4e9d433b4391",
+     2086439431u, 0x09CF4000u, 0u, 0u, 0x09228EE0u, 0x091453C0u},
     {"steam",
      "eecda7efaba911a62c56aac0a5f1084513798ace726a6296664caf72abf82fe1",
      1270921694u, 0x09CC1000u, 0x0159CEE0u, 0x0159C9F0u, 0x091F91E0u, 0x091156C0u},
@@ -1759,6 +1762,50 @@ public:
         };
         return try_block(d);
     }
+    // FText 的本地化显示字符串（卡牌 title / Text）：
+    // UE5 FTextHistory_Base 里 LocalizedString 是 TSharedPtr<FString>（优先读，含中文翻译），
+    // 未命中时回退到对象内联 FString（SourceString / 无历史文本）。允许换行与长文本。
+    std::string ftext_localized(uint64_t a) {
+        const uint64_t d = safe_u64(a);
+        if (!d) return "";
+        auto read_fstr = [&](uint64_t p, int32_t n, int32_t mx) -> std::string {
+            if (p < 0x10000ull || p > 0x00007FFFFFFFFFFFull || n < 2 || n > 1024 || mx < n || mx > 4096) return "";
+            std::vector<wchar_t> w((size_t)n);
+            if (!read(p, w.data(), w.size() * 2) || w[(size_t)n - 1] != 0) return "";
+            for (int i = 0; i + 1 < n; ++i) {
+                wchar_t c = w[(size_t)i];
+                if (c < 0x20 && c != L'\n' && c != L'\r' && c != L'\t') return "";
+            }
+            std::wstring ws(w.data(), (size_t)n - 1);
+            int m = WideCharToMultiByte(CP_UTF8, 0, ws.data(), (int)ws.size(), nullptr, 0, nullptr, nullptr);
+            std::string s((size_t)std::max(0, m), '\0');
+            if (m > 0) WideCharToMultiByte(CP_UTF8, 0, ws.data(), (int)ws.size(), s.data(), m, nullptr, nullptr);
+            return s;
+        };
+        uint8_t blk[0x90] = {};
+        if (!read(d, blk, sizeof blk)) return "";
+        // 1. 优先找 TSharedPtr<FString>（LocalizedString：指向堆上的 FString）
+        for (size_t k = 8; k + 16 <= sizeof blk; k += 8) {
+            uint64_t sp = 0, ctrl = 0;
+            memcpy(&sp, blk + k, 8); memcpy(&ctrl, blk + k + 8, 8);
+            if (sp < 0x10000ull || sp > 0x00007FFFFFFFFFFFull) continue;
+            if (ctrl < 0x10000ull || ctrl > 0x00007FFFFFFFFFFFull) continue;
+            uint8_t fs[16] = {};
+            if (!read(sp, fs, 16)) continue;
+            uint64_t p = 0; int32_t n = 0, mx = 0;
+            memcpy(&p, fs, 8); memcpy(&n, fs + 8, 4); memcpy(&mx, fs + 12, 4);
+            std::string s = read_fstr(p, n, mx);
+            if (!s.empty()) return s;
+        }
+        // 2. 回退：对象内联 FString（SourceString 等）
+        for (size_t k = 8; k + 16 <= sizeof blk; k += 8) {
+            uint64_t p = 0; int32_t n = 0, mx = 0;
+            memcpy(&p, blk + k, 8); memcpy(&n, blk + k + 8, 4); memcpy(&mx, blk + k + 12, 4);
+            std::string s = read_fstr(p, n, mx);
+            if (!s.empty()) return s;
+        }
+        return "";
+    }
     static bool lb_name_has(const std::string& n, std::initializer_list<const char*> keys) {
         std::string l = n;
         for (auto& ch : l) ch = (char)tolower((unsigned char)ch);
@@ -2468,7 +2515,7 @@ public:
         uint64_t base = find_class("BaseCardObject");
         if (!base) throw ReaderError("BaseCardObject not found");
         auto off = [&](const char* n) { return find_property(base, n); };
-        PropInfo pName = off("Name"), pType = off("Type"), pFac = off("faction"), pKr = off("kredits"),
+        PropInfo pName = off("Name"), pTitle = off("title"), pText = off("Text"), pType = off("Type"), pFac = off("faction"), pKr = off("kredits"),
                  pAtk = off("attack"), pDef = off("defense"), pOp = off("operationCost"), pRar = off("rarity"),
                  pSet = off("cardSet"), pRes = off("isReserved"), pPerm = off("isInPermanentPool"),
                  pTags = off("GameplayTags"), pExile = off("exileNation"), pCipher = off("cipher"),
@@ -2489,7 +2536,12 @@ public:
         for (auto& [ptr, nm] : objs) { UObjectHead u; if (uobject(ptr, u) && classes.count(u.cls)) cdo[u.cls] = ptr; }
         auto js = [](const std::string& s) {
             std::string r = "\"";
-            for (char c : s) { if (c == '"' || c == '\\') r += '\\'; if ((unsigned char)c >= 0x20) r += c; }
+            for (char c : s) {
+                if (c == '"' || c == '\\') { r += '\\'; r += c; }
+                else if (c == '\n') r += "\\n";
+                else if (c == '\t') r += "\\t";
+                else if ((unsigned char)c >= 0x20) r += c;
+            }
             return r + "\"";
         };
         auto rd_bool = [&](uint64_t obj, const PropInfo& p) {
@@ -2517,9 +2569,12 @@ public:
             auto c = cdo.find(cls);
             if (c != cdo.end()) {
                 uint64_t d = c->second;
-                std::string name;
+                std::string name, title, text;
                 try { name = fname(u32(d + pName.offset), u32(d + pName.offset + 4)); } catch (...) {}
-                o << ",\"card\":{\"name\":" << js(name) << ",\"type\":" << rd_u8(d, pType) << ",\"faction\":" << rd_u8(d, pFac)
+                if (pTitle.offset >= 0) try { title = ftext_localized(d + pTitle.offset); } catch (...) {}
+                if (pText.offset >= 0)  try { text  = ftext_localized(d + pText.offset);  } catch (...) {}
+                o << ",\"card\":{\"name\":" << js(name) << ",\"title\":" << js(title) << ",\"text\":" << js(text)
+                  << ",\"type\":" << rd_u8(d, pType) << ",\"faction\":" << rd_u8(d, pFac)
                   << ",\"kredits\":" << rd_i32(d, pKr) << ",\"attack\":" << rd_i32(d, pAtk) << ",\"defense\":" << rd_i32(d, pDef)
                   << ",\"op\":" << rd_i32(d, pOp) << ",\"rarity\":" << rd_u8(d, pRar) << ",\"set\":" << rd_u8(d, pSet)
                   << ",\"reserved\":" << rd_bool(d, pRes) << ",\"permanent\":" << rd_bool(d, pPerm)

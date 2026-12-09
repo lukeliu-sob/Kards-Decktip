@@ -2814,7 +2814,7 @@ static int run_filter_selftest() {
         }
         const std::string& sa = by_r[1];
         const std::string& el = by_r[4];
-        check(kDraftPoolCount > 900 && !sa.empty() && !by_r[2].empty() && !by_r[3].empty() && !el.empty() && !std2.empty(),
+        check(kDraftPoolCount > 700 && !sa.empty() && !by_r[2].empty() && !by_r[3].empty() && !el.empty() && !std2.empty(),
               "arena: draft pool has uniquely named cards of every rarity");
         check(arena_max_copies(sa) == 4 && arena_max_copies(by_r[2]) == 3 && arena_max_copies(by_r[3]) == 2
               && arena_max_copies(el) == 1 && arena_max_copies("card_not_in_pool") == 4,

@@ -15,12 +15,14 @@
 | 脚本解释器 / ProcessEvent RVA | 原版用，记牌器只读不调用 |
 | GObjects RVA、FNamePool RVA | **记牌器真正依赖的两个基址** |
 
-当前两套配置：
+当前配置：
 
 ```
-official  b6f4b6af2af3f9a596182df82abc4e87a2cb51abaff417f558d68e7bbb201305
-steam     eecda7efaba911a62c56aac0a5f1084513798ace726a6296664caf72abf82fe1
-两版共用  SizeOfImage 0x09CC1000  GObjects 0x091F91E0  FNamePool 0x091156C0
+steam(1.62) 9373c561e6840c522e3135f2ec8235a6f71e72e69942e3e505de4e9d433b4391
+            SizeOfImage 0x09CF4000  GObjects 0x09228EE0  FNamePool 0x091453C0
+official    b6f4b6af2af3f9a596182df82abc4e87a2cb51abaff417f558d68e7bbb201305
+steam(旧)   eecda7efaba911a62c56aac0a5f1084513798ace726a6296664caf72abf82fe1
+旧版共用    SizeOfImage 0x09CC1000  GObjects 0x091F91E0  FNamePool 0x091156C0
 ```
 
 ### 游戏更新后：特征码自动定位

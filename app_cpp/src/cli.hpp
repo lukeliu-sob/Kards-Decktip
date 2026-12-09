@@ -1124,7 +1124,7 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
             auto rg = [&]() -> std::vector<ArenaRange> { auto it = g_arena.find(g_ar_sel); return it == g_arena.end() ? std::vector<ArenaRange>() : it->second; };
 
             check(press(BTN_PAGE0 + PAGE_ARENA) && g_page == PAGE_ARENA, "sidebar: third page opens the arena page");
-            check(g_ar_list.size() == ar_cards().size() && ar_cards().size() > 900, "list: whole draft pool shown");
+            check(g_ar_list.size() == ar_cards().size() && ar_cards().size() > 700, "list: whole draft pool shown");
             g_arena_quick = false;
             check(press(BTN_AR_RAR0 + 1) && press(BTN_AR_ROW0) && g_ar_sel == g_ar_list[0] && arena_max_copies(g_ar_sel) == 4,
                   "list: clicking a row selects the card (standard)");

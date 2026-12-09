@@ -254,6 +254,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_115_panzergrenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_115th_regiment_tut": {
    "faction": 5,
    "type": 6,
@@ -344,6 +351,13 @@
    "cost": 6,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_125_border_defense": {
+   "faction": 1,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_125_rifle_regiment": {
    "faction": 4,
@@ -450,6 +464,13 @@
    "active": 1,
    "reserved": 1
   },
+  "card_unit_13e_dble": {
+   "faction": 6,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_13e_dragons": {
    "faction": 6,
    "type": 6,
@@ -555,6 +576,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_154th_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_155_c_model_1917": {
    "faction": 6,
    "type": 7,
@@ -575,6 +603,13 @@
    "cost": 5,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_159_infantry_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_15_aufklarungs": {
    "faction": 1,
@@ -625,6 +660,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_163rd_rifles": {
+   "faction": 4,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_164th_infantry_regiment": {
    "faction": 5,
    "type": 6,
@@ -660,6 +702,13 @@
    "active": 0,
    "reserved": 0
   },
+  "card_unit_16th_infantry_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_16th_rifles": {
    "faction": 4,
    "type": 6,
@@ -680,6 +729,13 @@
    "cost": 5,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_172nd_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_173rd_guard_rifles": {
    "faction": 4,
@@ -884,6 +940,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_1er_spahis_marocains": {
+   "faction": 6,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_1st_airborne": {
    "faction": 2,
    "type": 6,
@@ -897,6 +960,13 @@
    "cost": 3,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_1st_canadian_parachute": {
+   "faction": 2,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_1st_cavalry_troop": {
    "faction": 5,
@@ -1017,6 +1087,13 @@
    "active": 1,
    "reserved": 1
   },
+  "card_unit_1st_transvaal": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_1st_yokosuka": {
    "faction": 3,
    "type": 6,
@@ -1050,6 +1127,13 @@
    "type": 6,
    "cost": 1,
    "active": 0,
+   "reserved": 0
+  },
+  "card_unit_211th_basargino_inv": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
    "reserved": 0
   },
   "card_unit_211th_tokyo": {
@@ -1133,6 +1217,13 @@
    "faction": 3,
    "type": 6,
    "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_23rd_infantry_brigade": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
    "active": 1,
    "reserved": 0
   },
@@ -1268,6 +1359,13 @@
    "cost": 3,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_28th_infantry_detachment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_28th_infantry_regiment": {
    "faction": 8,
@@ -2123,12 +2221,26 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_51st_voroshilov": {
+   "faction": 4,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_52_k": {
    "faction": 4,
    "type": 7,
    "cost": 3,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_52nd_rifle_regiment": {
+   "faction": 4,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_54_jager_regiment": {
    "faction": 1,
@@ -2181,6 +2293,13 @@
   },
   "card_unit_57th_rifles": {
    "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_580_infantry_regiment": {
+   "faction": 1,
    "type": 6,
    "cost": 3,
    "active": 1,
@@ -2424,6 +2543,13 @@
    "active": 0,
    "reserved": 0
   },
+  "card_unit_6th_gurkha_rifles": {
+   "faction": 2,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_6th_infantry_brigade": {
    "faction": 8,
    "type": 6,
@@ -2641,6 +2767,13 @@
    "active": 1,
    "reserved": 1
   },
+  "card_unit_7th_ascari": {
+   "faction": 7,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_7th_brigade_anzac": {
    "faction": 10,
    "type": 6,
@@ -2653,6 +2786,13 @@
    "type": 6,
    "cost": 1,
    "active": 0,
+   "reserved": 0
+  },
+  "card_unit_7th_infantry_regiment": {
+   "faction": 8,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
    "reserved": 0
   },
   "card_unit_7th_regiment": {
@@ -2799,6 +2939,13 @@
    "faction": 4,
    "type": 6,
    "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_90_grenadier": {
+   "faction": 1,
+   "type": 6,
+   "cost": 7,
    "active": 1,
    "reserved": 0
   },
@@ -3040,6 +3187,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_asahikawa_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_avro_anson1": {
    "faction": 2,
    "type": 4,
@@ -3159,6 +3313,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_beaufighter_mk_21_anz": {
+   "faction": 10,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_beaufighter_tf_mk_x": {
    "faction": 2,
    "type": 5,
@@ -3221,6 +3382,13 @@
    "cost": 3,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_blenheim_mk_iv_fin": {
+   "faction": 9,
+   "type": 5,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_bloch_mb_150": {
    "faction": 6,
@@ -3390,6 +3558,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_casu_inv": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_cedar_division": {
    "faction": 3,
    "type": 6,
@@ -3509,6 +3684,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_croatian_legion": {
+   "faction": 1,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_cromwell_mk_iv": {
    "faction": 2,
    "type": 3,
@@ -3572,10 +3754,24 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_debrecen_division": {
+   "faction": 4,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_defiant_mk_i": {
    "faction": 2,
    "type": 4,
    "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_demons_of_tanba": {
+   "faction": 3,
+   "type": 6,
+   "cost": 4,
    "active": 1,
    "reserved": 0
   },
@@ -3675,6 +3871,13 @@
    "type": 6,
    "cost": 3,
    "active": 0,
+   "reserved": 0
+  },
+  "card_unit_essex_regiment": {
+   "faction": 2,
+   "type": 6,
+   "cost": 3,
+   "active": 1,
    "reserved": 0
   },
   "card_unit_f4f_3_wildcat": {
@@ -3947,6 +4150,13 @@
    "faction": 3,
    "type": 6,
    "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_giretsu": {
+   "faction": 3,
+   "type": 6,
+   "cost": 5,
    "active": 1,
    "reserved": 0
   },
@@ -4234,6 +4444,13 @@
    "faction": 9,
    "type": 6,
    "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_infantry_regiment_23": {
+   "faction": 9,
+   "type": 6,
+   "cost": 3,
    "active": 1,
    "reserved": 0
   },
@@ -4538,6 +4755,13 @@
    "active": 0,
    "reserved": 0
   },
+  "card_unit_ki_48_lily": {
+   "faction": 3,
+   "type": 5,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_ki_49_donryu": {
    "faction": 3,
    "type": 5,
@@ -4710,6 +4934,13 @@
    "faction": 3,
    "type": 4,
    "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_l3_35": {
+   "faction": 7,
+   "type": 3,
+   "cost": 1,
    "active": 1,
    "reserved": 0
   },
@@ -4965,6 +5196,13 @@
    "active": 0,
    "reserved": 0
   },
+  "card_unit_m3a1_satan": {
+   "faction": 5,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_m3a3_honey_desert": {
    "faction": 2,
    "type": 3,
@@ -5210,6 +5448,13 @@
    "active": 1,
    "reserved": 1
   },
+  "card_unit_merril_marauder": {
+   "faction": 5,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_meteor": {
    "faction": 2,
    "type": 4,
@@ -5329,6 +5574,34 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_neutral_battalion": {
+   "faction": 12,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_neutral_force": {
+   "faction": 12,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_neutral_guard": {
+   "faction": 12,
+   "type": 6,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
+  "card_unit_niigata_regiment": {
+   "faction": 3,
+   "type": 6,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_no1_commando": {
    "faction": 2,
    "type": 6,
@@ -5364,6 +5637,13 @@
    "active": 1,
    "reserved": 1
   },
+  "card_unit_ob_2_armored_train": {
+   "faction": 4,
+   "type": 3,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_obice_da_75_13": {
    "faction": 7,
    "type": 7,
@@ -5384,6 +5664,20 @@
    "cost": 4,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_okayama_regiment_inv": {
+   "faction": 3,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_oldenburg_regiment": {
+   "faction": 1,
+   "type": 6,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_osaka_regiment": {
    "faction": 3,
@@ -5557,6 +5851,13 @@
    "faction": 1,
    "type": 7,
    "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_panfilov_division": {
+   "faction": 4,
+   "type": 6,
+   "cost": 0,
    "active": 1,
    "reserved": 0
   },
@@ -5777,6 +6078,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_panzer_token": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 0,
+   "reserved": 0
+  },
   "card_unit_panzergrenadier": {
    "faction": 1,
    "type": 6,
@@ -5854,6 +6162,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_polish_m3_stuart": {
+   "faction": 8,
+   "type": 3,
+   "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_polish_sherman": {
    "faction": 8,
    "type": 3,
@@ -5899,7 +6214,7 @@
   "card_unit_queens_own": {
    "faction": 2,
    "type": 6,
-   "cost": 7,
+   "cost": 8,
    "active": 1,
    "reserved": 0
   },
@@ -5963,6 +6278,13 @@
    "faction": 10,
    "type": 4,
    "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_rock_of_the_marne": {
+   "faction": 5,
+   "type": 6,
+   "cost": 2,
    "active": 1,
    "reserved": 0
   },
@@ -6071,10 +6393,24 @@
    "active": 0,
    "reserved": 0
   },
+  "card_unit_sampaio_regiment": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_sapporo_regiment": {
    "faction": 3,
    "type": 6,
    "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_saucy_sixth": {
+   "faction": 2,
+   "type": 6,
+   "cost": 5,
    "active": 1,
    "reserved": 0
   },
@@ -6113,6 +6449,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_sd_kfz_232_6_rad": {
+   "faction": 1,
+   "type": 3,
+   "cost": 2,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_sdf": {
    "faction": 2,
    "type": 6,
@@ -6126,6 +6469,13 @@
    "cost": 2,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_seafire_xv": {
+   "faction": 2,
+   "type": 4,
+   "cost": 4,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_seaforth_highlanders": {
    "faction": 2,
@@ -6470,6 +6820,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_t17e1_staghound": {
+   "faction": 2,
+   "type": 3,
+   "cost": 1,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_t19_howitzer": {
    "faction": 5,
    "type": 7,
@@ -6603,6 +6960,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_tatra_division": {
+   "faction": 1,
+   "type": 6,
+   "cost": 5,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_tbf_avanger": {
    "faction": 5,
    "type": 5,
@@ -6621,6 +6985,13 @@
    "faction": 5,
    "type": 6,
    "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_the_adelaide_rifles": {
+   "faction": 10,
+   "type": 6,
+   "cost": 4,
    "active": 1,
    "reserved": 0
   },
@@ -6666,6 +7037,13 @@
    "active": 1,
    "reserved": 0
   },
+  "card_unit_the_lost_battalion": {
+   "faction": 5,
+   "type": 6,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_the_polar_bears": {
    "faction": 2,
    "type": 6,
@@ -6708,6 +7086,13 @@
    "active": 0,
    "reserved": 0
   },
+  "card_unit_the_steelbacks": {
+   "faction": 2,
+   "type": 6,
+   "cost": 7,
+   "active": 1,
+   "reserved": 0
+  },
   "card_unit_the_tigers": {
    "faction": 2,
    "type": 6,
@@ -6719,6 +7104,13 @@
    "faction": 3,
    "type": 6,
    "cost": 6,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_thunderbird_inv": {
+   "faction": 5,
+   "type": 6,
+   "cost": 4,
    "active": 1,
    "reserved": 0
   },
@@ -6824,6 +7216,13 @@
    "faction": 4,
    "type": 5,
    "cost": 3,
+   "active": 1,
+   "reserved": 0
+  },
+  "card_unit_tuvan_people_army": {
+   "faction": 4,
+   "type": 6,
+   "cost": 4,
    "active": 1,
    "reserved": 0
   },
@@ -7001,6 +7400,13 @@
    "cost": 7,
    "active": 1,
    "reserved": 1
+  },
+  "card_unit_usaaf_spitfire_v": {
+   "faction": 5,
+   "type": 4,
+   "cost": 6,
+   "active": 1,
+   "reserved": 0
   },
   "card_unit_utsunomiya_regiment": {
    "faction": 3,
@@ -7240,15 +7646,30 @@
    "cost": 2,
    "reserved": 0
   },
+  "card_event_counter_battery": {
+   "faction": 5,
+   "cost": 1,
+   "reserved": 0
+  },
   "card_event_counter_strike": {
    "faction": 5,
    "cost": 2,
+   "reserved": 0
+  },
+  "card_event_dawn_and_dusk": {
+   "faction": 2,
+   "cost": 3,
    "reserved": 0
   },
   "card_event_decisive_defense": {
    "faction": 7,
    "cost": 3,
    "reserved": 1
+  },
+  "card_event_disastrous_victory": {
+   "faction": 2,
+   "cost": 1,
+   "reserved": 0
   },
   "card_event_dowding_system": {
    "faction": 2,
@@ -7444,6 +7865,11 @@
    "faction": 2,
    "cost": 0,
    "reserved": 1
+  },
+  "card_event_westerplatte": {
+   "faction": 8,
+   "cost": 2,
+   "reserved": 0
   }
  }
 }

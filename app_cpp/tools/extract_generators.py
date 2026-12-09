@@ -174,6 +174,54 @@ def with_stages(g, r, text, details):
     return g
 
 
+TYPE_ZH = {1: "", 2: "指令", 3: "坦克", 4: "战斗机", 5: "轰炸机", 6: "步兵", 7: "火炮", 11: "反制"}
+NATION_ZH = {1: "德国", 2: "英国", 3: "日本", 4: "苏联", 5: "美国", 6: "法国", 7: "意大利", 8: "波兰", 9: "芬兰", 10: "澳新", 12: "中立"}
+RARITY_ZH = {1: "标准", 2: "限定", 3: "特殊", 4: "精英"}
+
+
+def sync_new_cards(cards, dpath, tpath, apath):
+    """把游戏新版本里新增、但 card_details.json / cards.json 还没有的卡直接从 --dump-card-data 补入
+    （只补缺失项，不覆盖已有中文条目；支持可获得卡组与 OnlySpawnable=3）。"""
+    details = json.load(open(dpath, encoding="utf-8"))
+    titles = json.load(open(tpath, encoding="utf-8"))
+    aliases = json.load(open(apath, encoding="utf-8")) if os.path.isfile(apath) else {}
+    added_det, added_tit = [], []
+    valid_sets = kp.ATTAINABLE_SETS | {3}
+    for c in cards:
+        cid = c.get("name", "")
+        if not cid or cid in aliases or c.get("cipher"):
+            continue
+        if c.get("set") not in valid_sets or c.get("type") not in TYPE_ZH:
+            continue
+        title = (c.get("title") or "").strip()
+        if not title:
+            continue
+        if cid not in details:
+            t = c["type"]
+            is_unit = t in (3, 4, 5, 6, 7)
+            is_hq = (t == 1)
+            details[cid] = {
+                "atk": c["attack"] if is_unit else -1,
+                "cost": -1 if is_hq else c["kredits"],
+                "def": c["defense"] if is_unit else -1,
+                "nation": "" if is_hq else NATION_ZH.get(c.get("faction"), ""),
+                "op": c["op"] if is_unit else -1,
+                "rarity": "" if is_hq else RARITY_ZH.get(c.get("rarity"), ""),
+                "text": (c.get("text") or "").strip(),
+                "title": title,
+                "type": TYPE_ZH[t],
+            }
+            added_det.append(cid)
+        if cid not in titles:
+            titles[cid] = title
+            added_tit.append(cid)
+    if added_det:
+        json.dump(details, open(dpath, "w", encoding="utf-8"), ensure_ascii=False, indent=0, sort_keys=True)
+    if added_tit:
+        json.dump(titles, open(tpath, "w", encoding="utf-8"), ensure_ascii=False, indent=1, sort_keys=True)
+    return added_det, added_tit
+
+
 def sync_stats(cards, path):
     """用游戏类默认对象的数值校正 card_details.json（底稿来自网站卡牌库 cards.db，可能落后于游戏的平衡更新，
     如第 2 西非旅 1 费 1/2 → 2 费 1/3）。只改费用 / 攻防 / 行动费用，卡面文字仍是底稿的。
@@ -240,6 +288,11 @@ def main():
     gens = json.load(open(gpath, encoding="utf-8"))
     classes, sym, cards = load_dump(dump)
     dpath = os.path.join(APP, "data", "card_details.json")
+    tpath = os.path.join(APP, "data", "cards.json")
+    apath = os.path.join(APP, "data", "card_aliases.json")
+    added_det, added_tit = sync_new_cards(cards, dpath, tpath, apath)
+    if added_det or added_tit:
+        print("new cards synced from game data: +%d details, +%d titles" % (len(added_det), len(added_tit)))
     synced = sync_stats(cards, dpath)
     print("card_details: %d stat fields synced from game data%s" % (
         len(synced), "".join("\n  %s %s %d -> %d" % x for x in synced)))
