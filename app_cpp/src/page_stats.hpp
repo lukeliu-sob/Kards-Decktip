@@ -17,10 +17,12 @@ struct StatRow {
     double rate() const { return wins + losses ? (double)wins / (wins + losses) : -1; }
 };
 static int g_st_mode = -1;                       // 模式筛选：-1 全部，否则 g_st_modes 下标
+static int g_st_period = HP_ALL;                 // 时间筛选（B-097）：HistPeriod，三块对局统计都按它，和模式筛选叠加
 static std::vector<std::string> g_st_modes;      // 上一帧列出的模式（按钮序号 → 模式键；"tour" = 锦标赛全部赛事）
 static bool g_st_pairs = false;                  // 对阵：false 按主国家，true 按国家组合（主国 + 盟国）
 static int g_st_board = 0;                       // 排行榜页签：g_st_tabs 下标
 static std::vector<std::string> g_st_tabs;       // 上一帧列出的页签（排行榜种类，最后一个是 "me" 我的排名）
+static bool st_in_period(const HistMatch& m) { return hist_in_period(m.start, hist_period_now(g_st_period)); }
 static bool st_in_mode(const HistMatch& m) {
     if (g_st_mode < 0 || g_st_mode >= (int)g_st_modes.size()) return true;
     const std::string& k = g_st_modes[(size_t)g_st_mode];
@@ -31,15 +33,17 @@ static std::wstring st_mode_title(const std::string& k) {
     return k == "tour" ? L"锦标赛" : hist_is_tour(k) ? L"锦标赛 · " + hist_tour_sub_zh(k) : hist_mode_zh(k);
 }
 static void st_add(StatRow& r, const HistMatch& m) { ++r.games; r.wins += m.result == "win"; r.losses += m.result == "loss"; }
-// 各模式：第一行是全部；各项锦标赛赛事归在“锦标赛”（键 "tour"）下作为子项，紧跟在它后面（只有认不出赛事的对局时不列子项）
+// 各模式：第一行是全部；只计时间筛选内的局，但模式行按全部记录列出（时间段里没有对局的记 0 局，切换时间时选中的模式行不变）；各项锦标赛赛事归在“锦标赛”（键 "tour"）下作为子项，紧跟在它后面（只有认不出赛事的对局时不列子项）
 static std::vector<StatRow> stats_by_mode(const std::vector<HistMatch>& hist) {
     std::vector<StatRow> out(1);
     out[0].label = L"全部模式";
     std::map<std::string, size_t> at;
     StatRow tour; tour.key = "tour"; tour.label = L"锦标赛";
+    bool tour_seen = false;
     for (const auto& m : hist) {
-        st_add(out[0], m);
-        if (hist_is_tour(m.mode)) st_add(tour, m);
+        const bool in = st_in_period(m);
+        if (in) st_add(out[0], m);
+        if (hist_is_tour(m.mode)) { tour_seen = true; if (in) st_add(tour, m); }
         auto it = at.find(m.mode);
         if (it == at.end()) {
             it = at.insert({m.mode, out.size()}).first;
@@ -48,12 +52,12 @@ static std::vector<StatRow> stats_by_mode(const std::vector<HistMatch>& hist) {
             r.label = r.child ? hist_tour_sub_zh(m.mode) : hist_mode_zh(m.mode);
             out.push_back(r);
         }
-        st_add(out[it->second], m);
+        if (in) st_add(out[it->second], m);
     }
     // 模式按 kHistModes 的顺序；“锦标赛”排在第一项赛事的位置，子项跟在后面
     auto order = [](const std::string& k) { for (int i = 0; i < HIST_MODE_N; ++i) if (k == kHistModes[i]) return i; return HIST_MODE_N; };
     std::sort(out.begin() + 1, out.end(), [&](const StatRow& a, const StatRow& b) { return order(a.key) < order(b.key); });
-    if (tour.games) {
+    if (tour_seen) {
         size_t first = 1, n = 0;
         while (first < out.size() && !out[first].child) ++first;
         while (first + n < out.size() && out[first + n].child) ++n;
@@ -68,7 +72,7 @@ static std::vector<StatRow> stats_by_deck(const std::vector<HistMatch>& hist) {
     std::vector<StatRow> out;
     std::map<std::string, size_t> at;
     for (const auto& m : hist) {   // g_hist 新的在前：每组第一次出现的是最近一局
-        if (!st_in_mode(m) || m.my_deck.empty()) continue;
+        if (!st_in_period(m) || !st_in_mode(m) || m.my_deck.empty()) continue;
         int miss = 0;
         long long did = -1;
         const std::string dname = hist_deck_name(m, &did);
@@ -99,7 +103,7 @@ static std::vector<StatRow> stats_matchups(const std::vector<HistMatch>& hist, b
     std::vector<StatRow> out;
     std::map<std::string, size_t> at;
     for (const auto& m : hist) {
-        if (!st_in_mode(m) || m.opp_main.empty() || m.me_main.empty()) continue;
+        if (!st_in_period(m) || !st_in_mode(m) || m.opp_main.empty() || m.me_main.empty()) continue;
         const std::string my = pairs ? m.me_main + "+" + m.me_ally : m.me_main, op = pairs ? m.opp_main + "+" + m.opp_ally : m.opp_main;
         const std::string key = my + "|" + op;
         auto it = at.find(key);
@@ -240,7 +244,12 @@ static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplu
     hist_scan();
     board_scan();
     if (g_hist_scan_on) deck_book_load();
-    const uint64_t skey = stats_cache_key(g_hist);
+    uint64_t skey = stats_cache_key(g_hist);
+    {   // 时间筛选与当天日期也进缓存键（跨过零点后“今天”等范围会变）
+        const std::string from = hist_period_now(g_st_period);
+        skey = (skey ^ (uint64_t)(g_st_period + 1)) * 1099511628211ULL;
+        for (unsigned char c : from) skey = (skey ^ c) * 1099511628211ULL;
+    }
     struct RankRow { std::string result; std::wstring left, right; };   // 值拷贝：不持有指向 g_hist 的指针
     static uint64_t c_mode_key = 0, c_deck_key = 0, c_vs_key = 0, c_rank_key = 0;
     static int c_deck_mode = INT_MIN, c_vs_mode = INT_MIN;
@@ -255,17 +264,26 @@ static void draw_stats_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rMode, Gdiplu
         g_st_modes.clear();
         for (size_t i = 1; i < rows.size(); ++i) g_st_modes.push_back(rows[i].key);
         if (g_st_mode >= (int)g_st_modes.size()) g_st_mode = -1;
-        Gdiplus::RectF in = panel(gfx, rMode, L"各模式胜率", g_hist.empty() ? L"" : std::to_wstring(g_hist.size()) + L" 局");
-        Scroller sc(gfx, PNL_ST_MODE, rMode, in);
+        Gdiplus::RectF in = panel(gfx, rMode, L"各模式胜率", g_hist.empty() ? L"" : std::to_wstring(rows[0].games) + L" 局");
+        // 时间筛选（B-097）：和下面点选的模式叠加，三块对局统计都按它
+        float x = in.X;
+        for (int p = 0; p < HP_COUNT; ++p) {
+            const float w = text_width(gfx, kHistPeriodZh[p], 11.5f) + 26;
+            add_button(gfx, Gdiplus::RectF(x, in.Y - 4, w, 28), kHistPeriodZh[p], BTN_ST_PERIOD0 + p, g_st_period == p);
+            x += w + 6;
+        }
+        Gdiplus::RectF view(in.X, in.Y + 32, in.Width, in.Height - 32);
+        Scroller sc(gfx, PNL_ST_MODE, rMode, view);
         if (g_hist.empty()) sc.note(L"还没有对局记录。连接游戏后，每局对局都会自动保存并计入统计。", 50);
         else {
-            st_row(gfx, sc, rows[0], g_st_mode < 0, BTN_ST_MODE0, in);
-            for (size_t i = 1; i < rows.size(); ++i) st_row(gfx, sc, rows[i], g_st_mode == (int)i - 1, BTN_ST_MODE0 + (int)i, in);
-            sc.note(L"点一个模式，套牌和对阵只统计这个模式；胜率只算分出胜负的对局", 26);
+            st_row(gfx, sc, rows[0], g_st_mode < 0, BTN_ST_MODE0, view);
+            for (size_t i = 1; i < rows.size(); ++i) st_row(gfx, sc, rows[i], g_st_mode == (int)i - 1, BTN_ST_MODE0 + (int)i, view);
+            sc.note(rows[0].games ? L"点一个模式，套牌和对阵只统计这个模式；胜率只算分出胜负的对局" : L"这段时间内没有对局", 26);
         }
         sc.finish();
     }
-    const std::wstring scope = g_st_mode < 0 ? L"全部模式" : st_mode_title(g_st_modes[(size_t)g_st_mode]);
+    const std::wstring scope = (g_st_period == HP_ALL ? L"" : std::wstring(kHistPeriodZh[g_st_period]) + L" · ")
+                             + (g_st_mode < 0 ? L"全部模式" : st_mode_title(g_st_modes[(size_t)g_st_mode]));
     // ---- 左下：套牌
     {
         if (!c_deck_ok || c_deck_key != skey || c_deck_mode != g_st_mode) {
@@ -372,6 +390,11 @@ static bool stats_page_button(HWND hwnd, int btn) {
     if (btn >= BTN_ST_MODE0 && btn < BTN_ST_MODE0 + 64) {
         const int k = btn - BTN_ST_MODE0 - 1;
         if (k != g_st_mode) { g_st_mode = k; g_scroll[PNL_ST_DECK].off = 0; g_scroll[PNL_ST_VS].off = 0; }
+        return true;
+    }
+    if (btn >= BTN_ST_PERIOD0 && btn < BTN_ST_PERIOD0 + HP_COUNT) {
+        const int p = btn - BTN_ST_PERIOD0;
+        if (p != g_st_period) { g_st_period = p; g_scroll[PNL_ST_MODE].off = 0; g_scroll[PNL_ST_DECK].off = 0; g_scroll[PNL_ST_VS].off = 0; }
         return true;
     }
     if (btn >= BTN_ST_BOARD0 && btn < BTN_ST_BOARD0 + 16) { g_st_board = btn - BTN_ST_BOARD0; g_scroll[PNL_ST_BOARD].off = 0; return true; }

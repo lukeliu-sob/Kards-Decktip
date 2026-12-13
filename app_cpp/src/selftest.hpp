@@ -2223,6 +2223,29 @@ static int run_filter_selftest() {
         check(hist_shown(hm) && !hist_shown(other), "history: mode filter shows only the chosen mode");
         g_hist_mode = -1;
         check(hist_shown(other), "history: 'all' shows every mode");
+        // 时间筛选（B-097）：起始日期（本周从周一算，可跨月 / 跨年）；与模式筛选叠加
+        {
+            auto day = [](int y, int mo, int d) { SYSTEMTIME t{}; t.wYear = (WORD)y; t.wMonth = (WORD)mo; t.wDay = (WORD)d; t.wHour = 15; return t; };
+            check(hist_period_from(HP_TODAY, day(2026, 12, 13)) == "2026-12-13" && hist_period_from(HP_MONTH, day(2026, 12, 13)) == "2026-12-01"
+                  && hist_period_from(HP_WEEK, day(2026, 12, 13)) == "2026-12-07" && hist_period_from(HP_WEEK, day(2026, 12, 14)) == "2026-12-14"
+                  && hist_period_from(HP_WEEK, day(2026, 12, 2)) == "2026-11-30" && hist_period_from(HP_WEEK, day(2027, 1, 1)) == "2026-12-28"
+                  && hist_period_from(HP_ALL, day(2026, 12, 13)).empty(),
+                  "history: period start dates (week from Monday, across month / year)");
+            check(hist_in_period("2026-12-07T00:00:01", "2026-12-07") && !hist_in_period("2026-12-06T23:59:59", "2026-12-07")
+                  && !hist_in_period("", "2026-12-07") && hist_in_period("", ""), "history: match start compared by local date");
+            SYSTEMTIME now; GetLocalTime(&now);
+            char tb[32]; snprintf(tb, sizeof tb, "%04d-%02d-%02dT00:00:00", (int)now.wYear, (int)now.wMonth, (int)now.wDay);
+            HistMatch today_std; today_std.mode = "standard"; today_std.start = tb;
+            HistMatch old_std; old_std.mode = "standard"; old_std.start = "2000-01-01T10:00:00";
+            HistMatch today_cls = today_std; today_cls.mode = "classic";
+            g_hist_period = HP_TODAY;
+            check(hist_shown(today_std) && !hist_shown(old_std), "history: 'today' filter hides older matches");
+            g_hist_mode = 0;                               // kHistModes[0] = standard
+            check(hist_shown(today_std) && !hist_shown(old_std) && !hist_shown(today_cls), "history: time and mode filters stack");
+            g_hist_period = HP_ALL;
+            check(hist_shown(old_std) && !hist_shown(today_cls), "history: 'all time' with a mode filter");
+            g_hist_mode = -1;
+        }
     }
     // ---- 对局记录页：对方抽到已知的牌只写“抽取 A”，不写是谁放进牌库的 ----
     {
@@ -3323,6 +3346,26 @@ static int run_filter_selftest() {
         check(tum.size() == 3 && tum[2].key == "tour" && !tum[2].child, "stats: only unknown events -> tournament row without children");
         g_st_modes = {"standard", "tour"}; g_st_mode = 1;
         check(stats_matchups(ts, false).size() == 1 && stats_matchups(ts, false)[0].games == 3, "stats: tournament filter covers every event");
+        // 时间筛选（B-097）：只计时间段内的局；模式行仍按全部记录列出（时间段内没有的记 0 局）；与模式筛选叠加
+        {
+            SYSTEMTIME now; GetLocalTime(&now);
+            char tb[32]; snprintf(tb, sizeof tb, "%04d-%02d-%02dT00:00:00", (int)now.wYear, (int)now.wMonth, (int)now.wDay);
+            std::vector<HistMatch> ps = hs;                // 0、3 今天（标准 / 竞技场），1、2 很久以前
+            ps[0].start = tb; ps[3].start = tb; ps[1].start = "2000-01-01T10:00:00"; ps[2].start = "2000-01-02T10:00:00";
+            const int saved_period = g_st_period;
+            g_st_period = HP_TODAY; g_st_mode = -1;
+            const auto pm = stats_by_mode(ps);
+            check(pm.size() == 3 && pm[0].games == 2 && pm[1].key == "standard" && pm[1].games == 1 && pm[2].key == "arena" && pm[2].games == 1,
+                  "stats: per-mode rows count only matches in the period");
+            g_st_period = HP_WEEK;
+            ps[3].start = "2000-01-03T10:00:00";
+            const auto pm2 = stats_by_mode(ps);
+            check(pm2.size() == 3 && pm2[2].key == "arena" && pm2[2].games == 0, "stats: modes without matches in the period stay listed with 0 games");
+            g_st_modes = {"standard", "arena"}; g_st_mode = 0;
+            check(stats_by_deck(ps).size() == 1 && stats_by_deck(ps)[0].games == 1 && stats_matchups(ps, false).size() == 1
+                  && stats_matchups(ps, false)[0].games == 1, "stats: deck / matchup rows follow both time and mode filters");
+            g_st_period = saved_period;
+        }
         g_st_mode = saved_mode;
     }
     // ---- 悬浮窗设置页：每个悬浮窗恰好属于一个分类 ----

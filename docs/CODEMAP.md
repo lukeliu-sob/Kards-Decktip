@@ -1198,6 +1198,11 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `kHistModes` 全局 — 对局模式（B-058）：筛选按钮的顺序与名字
 - 全局：`HIST_MODE_N`
 - `HIST_MODE_TOUR` 全局 — 筛选“锦标赛”（全部赛事）：g_hist_mode 取这个值
+- `HistPeriod` 枚举 — 时间筛选（B-097）：对局记录页与统计页各自一份，可与模式筛选叠加
+- 全局：`kHistPeriodZh`
+- `hist_period_from` 函数 — 时间段的起始日期 "YYYY-MM-DD"（今天为 d）
+- `hist_period_now` 函数 — 按当前本地日期的起始日期（每秒最多重算一次，跨过零点后自动换天）
+- `hist_in_period` 函数
 - `hist_is_tour` 函数 — 锦标赛一族（B-078）：各赛事 tour_* 与认不出赛事的 tournament，界面上都作为“锦标赛”的子项
 - `hist_mode_zh` 函数
 - `hist_tour_sub_zh` 函数 — 锦标赛子项的名字：认不出赛事的叫“其他赛事”
@@ -1211,6 +1216,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `g_hist_sel` 全局 — 选中的对局（文件名）
 - `g_hist_scan_on` 全局 — false：演示 / 自检数据，不扫描目录
 - `g_hist_mode` 全局 — 模式筛选（B-058）：-1 全部，否则 kHistModes 下标
+- `g_hist_period` 全局 — 时间筛选（B-097）：HistPeriod
 - `hist_shown` 函数
 - `hist_fix_sel` 函数 — 选中的对局不在筛选结果里时，改选筛选结果的第一局
 - 全局：`g_hist_scanned` `g_hist_ver`
@@ -1310,10 +1316,12 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `StatRow` 结构体 — 左上：各模式胜率（点一行 = 下面两块只统计这个模式）
   - `StatRow::rate` 成员函数
 - `g_st_mode` 全局 — 模式筛选：-1 全部，否则 g_st_modes 下标
+- `g_st_period` 全局 — 时间筛选（B-097）：HistPeriod，三块对局统计都按它，和模式筛选叠加
 - `g_st_modes` 全局 — 上一帧列出的模式（按钮序号 → 模式键
 - `g_st_pairs` 全局 — 对阵：false 按主国家，true 按国家组合（主国 + 盟国）
 - `g_st_board` 全局 — 排行榜页签：g_st_tabs 下标
 - `g_st_tabs` 全局 — 上一帧列出的页签（排行榜种类，最后一个是 "me" 我的排名）
+- `st_in_period` 函数
 - `st_in_mode` 函数
 - `st_mode_title` 函数 — 筛选范围的名字：锦标赛的子项带上“锦标赛 · ”
 - `st_add` 函数

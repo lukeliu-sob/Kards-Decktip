@@ -82,6 +82,45 @@ static const char* const kHistModes[] = {"standard", "classic", "tour_iron", "to
                                          "tournament", "arena", "battle_code", "training", "campaign", ""};
 static const int HIST_MODE_N = (int)(sizeof(kHistModes) / sizeof(kHistModes[0]));
 static const int HIST_MODE_TOUR = HIST_MODE_N;   // 筛选“锦标赛”（全部赛事）：g_hist_mode 取这个值
+// 时间筛选（B-097）：对局记录页与统计页各自一份，可与模式筛选叠加。按开局时间（header.start，本地时间）与今天的日期比；
+// 本周从周一算起。开局时间没记下的对局只在“全部时间”里出现
+enum HistPeriod { HP_ALL = 0, HP_TODAY, HP_WEEK, HP_MONTH, HP_COUNT };
+static const wchar_t* const kHistPeriodZh[HP_COUNT] = {L"全部时间", L"今天", L"本周", L"本月"};
+// 时间段的起始日期 "YYYY-MM-DD"（今天为 d）；HP_ALL / 出错返回空 = 不限
+static std::string hist_period_from(int period, SYSTEMTIME d) {
+    if (period <= HP_ALL || period >= HP_COUNT) return {};
+    d.wHour = d.wMinute = d.wSecond = d.wMilliseconds = 0;
+    if (period == HP_MONTH) d.wDay = 1;
+    else if (period == HP_WEEK) {
+        FILETIME ft;
+        if (!SystemTimeToFileTime(&d, &ft)) return {};
+        SYSTEMTIME n;
+        if (!FileTimeToSystemTime(&ft, &n)) return {};   // 由日期重新算出星期几（调用方的 wDayOfWeek 可能没填）
+        ULARGE_INTEGER u; u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
+        u.QuadPart -= (ULONGLONG)((n.wDayOfWeek + 6) % 7) * 864000000000ULL;   // 退回到周一（一天 = 864e9 个 100ns）
+        ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart;
+        if (!FileTimeToSystemTime(&ft, &d)) return {};
+    }
+    char b[16];
+    snprintf(b, sizeof b, "%04d-%02d-%02d", (int)d.wYear, (int)d.wMonth, (int)d.wDay);
+    return b;
+}
+// 按当前本地日期的起始日期（每秒最多重算一次，跨过零点后自动换天）
+static std::string hist_period_now(int period) {
+    if (period <= HP_ALL || period >= HP_COUNT) return {};
+    static ULONGLONG at = 0;
+    static std::string cache[HP_COUNT];
+    const ULONGLONG now = GetTickCount64();
+    if (!at || now - at >= 1000) {
+        SYSTEMTIME t; GetLocalTime(&t);
+        for (int p = HP_TODAY; p < HP_COUNT; ++p) cache[p] = hist_period_from(p, t);
+        at = now;
+    }
+    return cache[period];
+}
+static bool hist_in_period(const std::string& start, const std::string& from) {
+    return from.empty() || (start.size() >= 10 && start.compare(0, 10, from) >= 0);
+}
 // 锦标赛一族（B-078）：各赛事 tour_* 与认不出赛事的 tournament，界面上都作为“锦标赛”的子项
 static bool hist_is_tour(const std::string& k) { return k == "tournament" || k.rfind("tour_", 0) == 0; }
 static std::wstring hist_mode_zh(const std::string& k) {
@@ -694,7 +733,9 @@ static std::vector<HistMatch> g_hist;           // 新的在前
 static std::wstring g_hist_sel;                 // 选中的对局（文件名）
 static bool g_hist_scan_on = true;              // false：演示 / 自检数据，不扫描目录
 static int g_hist_mode = -1;                    // 模式筛选（B-058）：-1 全部，否则 kHistModes 下标
+static int g_hist_period = HP_ALL;              // 时间筛选（B-097）：HistPeriod
 static bool hist_shown(const HistMatch& m) {
+    if (!hist_in_period(m.start, hist_period_now(g_hist_period))) return false;
     if (g_hist_mode < 0) return true;
     return g_hist_mode == HIST_MODE_TOUR ? hist_is_tour(m.mode) : m.mode == kHistModes[g_hist_mode];
 }
@@ -890,6 +931,9 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
                 if (!tip.empty()) g_app.hovers.push_back({to_rect(br), tip});
                 x += w + 6;
             };
+            // 时间筛选（B-097）单独一行，和下面的模式筛选叠加
+            for (int p = 0; p < HP_COUNT; ++p) chip(kHistPeriodZh[p], BTN_HI_PERIOD0 + p, g_hist_period == p);
+            y += 34; x = x0 = in.X;
             const bool tour_on = g_hist_mode == HIST_MODE_TOUR || (g_hist_mode >= 0 && hist_is_tour(kHistModes[g_hist_mode]));
             chip(L"全部", BTN_HI_MODE0, g_hist_mode < 0);
             bool tour_done = false;
@@ -914,7 +958,7 @@ static void draw_history_page(Gdiplus::Graphics& gfx, Gdiplus::RectF rList, Gdip
         if (g_hist.empty())
             sc.note(L"还没有对局记录。连接游戏后，每局对局都会自动保存。", 60);
         else if (!shown)
-            sc.note(L"没有这个模式的对局记录", 40);
+            sc.note(g_hist_period == HP_ALL ? L"没有这个模式的对局记录" : L"这段时间内没有符合筛选的对局记录", 40);
         const float RH = 60;
         for (size_t k = 0; k < g_hist.size(); ++k) {
             const HistMatch& m = g_hist[k];
@@ -1099,15 +1143,14 @@ static bool history_page_button(HWND hwnd, int btn) {
         return true;
     }
     if (btn == BTN_HI_REFRESH) { hist_scan(true); return true; }
-    if (btn >= BTN_HI_MODE0 && btn <= BTN_HI_MODE0 + 1 + HIST_MODE_TOUR) {
-        const int mode = btn - BTN_HI_MODE0 - 1;
-        if (mode != g_hist_mode) {
-            const std::wstring before = g_hist_sel;
-            g_hist_mode = mode; g_scroll[PNL_HIST].off = 0; hist_fix_sel();
-            if (g_hist_sel != before) { g_scroll[PNL_HIST_DECK].off = 0; g_scroll[PNL_HIST_LOG].off = 0; }
-        }
-        return true;
-    }
+    auto refilter = [](int& var, int v) {   // 改模式 / 时间筛选：列表回到顶部，选中的不在结果里就改选第一局
+        if (v == var) return;
+        const std::wstring before = g_hist_sel;
+        var = v; g_scroll[PNL_HIST].off = 0; hist_fix_sel();
+        if (g_hist_sel != before) { g_scroll[PNL_HIST_DECK].off = 0; g_scroll[PNL_HIST_LOG].off = 0; }
+    };
+    if (btn >= BTN_HI_MODE0 && btn <= BTN_HI_MODE0 + 1 + HIST_MODE_TOUR) { refilter(g_hist_mode, btn - BTN_HI_MODE0 - 1); return true; }
+    if (btn >= BTN_HI_PERIOD0 && btn < BTN_HI_PERIOD0 + HP_COUNT) { refilter(g_hist_period, btn - BTN_HI_PERIOD0); return true; }
     if (btn == BTN_HI_COPY_MY || btn == BTN_HI_COPY_OPP) {
         const HistMatch* m = hist_selected();
         if (!m) return true;

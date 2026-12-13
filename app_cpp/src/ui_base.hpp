@@ -74,6 +74,7 @@ enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BT
                 BTN_AR_NAME_OK, BTN_AR_NAME_CANCEL, BTN_AR_NAME_FIELD, BTN_AR_FIELD0 = 400, BTN_AR_DEL0 = 440,
                 BTN_HI_REFRESH = 1900 /* 对局记录页：刷新 / 打开文件夹 / 复制卡组代码 */, BTN_HI_OPEN_DIR, BTN_HI_COPY_MY, BTN_HI_COPY_OPP,
                 BTN_HI_REPORT_SAVE /* 导出战报 */, BTN_HI_REPORT_COPY /* 复制战报 */,
+                BTN_HI_PERIOD0 = 1906 /* 对局记录页时间筛选：+ HistPeriod（至 1909） */,
                 BTN_HI_MODE0 = 1910 /* 对局记录页模式筛选：0 = 全部，k = kHistModes[k - 1]，HIST_MODE_N + 1 = 锦标赛全部赛事（至 1999） */,
                 BTN_AR_SET0 = 2000, BTN_AR_ROW0 = 10000, BTN_HI_ROW0 = 20000 /* 对局记录页列表行：+ g_hist 序号 */,
                 // 选牌记录页（B-077）：刷新 / 导入 / 打开文件夹 / 逐轮翻页 / 导出 / 复制卡组代码；列表行 BTN_DR_ROW0 + g_drafts 序号，
@@ -81,7 +82,8 @@ enum ButtonId { BTN_NONE = 0, BTN_MIN, BTN_CLOSE, BTN_RECONNECT, BTN_TOPMOST, BT
                 BTN_DR_REFRESH = 3000, BTN_DR_IMPORT, BTN_DR_OPEN_DIR, BTN_DR_FIRST, BTN_DR_PREV, BTN_DR_NEXT, BTN_DR_LAST,
                 BTN_DR_EXPORT, BTN_DR_COPY,
                 // 统计页（B-069）：模式行 BTN_ST_MODE0（0 = 全部，k = g_st_modes[k - 1]）/ 对阵分组 / 排行榜页签 BTN_ST_BOARD0 + 序号
-                BTN_ST_MODE0 = 3100, BTN_ST_VS_MAIN = 3200, BTN_ST_VS_PAIR, BTN_ST_OPEN_DIR, BTN_ST_BOARD0 = 3210,
+                BTN_ST_MODE0 = 3100, BTN_ST_VS_MAIN = 3200, BTN_ST_VS_PAIR, BTN_ST_OPEN_DIR,
+                BTN_ST_PERIOD0 = 3204 /* 统计页时间筛选：+ HistPeriod（至 3207） */, BTN_ST_BOARD0 = 3210,
                 // 对手卡组页（B-089 / B-090）：名称 / 卡组代码输入框、添加、添加并加入备选、添加为变种、加入 / 移出备选、复制代码、删除、
                 // 保留备选开关、清空备选、删除当前变种；变种标签 BTN_OD_VAR0 + 下标；列表行 BTN_OD_ROW0 + id，行内备选切换 BTN_OD_TOGGLE0 + id
                 BTN_OD_NAME = 3300, BTN_OD_CODE, BTN_OD_ADD, BTN_OD_USE_ADD /* 添加并加入备选 */, BTN_OD_ADD_VAR /* 添加为当前卡组变种 */,

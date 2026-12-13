@@ -1345,6 +1345,9 @@ static std::optional<int> run_cli_gdi(int argc, wchar_t** argv) {
                 check(g_hist.size() == 2 && g_hist[0].file == L"20261102-100000.jsonl" && g_hist_sel == g_hist[0].file
                       && g_hist[0].result == "win", "history: records listed newest first, newest selected, non-records skipped");
                 check(press(BTN_HI_ROW0 + 1) && g_hist_sel == L"20261101-100000.jsonl", "history: clicking a row selects that match");
+                check(press(BTN_HI_PERIOD0 + HP_TODAY) && g_hist_period == HP_TODAY && g_hist_sel.empty()
+                      && press(BTN_HI_PERIOD0 + HP_ALL) && g_hist_period == HP_ALL && g_hist_sel == g_hist[0].file,
+                      "history: time filter chips (old records hidden under 'today', first match reselected after 'all time')");
             }
             check(press(BTN_PAGE0 + PAGE_LIVE) && g_page == PAGE_LIVE, "back to the live page");
             {   // 删掉临时目录
