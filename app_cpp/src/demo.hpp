@@ -2,7 +2,7 @@
 // 只由 main.cpp 按顺序 #include（仍是单翻译单元），不单独编译；只能使用排在前面的文件里的定义。
 #pragma once
 
-// --demo：布局预览（原版“示例布局”同义）——用合成对局数据填充界面，不连接游戏
+// --demo：布局预览——用合成对局数据填充界面，不连接游戏
 static void fill_demo() {
     auto deck_of = [](int from, int n, const char* nm) { Zone z; for (int k = 0; k < n; ++k) z.push_back({from + k, nm, k, false}); return z; };
     Snapshot f; f.local_side = 0; f.match_key = 0xD3; f.turn = 1; f.client = "steam"; f.pid = 4242;

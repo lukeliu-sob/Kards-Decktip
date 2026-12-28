@@ -1,12 +1,12 @@
-"""Build data/card_details.json + data/generators.json from the kards-reverse workspace.
+"""Build data/card_details.json + data/generators.json from external card metadata and assets/db/cards.db.
 
 一次性数据提取（结果提交在 data/ 里，构建时不需要本脚本）：
-  python tools/extract_card_details.py [kards-reverse 目录，默认 ../../kards-reverse]
+  python tools/extract_card_details.py <外部卡牌数据目录>
 
 输入：
-  <kards-reverse>/cards.db: v5_tooltips(stem, zh, text_zh)  — 中文卡名 / 描述（原版助手的悬停表）
+  <外部目录>/cards.db: v5_tooltips(stem, zh, text_zh)        — 中文卡名 / 描述补充表
   assets/db/cards.db: cards(card_id, name_zh, description_zh…) — 项目卡牌库（网站 id），补全 / 纠正 / 收录新卡
-  analysis/kards_site_full_cards.json                       — 费用 / 攻防 / 国家 / 类型 / 稀有度 / 是否在现行卡池
+  <外部目录>/analysis/kards_site_full_cards.json              — 费用 / 攻防 / 国家 / 类型 / 稀有度 / 是否在现行卡池
 输出：
   data/card_details.json  {card_id: {title, text, type, nation, rarity, cost, op, atk, def}}
   data/generators.json    {card_id: {kind, where, label, cands: [card_id...]}}
@@ -22,7 +22,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.normpath(os.path.join(HERE, ".."))
-SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.normpath(os.path.join(APP, "..", "..", "kards-reverse"))
+SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.normpath(os.path.join(APP, "..", "..", "kards-data"))
 
 VARIANT = re.compile(r"_(bal|cam\d*|tut|test\d*|skirm|inv|new\d*|eg|brawl.*)$")
 NATION_ZH = {"Germany": "德国", "Britain": "英国", "USA": "美国", "Soviet": "苏联", "Japan": "日本",

@@ -14,7 +14,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 ## app_cpp/reader.hpp
 
-**`// ---- 客户端配置（逆向自 client_profiles.hpp；与 CLIENT_COMPATIBILITY.md 一致）----`**
+**`// ---- 客户端配置（已知客户端构建的门禁哈希与基址）--------------------------`**
 
 - `ClientProfile` 结构体
 - 全局：`kProfiles`
@@ -32,7 +32,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - 全局：`SCN_EXECUTE`
 - `scan_exe_file` 函数 — 离线：对磁盘上的游戏 EXE 做同样的扫描（--diag-scan <exe> 用，便于游戏更新后先验证）
 
-**`// ---- 原版错误消息（EXE 字符串表复原）--------------------------------------`**
+**`// ---- 读取层错误消息 ---------------------------------------------------------`**
 
 - 全局：`MSG_NOT_RUNNING` `MSG_MULTIPLE` `MSG_OPEN_FAILED` `MSG_MODULE_ENUM` `MSG_MAIN_MODULE` `MSG_PE_HEADER` `MSG_NT_HEADER` `MSG_UNSUPPORTED` `MSG_UPDATE` `MSG_SCAN_FAILED` `MSG_IDENTITY` `MSG_NAME_POOL` `MSG_OBJ_ARRAY` `MSG_BLOCK_RANGE` `MSG_FNAME_LEN` `MSG_CORE_CLASSES` `MSG_READ_FAILED`
 - `game_mode_from_raw` 函数 — 对局模式（E_GameMode）从 read_mode_raw 的原值取：主菜单 WBP_NUI_Playbar_C.SelectedGa…
@@ -85,7 +85,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `Reader::exe_digest` 成员函数
   - `Reader::pid_of` 成员函数
   - `Reader::process_alive` 成员函数 — 已连接的游戏进程是否还在运行（读取出错时区分“进程退出”与“一帧读到正在回收的对象”）
-  - `Reader::attach` 成员函数 — 完整 attach 管线（复刻 0x1400295b0 顺序）
+  - `Reader::attach` 成员函数 — 完整 attach 管线（进程枚举 → PE 校验 → 哈希/特征码定位 → 反射布局）
   - `Reader::detach` 成员函数
 
 **`// ---- 对局快照 --------------------------------------------------------`**
@@ -100,7 +100,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `Reader::read_board_damage` 成员函数
   - `Reader::layout_report` 成员函数 — 布局诊断：反射得到的偏移与内置常量的对照
 
-**`// ---- 反射属性查找（偏移取证自原版 0x1400659f0，已在活游戏验证）----`**
+**`// ---- 反射属性查找（已在活游戏验证）--------------------------------------`**
 
 - `Reader::PropInfo` 结构体 — UClass/UStruct: SuperStruct @+0x40, ChildProperties(FField*) @+0x50, …
   - `Reader::find_class` 成员函数
@@ -159,7 +159,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- 竞技场选牌（MAINTENANCE.md 第 7 节“选牌过程”）----------------------------------`**
 
-  - `Reader::card_like` 成员函数 — 字段来自 kards-reverse 的反射导出，元素类型未逐一实测，所以卡名按值的类型通用地找：
+  - `Reader::card_like` 成员函数 — 按字段值的类型通用地找卡名，避免依赖固定元素类型：
   - `Reader::str_value` 成员函数
   - `Reader::bool_value` 成员函数
   - `Reader::obj_card_count` 成员函数 — 对象上的 CardCount（如 PickedCards 的值 / 候选卡 BP_DraftingCard_C：这次选到几张）
@@ -202,28 +202,28 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
   - `Reader::u32` 成员函数
   - `Reader::u64` 成员函数
 
-**`// ---- 进程/模块枚举（Toolhelp32，与原版一致）--------------------------`**
+**`// ---- 进程/模块枚举（Toolhelp32）-----------------------------------------`**
 
   - `Reader::find_game_pids` 成员函数
   - `Reader::find_main_module` 成员函数
 
-**`// ---- 远程 PE 校验（原版 0x14002a0be 起）-------------------------------`**
+**`// ---- 远程 PE 校验 -------------------------------------------------------`**
 
   - `Reader::validate_remote_pe` 成员函数
 
-**`// ---- SHA-256 门禁：哈希游戏 EXE 文件（与 CLIENT_COMPATIBILITY.md 的文件哈希一致，`**
+**`// ---- SHA-256 门禁：哈希磁盘上的游戏 EXE 文件（映射映像因节对齐与文件不同），`**
 
-  - `Reader::gate_remote_hash` 成员函数 — 映射映像因节对齐与文件不同，不是原版门禁对象），另做远程映像身份比对
+  - `Reader::gate_remote_hash` 成员函数 — 另做远程映像身份比对
 
 **`// ---- 未知构建：特征码定位 GObjects / FNamePool --------------------------`**
 
   - `Reader::locate_by_signature` 成员函数 — 扫描远程镜像的可执行节 → 投票 → 逐个候选做活进程校验
 
-**`// ---- FName 解码（复刻 0x14004f710）------------------------------------`**
+**`// ---- FName 解码 ---------------------------------------------------------`**
 
   - `Reader::fname` 成员函数
 
-**`// ---- TUObjectArray sanity（复刻 0x14007433e..b4）----------------------`**
+**`// ---- TUObjectArray sanity 校验 ------------------------------------------`**
 
   - `Reader::object_array_ok` 成员函数
 
@@ -232,7 +232,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `Reader::UObjectHead` 结构体
   - `Reader::uobject` 成员函数
 
-**`// ---- 遍历（FUObjectItem 24B，每块 0x10000 项，复刻 0x1400743f0）-------`**
+**`// ---- GObjects 遍历（FUObjectItem 24B，每块 0x10000 项）------------------`**
 
   - `Reader::for_each_object` 成员函数
   - `Reader::object_name` 成员函数
@@ -535,7 +535,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 ## app_cpp/src/demo.hpp
 
-- `fill_demo` 函数 — demo：布局预览（原版“示例布局”同义）——用合成对局数据填充界面，不连接游戏
+- `fill_demo` 函数 — demo：布局预览——用合成对局数据填充界面，不连接游戏
 
 ## app_cpp/src/arena.hpp
 
@@ -736,7 +736,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 
 **`// ---- UI 风格`**
 
-- `ui` 命名空间 — 布局沿用原版截图 verification/ui/*.png（无边框圆角窗口、左侧栏 + 标题区 + 圆角卡片 + 圆角列表行），
+- `ui` 命名空间 — 无边框圆角窗口布局（左侧栏 + 标题区 + 圆角卡片 + 圆角列表行），
 - 全局：`ui::FONT`
 - `ButtonId` 枚举
 - `AppPage` 枚举 — 侧栏“工作台”的页面：实时记牌（四个面板）/ 悬浮窗（各悬浮窗的开关、最小化、复位）/ 竞技场（卡池评分）/ 选牌记录（竞技场逐轮回看）/
@@ -761,7 +761,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `pill` 函数 — 胶囊标签，右对齐到 right
 - `tag` 函数 — 标签两档：strong = 强调色淡底 + 强调色字
 - `count_chip` 函数 — 数量徽章“×n”：n>1 时强调色淡底，n==1 时只显示淡色文字
-- `doc_icon` 函数 — 原版的“文档”图标（圆角矩形 + 两条横线）
+- `doc_icon` 函数 — “文档”图标（圆角矩形 + 两条横线）
 - `tile_bitmap` 函数 — 卡图圆角缩略图
 - `card_tile` 函数 — scale：当前 Graphics 的“逻辑→设备”缩放（须为纯缩放、无平移）
 - `hovered` 函数
@@ -776,7 +776,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 - `card_tip` 函数
 - `panel` 函数 — 面板标题 + 右侧计数（外观见 panel_chrome）
 - `panel_chrome` 函数 — 面板外观（投影 / 白底 / 描边 / 标题竖条 / 分隔线）：静态，烘焙进背景缓存位图
-- `list_row` 函数 — 原版列表行：编号列 + 图标砖 + 名称/副行
+- `list_row` 函数 — 列表行：编号列 + 图标砖 + 名称/副行
 - `add_button` 函数
 
 **`// ---- 面板滚动`**
@@ -1521,7 +1521,7 @@ python app_cpp/tools/codemap.py --long 150     超过 150 行的函数
 ## app_cpp/main.cpp
 
 - 全局：`WINDOW_TITLE`
-- `POLL_MS` 全局 — 原版 refresh_interval_ms
+- `POLL_MS` 全局 — 后台轮询间隔（ms）
 - `READ_FAIL_GRACE` 全局 — 已连接时一帧读取出错（游戏回收对象时偶发）：进程还在就保留连接与上一帧，连续这么多帧（约 5 秒）才断开重连
 - `UNSTABLE_SHOW` 全局 — 连续这么多帧读数不稳定才提示（8 × 250ms = 2 秒）
 - 全局：`WAITING`

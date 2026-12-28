@@ -12,7 +12,6 @@
 | `id` | `official` / `steam` |
 | `sha256` | 游戏 EXE **磁盘文件**的 SHA-256（`MODULEENTRY32W.szExePath` 指向的文件，不是进程内映射映像；两者因节对齐不同而不相等） |
 | PE TimeDateStamp、SizeOfImage | 远程映像身份校验 |
-| 脚本解释器 / ProcessEvent RVA | 原版用，记牌器只读不调用 |
 | GObjects RVA、FNamePool RVA | **记牌器真正依赖的两个基址** |
 
 当前配置：
@@ -375,7 +374,7 @@ ECardLocationEnum:  NotAvailable=0 Deck_Left=1 Deck_Right=2 Hand_Left=3 Hand_Rig
 
 ## 5. 卡牌数据
 
-- `app_cpp/data/cards.json`：卡牌 id → 中文卡名，最初提取自原版助手内嵌表。
+- `app_cpp/data/cards.json`：卡牌 id → 中文卡名映射表。
   `gen_data_inc.py` 由它生成 `card_titles.inc`。
 - `app_cpp/assets/cards/*.png`：卡图。游戏加入新卡后，新卡会显示内部名、没有卡图，
   需要补充这两处数据。卡图可用 `python app_cpp/tools/fill_card_art.py` 从 `assets/cards_by_set`
@@ -555,7 +554,7 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 - `DraftStatus`：`Status`（字符串）/ `wins` / `Cards`；`MatchControllerV2.DraftStatus`、`draftDeck_Widget_C.DraftStatus` 持有一份。
 - 选牌场景 `/Game/Maps/DraftDeck`：`BP_DraftDeckCreation_C`（`CurrentCards` / `PreviousCards` / `PickedCards` / `TotalCardCount` / `CanPick`），
   每张候选牌是 `BP_DraftingCard_C`（`cardName`、`CardIndex`、`bHasBeenPicked`）。
-- 竞技场对局：原生符号 `isDraftMatch`（kards-reverse `analysis/02-native-symbols.md`）。
+- 竞技场对局：原生符号 `isDraftMatch`。
 
 ### 竞技场对局（对局记录的战绩，B-070，2026-11-17 打两局实测）
 
@@ -592,8 +591,7 @@ FArrayProperty::Inner 未定位（--diag-array 探测到的 +0x48 不可靠，�
 另有 `0xC09`（对局阶段，`inMatch` = `>= 2`）、`0xC0B`（`isFindMatchInProgress` 一起看）。某处原生代码用一条 16 位写把 `0xC28` / `0xC29` 一起清零
 （离开大厅 / 对局后菜单里实测都是 0）；**对局进行中两个字节是否保持、重连进对局时是否有值，待各模式实测**（`--attach-test` 打印）。
 
-- 函数名 ↔ 原生实现：exe 里有一张 `FNameNativePtrPair` 表（函数名字符串指针 + exec 函数指针，MatchControllerV2 的在 `0x147e25xxx`）；
-  kards-reverse `native_symbols.json` / `02-native-symbols.md` 的 impl / exec 配对**错位一项**（`isDraftMatch` 列出的 exec 实为 `isAIMatch` 的），以注册表为准。
+- 函数名 ↔ 原生实现：exe 里有一张 `FNameNativePtrPair` 表（函数名字符串指针 + exec 函数指针），以运行时注册表为准。
 - 读取（`Reader::native_cmp_offset`）：不写死偏移。在 GObjects 里找 outer 为 `MatchControllerV2` 的 UFunction `isAIMatch` / `isDraftMatch`，
   在它 `+0x80..+0x180` 里找指向模块代码、以 `48 8B 42 20`（`mov rax,[rdx+20h]`，exec 函数开头）开始的指针，解析其中的
   `80 B9 disp32 imm8`（`cmp byte ptr [rcx+disp32], imm8`），并校验常数（`isAIMatch` 为 0、`isDraftMatch` 为 2）。每次连接解析一次。

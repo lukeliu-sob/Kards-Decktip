@@ -22,7 +22,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                               hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (g_tip) {
             SetWindowTheme(g_tip, L"DarkMode_Explorer", nullptr);       // 暗色悬停提示（Win10 1809+）
-            SendMessageW(g_tip, TTM_SETDELAYTIME, TTDT_INITIAL, 350);   // 原版悬停时序
+            SendMessageW(g_tip, TTM_SETDELAYTIME, TTDT_INITIAL, 350);   // 悬停提示延迟（ms）
             SendMessageW(g_tip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 8000);
             SendMessageW(g_tip, TTM_SETMAXTIPWIDTH, 0, 460);
             TOOLINFOW ti{};

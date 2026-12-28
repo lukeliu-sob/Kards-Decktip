@@ -35,7 +35,7 @@ static Gdiplus::Image* load_card_art(const std::string& id) {
 }
 
 // ---- UI 风格
-// 布局沿用原版截图 verification/ui/*.png（无边框圆角窗口、左侧栏 + 标题区 + 圆角卡片 + 圆角列表行），
+// 无边框圆角窗口布局（左侧栏 + 标题区 + 圆角卡片 + 圆角列表行），
 // 配色为暗色主题：深紫灰底 + 玫瑰粉强调色。坐标均为 96 DPI 逻辑像素，绘制时按窗口 DPI 统一缩放。
 namespace ui {
 using Gdiplus::Color;
@@ -218,7 +218,7 @@ static void count_chip(Gdiplus::Graphics& g, int n, float right, float cy) {
         text(g, s, r, 13, ui::SMALL, true, 1);
     }
 }
-// 原版的“文档”图标（圆角矩形 + 两条横线）
+// “文档”图标（圆角矩形 + 两条横线）
 static void doc_icon(Gdiplus::Graphics& g, float cx, float cy, float h, Gdiplus::Color c, float w = 1.6f) {
     float wd = h * 0.74f;
     stroke_round(g, Gdiplus::RectF(cx - wd / 2, cy - h / 2, wd, h), h * 0.22f, c, w);
@@ -227,7 +227,7 @@ static void doc_icon(Gdiplus::Graphics& g, float cx, float cy, float h, Gdiplus:
     g.DrawLine(&pen, cx - wd * 0.22f, cy - h * 0.08f, cx + wd * 0.22f, cy - h * 0.08f);
     g.DrawLine(&pen, cx - wd * 0.22f, cy + h * 0.16f, cx + wd * 0.22f, cy + h * 0.16f);
 }
-// 卡图圆角缩略图；无图时画原版图标砖
+// 卡图圆角缩略图；无图时画占位图标砖
 // 卡图缩略图缓存：按设备像素尺寸预先缩放、裁好圆角、描好边（32bppPARGB），绘制时 1:1 贴图，
 // 不再每帧做双三次缩放 + 路径裁剪。仅 UI 线程使用；DPI 变化时按新尺寸另建条目
 static Gdiplus::Bitmap* tile_bitmap(const std::string& name, int w, int h, float rad_px) {
@@ -360,7 +360,7 @@ static void panel_chrome(Gdiplus::Graphics& g, Gdiplus::RectF r) {
     fill_round_grad(g, Gdiplus::RectF(r.X + 18, r.Y + 19, 4, 17), 2, ui::ACCENT2, ui::ACCENT);
     hline(g, r.X + 18, r.X + r.Width - 18, r.Y + 50.5f, ui::HAIR);
 }
-// 原版列表行：编号列 + 图标砖 + 名称/副行；返回行矩形
+// 列表行：编号列 + 图标砖 + 名称/副行；返回行矩形
 static Gdiplus::RectF list_row(Gdiplus::Graphics& g, Gdiplus::RectF r, const std::wstring& badge, Gdiplus::Color badge_c,
                                const std::string& art, const std::wstring& name, const std::wstring& sub,
                                float right_pad, int hl = -1) {

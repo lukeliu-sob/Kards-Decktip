@@ -6,7 +6,7 @@
 ## 0. 生成流水线
 
 ```
-assets/db/cards.db + ../../kards-reverse（仓库外）
+assets/db/cards.db + 外部卡牌元数据目录（仓库外）
    └─ python app_cpp/tools/extract_card_details.py   （一次性，结果已提交）
         → data/card_details.json, data/generators.json（底稿：卡面指定 / 预报 / 规则说明）
           id 全集 = cards.json 的键 + 卡图文件名 + 悬停表里去掉末尾编号能对上本地 id 的编号变体（如天气牌第 3 种 deluge3）
@@ -51,7 +51,7 @@ assets/cards_by_set/*.avif + assets/db/cards.db
 { "card_event_7075_aluminium": "7075 铝", ... }
 ```
 
-最初提取自原版助手的内嵌表，含少量错位的垃圾值（`zh_of` 会过滤）。→ `card_titles.inc`。
+卡牌内部名到中文卡名的映射表，含少量历史错位项（`zh_of` 会过滤）。→ `card_titles.inc`。
 
 ### `card_details.json` — 卡牌详情（`extract_card_details.py` 产出）
 

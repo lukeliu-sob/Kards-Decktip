@@ -75,7 +75,7 @@ exe 是 GUI 子系统，终端不会等它结束——PowerShell 里必须加 `|
 
 ## 约束
 
-- 只读内存，不调用游戏函数（`kProfiles` 里的 ProcessEvent RVA 等仅为记录）。
+- 只读内存，不调用游戏函数。
 - 不得把玩家看不到的信息带出读取层：开发 / 随机 / 多选一得到的牌不泄露具体卡名，从隐藏区置顶的牌只显示“未知卡牌”+ 位置。
 - 只有 `DeckWatch` 和 `make_tracker_view` 可以读原始 `Snapshot`；所有输出（窗口、`live/snapshot.json`、控制台、对局记录）都经过 `make_tracker_view`。
   改可见性逻辑要同步更新 `--filter-selftest` 用例。`Snapshot.ally_faction`、`damage` 等过滤后仍留在 `TrackerView.s` 里的字段含隐藏信息，用前先判断可见性。

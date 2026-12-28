@@ -1,9 +1,8 @@
 // ============================================================================
-// reader.hpp — 原版 KardsReaderV5（src/kards_reader.cpp）读取引擎的 C++ 代码级复刻
+// reader.hpp — KARDS（UE5）客户端只读内存读取引擎
 //
-// 布局常量取自对 KardsReaderV5.exe 的逆向（attach 管线 0x1400295b0、FName 解码
-// 0x14004f710、GObjects 遍历 0x1400741d0）并经活游戏实测；要点汇总见 docs/MAINTENANCE.md。
-// 错误消息与原版二进制字符串表逐字一致。只读：OpenProcess(VM_READ|QUERY)。
+// 通过游戏客户端的 FName / GObjects 与运行时反射读取对局状态；
+// 布局事实与排查说明见 docs/MAINTENANCE.md。只读：OpenProcess(VM_READ|QUERY)。
 // ============================================================================
 #pragma once
 #define WIN32_LEAN_AND_MEAN
@@ -31,14 +30,12 @@
 
 namespace kards {
 
-// ---- 客户端配置（逆向自 client_profiles.hpp；与 CLIENT_COMPATIBILITY.md 一致）----
+// ---- 客户端配置（已知客户端构建的门禁哈希与基址）--------------------------
 struct ClientProfile {
     const char* id;
     const char* sha256;        // 游戏 EXE 完整映像 SHA-256（门禁）
     uint32_t    timestamp;
     uint32_t    image_size;
-    uint32_t    interpreter_rva;
-    uint32_t    process_event_rva;
     uint32_t    gobjects_rva;
     uint32_t    name_pool_rva;
 };
@@ -46,13 +43,13 @@ struct ClientProfile {
 inline constexpr ClientProfile kProfiles[] = {
     {"official",
      "b6f4b6af2af3f9a596182df82abc4e87a2cb51abaff417f558d68e7bbb201305",
-     2405152779u, 0x09CC1000u, 0x0159CF30u, 0x0159CA40u, 0x091F91E0u, 0x091156C0u},
+     2405152779u, 0x09CC1000u, 0x091F91E0u, 0x091156C0u},
     {"steam",
      "9373c561e6840c522e3135f2ec8235a6f71e72e69942e3e505de4e9d433b4391",
-     2086439431u, 0x09CF4000u, 0u, 0u, 0x09228EE0u, 0x091453C0u},
+     2086439431u, 0x09CF4000u, 0x09228EE0u, 0x091453C0u},
     {"steam",
      "eecda7efaba911a62c56aac0a5f1084513798ace726a6296664caf72abf82fe1",
-     1270921694u, 0x09CC1000u, 0x0159CEE0u, 0x0159C9F0u, 0x091F91E0u, 0x091156C0u},
+     1270921694u, 0x09CC1000u, 0x091F91E0u, 0x091156C0u},
 };
 
 // ---- 特征码自动定位（未知客户端构建时使用）------------------------------------
@@ -169,7 +166,7 @@ inline bool scan_exe_file(const std::wstring& path, Votes& gobj, Votes& pool) {
     return !secs.empty();
 }
 
-// ---- 原版错误消息（EXE 字符串表复原）--------------------------------------
+// ---- 读取层错误消息 ---------------------------------------------------------
 inline constexpr const char* MSG_NOT_RUNNING   = "KARDS is not running";
 inline constexpr const char* MSG_MULTIPLE      = "Multiple KARDS processes; use --pid ID";
 inline constexpr const char* MSG_OPEN_FAILED   = "OpenProcess read access failed: ";
@@ -454,7 +451,7 @@ public:
     bool process_alive() const { DWORD c = 0; return handle_ && GetExitCodeProcess(handle_, &c) && c == STILL_ACTIVE; }
     bool force_scan = false;   // 诊断用：即使哈希已知也走特征码定位
 
-    // 完整 attach 管线（复刻 0x1400295b0 顺序）
+    // 完整 attach 管线（进程枚举 → PE 校验 → 哈希/特征码定位 → 反射布局）
     void attach(uint32_t want_pid = 0) {
         profile_ = nullptr; base_ = 0; auto_located_ = false; client_id_.clear();
         fname_cache_.clear(); cls_name_cache_.clear(); super_cache_.clear();   // 重连可能是新进程
@@ -495,7 +492,7 @@ public:
         } else {
             locate_by_signature();            // 未知构建：特征码定位 + 活进程校验，失败抛 MSG_UNSUPPORTED
         }
-        if (fname(0) != "None") throw ReaderError(MSG_NAME_POOL);          // 原版 0x14002a335
+        if (fname(0) != "None") throw ReaderError(MSG_NAME_POOL);
         if (!object_array_ok()) throw ReaderError(MSG_OBJ_ARRAY);
         resolve_layout();
         find_logic();
@@ -506,11 +503,11 @@ public:
     }
 
     // ---- 对局快照 --------------------------------------------------------
-    // 复刻原版读取路径（kards_reader.cpp 0x14005a5e0 / 0x14002cab0）：
+    // 读取路径：
     //   BP_Logic_C(GObjects) → GameStateRef → BP_GameState_Battle_C.AllCardsInBattle
     //   (TMap<int32 cardID, BaseCardObject*>)。不再遍历全部 BaseCardObject——
     //   菜单 / 旧局残留对象不在当前 GameState 的映射里，自然被排除。
-    // 每帧连读两次，一致才采用（原版 stable_between_reads / "Card changed during read"）。
+    // 每帧连读两次，一致才采用，避免读到对局状态变更中的半帧数据。
     static constexpr int LOGIC_RESCAN_FRAMES = 20;   // 250ms × 20 ≈ 5s 重新定位 Logic
     Snapshot take_snapshot() {
         // 布局不完整（启动时还在菜单，对局蓝图类未加载 → AllCardsInBattle 等反射不到）：每约 5 秒重新解析一次
@@ -758,7 +755,7 @@ public:
         return layout_.notes;
     }
 
-    // ---- 反射属性查找（偏移取证自原版 0x1400659f0，已在活游戏验证）----
+    // ---- 反射属性查找（已在活游戏验证）--------------------------------------
     // UClass/UStruct: SuperStruct @+0x40, ChildProperties(FField*) @+0x50, PropertiesSize @+0x58
     // FField（本引擎自定义布局，非标准 UE5）:
     //   ClassPrivate(FFieldClass*) @+0x08（类型名 = u32@*ptr 的 FName）
@@ -799,7 +796,7 @@ public:
                     std::string nm = fname(u32(f + 0x20), u32(f + 0x24));  // NamePrivate
                     if (class_size >= 0 && p.offset >= 0 && p.size > 0 &&
                         (int64_t)p.offset + p.size > class_size) {
-                        // 原版 "Property outside reflected object size" — 跳过越界项
+                        // 属性超出反射对象大小 — 跳过越界项
                         continue;
                     }
                     if (fn(nm, p)) return;
@@ -2150,7 +2147,7 @@ public:
     }
 
     // ---- 竞技场选牌（MAINTENANCE.md 第 7 节“选牌过程”）----------------------------------
-    // 字段来自 kards-reverse 的反射导出，元素类型未逐一实测，所以卡名按值的类型通用地找：
+    // 按字段值的类型通用地找卡名，避免依赖固定元素类型：
     //   字符串 / FName：以 card_ 开头即卡名；卡牌对象：内部名；其他对象：它的第一个以 card_ 开头的字符串 / FName 字段
     //   （如 BP_DraftingCard_C.cardName）；结构体：第一个以 card_ 开头的字符串 / FName 字段 + 名为 count / card_count 的整数
     //   （没有卡名时向下找子数组 / 子结构体，如 DraftStatus.Cards）；数组：逐个元素
@@ -3292,7 +3289,7 @@ private:
     uint32_t u32(uint64_t a) { uint32_t v; if (!read(a, &v, 4)) throw ReaderError(MSG_READ_FAILED); return v; }
     uint64_t u64(uint64_t a) { uint64_t v; if (!read(a, &v, 8)) throw ReaderError(MSG_READ_FAILED); return v; }
 
-    // ---- 进程/模块枚举（Toolhelp32，与原版一致）--------------------------
+    // ---- 进程/模块枚举（Toolhelp32）-----------------------------------------
     static std::vector<uint32_t> find_game_pids() {
         std::vector<uint32_t> out;
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -3326,7 +3323,7 @@ private:
     }
     std::wstring module_path_;
 
-    // ---- 远程 PE 校验（原版 0x14002a0be 起）-------------------------------
+    // ---- 远程 PE 校验 -------------------------------------------------------
     void validate_remote_pe() {
         uint8_t mz[2];
         if (!read(base_, mz, 2) || mz[0] != 'M' || mz[1] != 'Z') throw ReaderError(MSG_PE_HEADER);
@@ -3338,8 +3335,8 @@ private:
     }
     uint32_t timestamp_ = 0, size_of_image_ = 0;
 
-    // ---- SHA-256 门禁：哈希游戏 EXE 文件（与 CLIENT_COMPATIBILITY.md 的文件哈希一致，
-    //    映射映像因节对齐与文件不同，不是原版门禁对象），另做远程映像身份比对。
+    // ---- SHA-256 门禁：哈希磁盘上的游戏 EXE 文件（映射映像因节对齐与文件不同），
+    //    另做远程映像身份比对。
     const ClientProfile* gate_remote_hash() {
         BCRYPT_ALG_HANDLE alg = nullptr;
         BCRYPT_HASH_HANDLE hash = nullptr;
@@ -3433,7 +3430,7 @@ private:
         client_id_ += "（新版本·自动定位）";
     }
 
-    // ---- FName 解码（复刻 0x14004f710）------------------------------------
+    // ---- FName 解码 ---------------------------------------------------------
 public:
     std::string fname(uint32_t index, uint32_t number = 0) {
         auto it = fname_cache_.find(index);
@@ -3468,7 +3465,7 @@ public:
     }
 
 private:
-    // ---- TUObjectArray sanity（复刻 0x14007433e..b4）----------------------
+    // ---- TUObjectArray sanity 校验 ------------------------------------------
     bool object_array_ok() {
         uint64_t g = base_ + gobjects_rva_;
         int32_t num = i32(g + 0x14);
@@ -3496,10 +3493,10 @@ private:
         memcpy(&out.name_idx, buf + 0x18, 4);
         memcpy(&out.name_num, buf + 0x1C, 4);
         memcpy(&out.outer,    buf + 0x20, 8);
-        return (out.flags & 0x18000) == 0;   // 原版 0x1400744f9：Unreachable 拒收
+        return (out.flags & 0x18000) == 0;   // 拒收 Unreachable / PendingKill 标记
     }
 
-    // ---- 遍历（FUObjectItem 24B，每块 0x10000 项，复刻 0x1400743f0）-------
+    // ---- GObjects 遍历（FUObjectItem 24B，每块 0x10000 项）------------------
     template <typename Fn>
     void for_each_object(Fn&& fn) {
         uint64_t g = base_ + gobjects_rva_;
@@ -4182,7 +4179,7 @@ private:
             memcpy(&obj, &elems[(size_t)i * 24 + 8], 8);
             Card c;
             // 对局中卡对象随游戏突变（出牌/死亡/GC），单卡瞬时失效只跳过不奔整帧；
-            // 原版同样语义：双读一致才采用，瞬时损坏触发重读。
+            // 双读一致才采用，瞬时损坏触发重读。
             if (!read_card(obj, c)) { ++skipped; continue; }
             if (c.card_id != key) { ++skipped; continue; }             // 键值瞬时不一致
             if (c.side < 0 || c.side > 2 || c.location < 0 || c.location > 9) { ++skipped; continue; }

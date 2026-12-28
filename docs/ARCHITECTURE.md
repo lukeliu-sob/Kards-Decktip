@@ -22,7 +22,7 @@ app_cpp/
   app_version.h.in      版本号模板，CMake 生成 build/<preset>/generated/app_version.h
   tools/                Python 工具（运行顺序见 DATA_FORMATS.md 第 0 节）
     数据提取（一次性，结果已提交，构建不需要）：
-    extract_card_details.py   cards.db + kards-reverse → card_details.json / generators.json 底稿
+    extract_card_details.py   cards.db + 外部卡牌元数据 → card_details.json / generators.json 底稿
     extract_generators.py     card_data.json（游戏导出）→ 校正 card_details.json 数值、改写 generators.json、写 reserved.json / converters.json
     extract_unit_pool.py      card_data.json → unit_pool.json（单位卡池 + 乌拉尔类来源卡的目标 / 候选规则 + 卡池里的反制）
     extract_hq_nations.py     card_data.json → hq_nations.json（总部卡 → 国家）
